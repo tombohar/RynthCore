@@ -48,6 +48,9 @@ internal sealed class RadarFace : IImGuiPanel
         // engine init needs no new line in EntryPoint (as LootEditor / DungeonMap
         // register from RynthAiFace). Opened from the bar and /rc inv.
         InventoryFace.Register();
+        // The loot window, beside the Inventory replacement: no bar button; it opens and closes
+        // itself with a corpse or chest when Settings > Interface turns it on (off by default).
+        LootWindowFace.Register();
     }
 
     // ── Palette (RadarPanel's, ARGB) ────────────────────────────────────

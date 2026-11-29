@@ -93,6 +93,8 @@ internal static unsafe class ImGuiPopOuts
         public bool SizeToContent, ResizeGrip = true;
         // Left/Top are the saved spot (not where a docked panel sat): it follows the game window (UI/PopOutPlacement).
         public bool FromSaved;
+        // Its home (the saved spot) versus where the window is: a pull onto the screen is never saved (2026-11-27).
+        public readonly PopOutHome Home = new();
         public Vector2 ContentSize;
         public int ShownWidth, ShownHeight;           // the picture size last pushed
         public long IdleInterval = Stopwatch.Frequency / 10;
@@ -106,6 +108,8 @@ internal static unsafe class ImGuiPopOuts
         // Typing: the first key not yet drawn (ticks), and key-to-screen times for the log.
         public long PendingKeyAt;
         public bool ShowsChatTyping;                  // the face's IImGuiPanel.ShowsChatTyping, refreshed each frame
+        public bool TopFollowsCtrl;                   // the face's IImGuiPanel.TopFollowsCtrl, refreshed each frame
+        public bool CtrlSeen;                         // Ctrl at the last RenderAll (a change redraws a TopFollowsCtrl face)
         public int Keys;
         public long KeySumTicks, KeyMaxTicks, KeyLogAt;
     }
@@ -237,18 +241,22 @@ internal static unsafe class ImGuiPopOuts
         if (!Pops.TryGetValue(pop.Title, out PopOut? live) || live != pop || pop.Window != null) return;
         try
         {
-            int askedLeft = pop.Left, askedTop = pop.Top;
             bool haveClient = TryGetGameClientOnScreen(out ScreenRect client);
             // A saved spot over the game window stays on it when the game window opened somewhere else
             // (the launcher, another client's layout, a window dragged since): 2026-11-24 report.
+            bool followed = false;
             if (pop.FromSaved && haveClient
                 && PanelStateStore.TryGetValue(PopOutPlacement.AnchorKey(pop.Title), out string anchorText)
                 && PopOutPlacement.TryParseAnchor(anchorText, out ScreenRect savedClient)
                 && PopOutPlacement.FollowGameWindow(ref pop.Left, ref pop.Top, pop.Width, pop.Height, savedClient, client))
+            {
+                followed = true;
                 RynthLog.UI($"ImGuiPopOuts: {pop.Title}: the game window moved from ({savedClient.Left},{savedClient.Top}) to ({client.Left},{client.Top}) since its spot was saved; moved with it to ({pop.Left},{pop.Top}).");
-            // A saved spot off the screen (a monitor since unplugged, a bad save) comes back on it.
-            if (LayeredWindow.ClampToWorkArea(ref pop.Left, ref pop.Top, pop.Width, pop.Height))
-                RynthLog.UI($"ImGuiPopOuts: {pop.Title}: saved spot was off the screen; moved to ({pop.Left},{pop.Top}).");
+            }
+            // That spot is its home. One off the screen (a monitor since unplugged, a bad save) is drawn pulled
+            // onto it; the home is kept and saved, and it goes back there when it fits (a display change).
+            int homeLeft = pop.Left, homeTop = pop.Top;
+            bool pulled = LayeredWindow.ClampToWorkArea(ref pop.Left, ref pop.Top, pop.Width, pop.Height);
             var window = new LayeredWindow(pop.Width, pop.Height, pop.Left, pop.Top, Win32Backend.GameHwnd)
             {
                 CaptionHeight = pop.CaptionHeight,
@@ -263,9 +271,15 @@ internal static unsafe class ImGuiPopOuts
             pop.Window = window;
             pop.HotFrames = HotFramesAfterInput;
             RynthLog.UI($"ImGuiPopOuts: {pop.Title} popped out at ({pop.Left},{pop.Top}) {pop.Width}x{pop.Height}.");
-            // The spot it opened at is the one saved, with the game window it goes with.
-            if (pop.Left != askedLeft || pop.Top != askedTop) NotifyMoved(pop, window, pop.Left, pop.Top);
+            // The spot it opened from is the one saved, with the game window it goes with: the home, never a pull.
+            pop.Home.Set(homeLeft, homeTop);
+            if (followed) NotifyMoved(pop, window, homeLeft, homeTop);
             else if (haveClient) SaveAnchor(pop.Title, client);
+            if (pulled)
+            {
+                pop.Home.DrawnAt(pop.Left, pop.Top);
+                RynthLog.UI($"ImGuiPopOuts: {pop.Title}: its spot {pop.Home.HomeXy} is off the screen; drawn at ({pop.Left},{pop.Top}). Its home is kept and saved; it goes back when it fits.");
+            }
         }
         catch (Exception ex)
         {
@@ -273,9 +287,13 @@ internal static unsafe class ImGuiPopOuts
         }
     }
 
-    /// <summary>The window moved (a drag ended, or it was pulled back onto the screen): save the spot. AC thread.</summary>
+    /// <summary>
+    /// The window moved (a drag ended, a gather, or it was pulled back onto the screen with no pull in place):
+    /// that spot is its home now, and saved. A pull for a display change never comes here. AC thread.
+    /// </summary>
     private static void NotifyMoved(PopOut pop, LayeredWindow window, int x, int y)
     {
+        pop.Home.Set(x, y);
         if (pop.OnMoved != null) pop.OnMoved(x, y);
         else ImGuiPanelHost.OnPopOutGeometry(pop.Title, x, y, window.Width, window.Height);
         if (TryGetGameClientOnScreen(out ScreenRect client)) SaveAnchor(pop.Title, client);
@@ -284,6 +302,7 @@ internal static unsafe class ImGuiPopOuts
     /// <summary>A pop-out's resize ended: its spot and size are saved (ImGuiPanelHost), with the game window. AC thread.</summary>
     private static void NotifyResized(PopOut pop, LayeredWindow window, int width, int height)
     {
+        pop.Home.Set(window.ScreenLeft, window.ScreenTop);   // resized where it is: the player's spot now
         ImGuiPanelHost.OnPopOutGeometry(pop.Title, window.ScreenLeft, window.ScreenTop, width, height);
         if (TryGetGameClientOnScreen(out ScreenRect client)) SaveAnchor(pop.Title, client);
     }
@@ -330,6 +349,48 @@ internal static unsafe class ImGuiPopOuts
         }
         RynthLog.UI($"ImGuiPopOuts: brought {n} pop-out(s) onto the game window at ({client.Left},{client.Top}) {client.Width}x{client.Height}; {moved} moved.");
         reply(PopOutPlacement.GatherReply(n, moved), true);
+    }
+
+    /// <summary>
+    /// A display change is over (a monitor added or removed: UI/DisplayLayoutWatch). Each pop-out is placed from
+    /// its home (UI/PopOutPlacement.AfterDisplayChange): one whose home is now partly or wholly off every monitor
+    /// is drawn pulled onto a work area (the one it is mostly on, else the game window's), and one whose home fits
+    /// again goes back there. Nothing is saved: the home stays the player's spot. AC thread (the game WndProc).
+    /// </summary>
+    public static void OnDisplayChanged()
+    {
+        if (Order.Count == 0) return;
+        List<ScreenRect> areas = LayeredWindow.WorkAreas();
+        if (areas.Count == 0)
+        {
+            RynthLog.UI("ImGuiPopOuts: the display changed, but no monitor was found; the pop-outs stay where they are.");
+            return;
+        }
+        ScreenRect? game = TryGetGameClientOnScreen(out ScreenRect client) ? client : null;
+        int pulled = 0, home = 0, n = 0;
+        foreach (PopOut pop in Order.ToArray())
+        {
+            LayeredWindow? window = pop.Window;
+            if (window == null || window.Hwnd == IntPtr.Zero || window.IsDragging) continue;   // a drag places it itself
+            n++;
+            int fromX = window.ScreenLeft, fromY = window.ScreenTop;
+            PopOutPlacement.DisplayPlace p = pop.Home.OnDisplayChange(fromX, fromY, window.Width, window.Height, areas, game);
+            if (p.Step == PopOutPlacement.DisplayStep.Stay) continue;
+            window.Move(p.Left, p.Top);   // no OnMoved: not the player's move, nothing saved
+            pop.LastHash = 0;             // redrawn where it is now (its tooltips' display moves with it)
+            pop.HotFrames = Math.Max(pop.HotFrames, 2);
+            if (p.Step == PopOutPlacement.DisplayStep.Pull)
+            {
+                pulled++;
+                RynthLog.UI($"ImGuiPopOuts: {pop.Title}: its home {pop.Home.HomeXy} {window.Width}x{window.Height} is off the screen now; drawn at ({p.Left},{p.Top}) (it was at ({fromX},{fromY})). Not saved; it goes back when it fits.");
+            }
+            else
+            {
+                home++;
+                RynthLog.UI($"ImGuiPopOuts: {pop.Title}: its home {pop.Home.HomeXy} fits the screen again; back there from ({fromX},{fromY}).");
+            }
+        }
+        RynthLog.UI($"ImGuiPopOuts: display change: {n} pop-out(s) on {areas.Count} monitor(s); {pulled} pulled onto the screen, {home} back home.");
     }
 
     /// <summary>Closes a pop-out: its window, surfaces and context. AC thread.</summary>
@@ -556,12 +617,16 @@ internal static unsafe class ImGuiPopOuts
         // frame number comes from NoteMainFrame instead.
         IntPtr previous = ImGuiNET.ImGui.GetCurrentContext();
         long now = Stopwatch.GetTimestamp();
+        bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
         try
         {
             for (int i = 0; i < Order.Count; i++)
             {
                 PopOut pop = Order[i];
                 if (pop.Window == null || pop.Window.Hwnd == IntPtr.Zero) continue;
+                // A face whose top follows Ctrl (the chat's Minimal mode): a press or release redraws it now.
+                if (pop.TopFollowsCtrl && pop.CtrlSeen != ctrl) pop.HotFrames = Math.Max(pop.HotFrames, 2);
+                pop.CtrlSeen = ctrl;
                 long interval = pop.HotFrames > 0 || pop.Hovered || pop.WantTextInput ? 0 : pop.IdleInterval;
                 if (pop.HotFrames <= 0 && now - pop.LastFrameTicks < Math.Max(interval, FrameInterval)) continue;
                 // UiCost: the window's own frame, render and present; its panel is timed by the host.
@@ -696,8 +761,12 @@ internal static unsafe class ImGuiPopOuts
                 {
                     // Shown, or its picture changed size (the bar grows to its content):
                     // none of it may hang off the screen.
+                    // A pop-out drawn pulled onto the screen (its home is off it) stays pulled: not saved.
                     if ((!pop.Visible || w != pop.ShownWidth || h != pop.ShownHeight) && window.EnsureOnScreen())
-                        NotifyMoved(pop, window, window.ScreenLeft, window.ScreenTop);
+                    {
+                        if (pop.Home.Pulled) pop.Home.DrawnAt(window.ScreenLeft, window.ScreenTop);
+                        else NotifyMoved(pop, window, window.ScreenLeft, window.ScreenTop);
+                    }
                     pop.ShownWidth = w;
                     pop.ShownHeight = h;
                     if (!pop.Visible)
@@ -717,6 +786,7 @@ internal static unsafe class ImGuiPopOuts
             pop.WantTextInput = ImGuiTextFocus.EndPopOutFrame(pop.Title, io.WantTextInput);
             pop.IdleInterval = Stopwatch.Frequency / ImGuiPanelHost.PopOutIdleHz(pop.Title);
             pop.ShowsChatTyping = pop.Draw == null && ImGuiPanelHost.ShowsChatTyping(pop.Title);
+            pop.TopFollowsCtrl = pop.Draw == null && ImGuiPanelHost.TopFollowsCtrl(pop.Title);
             if (pop.WantTextInput) _keyboard = pop;
             else if (_keyboard == pop) _keyboard = null;
             if (pop.HotFrames > 0) pop.HotFrames--;
@@ -896,7 +966,8 @@ internal static unsafe class ImGuiPopOuts
         var lines = new List<string>();
         double ms = 1000.0 / Stopwatch.Frequency;
         foreach (PopOut pop in Order)
-            lines.Add($"popout {pop.Title}: window={(pop.Window == null ? "pending" : $"0x{pop.Window.Hwnd.ToInt64():X} at ({pop.Window.ScreenLeft},{pop.Window.ScreenTop}) {pop.Window.Width}x{pop.Window.Height}")} visible={pop.Visible} text={pop.WantTextInput}"
+            lines.Add($"popout {pop.Title}: window={(pop.Window == null ? "pending" : $"0x{pop.Window.Hwnd.ToInt64():X} at ({pop.Window.ScreenLeft},{pop.Window.ScreenTop}) {pop.Window.Width}x{pop.Window.Height}")}"
+                + (pop.Home.Pulled ? $" home={pop.Home.HomeXy} (pulled onto the screen)" : "") + $" visible={pop.Visible} text={pop.WantTextInput}"
                 + $" margins=({pop.MarginL},{pop.MarginT},{pop.MarginR},{pop.MarginB}) display={pop.DisplayW}x{pop.DisplayH}"
                 + $" built={pop.Built} ({(pop.Built > 0 ? pop.BuildTicks * ms / pop.Built : 0):0.00} ms) pushed={pop.Pushed} ({(pop.Pushed > 0 ? pop.PushTicks * ms / pop.Pushed : 0):0.00} ms)");
         return lines;

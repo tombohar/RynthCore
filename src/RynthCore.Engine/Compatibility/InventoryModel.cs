@@ -625,7 +625,8 @@ internal static partial class InventoryModel
     private static string Fill(int items, int capacity) =>
         items.ToString(CultureInfo.InvariantCulture) + "/" + capacity.ToString(CultureInfo.InvariantCulture);
 
-    private static InventoryItem MakeItem(uint id, in ClientObjectHooks.ItemPwdFields f, InventoryItem? old)
+    /// <summary>An item as the panels show it (the Inventory, and the loot window's container items). Main thread.</summary>
+    internal static InventoryItem MakeItem(uint id, in ClientObjectHooks.ItemPwdFields f, InventoryItem? old)
     {
         string name = old?.Name ?? string.Empty;
         if (name.Length == 0 || old!.Wcid != f.Wcid || old.Stack != (int)f.StackSize)
@@ -1211,8 +1212,17 @@ internal static partial class InventoryModel
 
     private static InventoryTooltip BuildTooltip(uint id, bool appraised, bool identifying)
     {
-        var lines = new List<string>(8);
         _items.TryGetValue(id, out InventoryItem? item);
+        return BuildItemTooltip(id, item?.SpellId ?? 0, appraised, identifying);
+    }
+
+    /// <summary>
+    /// An item's extra tooltip lines (mana and spells from its appraisal, the spell it casts), for the
+    /// Inventory and the loot window. AC's main thread (it shares the spell buffer).
+    /// </summary>
+    internal static InventoryTooltip BuildItemTooltip(uint id, uint itemSpellId, bool appraised, bool identifying)
+    {
+        var lines = new List<string>(8);
         if (appraised)
         {
             bool hasCur = ClientObjectHooks.TryGetObjectIntProperty(id, StypeItemCurMana, out int cur);
@@ -1233,10 +1243,10 @@ internal static partial class InventoryModel
                 lines.Add(sb.ToString());
             }
         }
-        if (item != null && item.SpellId != 0 && (lines.Count == 0 || !appraised))
+        if (itemSpellId != 0 && (lines.Count == 0 || !appraised))
         {
             if (!PortalSpellTable.Ready) PortalSpellTable.EnsureLoadQueued();
-            lines.Add("Casts " + SpellName(item.SpellId));
+            lines.Add("Casts " + SpellName(itemSpellId));
         }
         if (identifying) lines.Add("Identifying...");
         else if (!appraised) lines.Add("Not identified yet.");

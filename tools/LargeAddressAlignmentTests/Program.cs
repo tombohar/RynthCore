@@ -14,10 +14,11 @@ internal static class Program
 
     private static int Main(string[] args)
     {
-        // Without an argument (scripts\Run-AllTests.ps1): the launcher's own client, or the old
-        // C:\Turbine\Asheron's Call-ryn, which the build PC no longer has (2026-10-22).
+        // Without an argument (scripts\Run-AllTests.ps1): the launcher's own client, the old
+        // C:\Turbine\Asheron's Call-ryn (gone since 2026-10-22), or the plain install the build PC
+        // has had since 2026-11-28 (no AcClient copy came over to it).
         string exe = FindExe(args.Length > 0 ? args[0]
-            : new[] { @"C:\Games\RynthCore\AcClient", @"C:\Turbine\Asheron's Call-ryn" }
+            : new[] { @"C:\Games\RynthCore\AcClient", @"C:\Turbine\Asheron's Call-ryn", @"C:\Turbine\Asheron's Call" }
                 .FirstOrDefault(d => File.Exists(Path.Combine(d, "acclient.exe"))) ?? @"C:\Games\RynthCore\AcClient");
         RealClient(exe);
         SyntheticPatterns();

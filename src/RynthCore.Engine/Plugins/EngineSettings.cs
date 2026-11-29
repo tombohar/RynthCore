@@ -47,6 +47,8 @@ internal static class EngineSettings
     private static bool _rememberWindowLayout = true;
     // Settings > Interface: each character keeps its own panel layout (default on; off = the one shared layout).
     private static bool _panelLayoutPerCharacter = true;
+    // Settings > Interface: a pop-out after a dock opens at its last pop-out spot (default on).
+    private static bool _popOutReturnsToLastSpot = true;
     // Settings > Game Client: save and restore the AC window's own position and size (default off, opt-in).
     private static bool _rememberAcWindowPosition;
     // "LoadAllServerPlugins": hand-set only, written back only when true (PluginManifestGate).
@@ -496,6 +498,26 @@ internal static class EngineSettings
         }
     }
 
+    /// <summary>"PopOutReturnsToLastSpot" in engine.json (default true): a panel popped out again after
+    /// it was docked opens where it last was popped out (its saved screen spot, per character with the
+    /// layout), not over the spot it was docked at. Off: a manual pop-out opens where the panel sits,
+    /// as before. Settings > Interface > Window Layout (UI/PopOutPlacement.OpensAtSavedSpot).</summary>
+    public static bool PopOutReturnsToLastSpot
+    {
+        get
+        {
+            EnsureLoaded();
+            return _popOutReturnsToLastSpot;
+        }
+        set
+        {
+            EnsureLoaded();
+            if (_popOutReturnsToLastSpot == value) return;
+            _popOutReturnsToLastSpot = value;
+            Save("PopOutReturnsToLastSpot");
+        }
+    }
+
     /// <summary>"RememberAcWindowPosition" in engine.json (default false, opt-in): save the Asheron's
     /// Call window's position per character and put it back at the next login (UI/AcWindowChrome).
     /// Set in game in Settings > Game Client. Since 2026-11-15 (R-20261115-160655-1201) never its
@@ -901,6 +923,10 @@ internal static class EngineSettings
                 (plpcEl.ValueKind == JsonValueKind.True || plpcEl.ValueKind == JsonValueKind.False))
                 _panelLayoutPerCharacter = plpcEl.GetBoolean();
 
+            if (doc.RootElement.TryGetProperty("PopOutReturnsToLastSpot", out var porEl) &&
+                (porEl.ValueKind == JsonValueKind.True || porEl.ValueKind == JsonValueKind.False))
+                _popOutReturnsToLastSpot = porEl.GetBoolean();
+
             if (doc.RootElement.TryGetProperty("RememberAcWindowPosition", out var rapEl) &&
                 (rapEl.ValueKind == JsonValueKind.True || rapEl.ValueKind == JsonValueKind.False))
                 _rememberAcWindowPosition = rapEl.GetBoolean();
@@ -1018,7 +1044,7 @@ internal static class EngineSettings
         "MaxHotReloads", "ReportEndpoint", "CloseOnServerDisconnect", "AutoIdMode", "EnablePluginOverlayWindows", "LoggingLevel",
         "LoadAllServerPlugins", "TransitionGate", "WebPanel",
         "HoldReloadInWorld", "HoldReloadInWorldMaxMinutes",
-        "PanelLayoutPerCharacter",
+        "PanelLayoutPerCharacter", "PopOutReturnsToLastSpot",
         "UiCostLog", "UiCostThresholdMs",
     };
 
@@ -1091,6 +1117,8 @@ internal static class EngineSettings
                     w.WriteBoolean("RememberWindowLayout", false);
                 if (!_panelLayoutPerCharacter) // default true: leave the file as it was
                     w.WriteBoolean("PanelLayoutPerCharacter", false);
+                if (!_popOutReturnsToLastSpot) // default true: leave the file as it was
+                    w.WriteBoolean("PopOutReturnsToLastSpot", false);
                 if (_rememberAcWindowPosition) // default false: leave the file as it was
                     w.WriteBoolean("RememberAcWindowPosition", true);
                 if (!_closeOnServerDisconnect)   // default true: leave the file as it was

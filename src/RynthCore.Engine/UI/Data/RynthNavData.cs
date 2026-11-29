@@ -133,6 +133,16 @@ internal sealed class RynthNavStatus
     // The navmesh drawn in the world (/rnav mesh; RynthNav 0.6.7+ status "mesh"; HasMesh false on older plugins).
     public bool HasMesh, MeshOn, MeshFloor, MeshWalls;
     public int MeshRadius = 40, MeshTriangles = 3000, MeshDrawn;
+    // Ported from SilentKelpie's backlog (RynthNav, 2026-11-27; each Has* false on an older RynthNav):
+    // a go to someone inside a dungeon hands the walk inside to RynthAi ("inside"), walks keep to the trip's
+    // path ("follow"), and this server's own portals ("custom").
+    public bool HasInside, InsideWalk;
+    // The walk inside fights on the way (off: a walk only; "inside" "fight", 2026-11-27; false on an older RynthNav).
+    public bool HasInsideFight, InsideFight;
+    public bool HasFollow, FollowOn;
+    public bool HasCustom, CustomOn;
+    public string CustomServer = "", CustomLast = "";
+    public int CustomSaved, CustomRoutable, CustomRange = 250;
     public bool HasSave, CanSave, SaveBusy;
     public string SaveFor = "", SaveName = "", SaveConflict = "", SaveLast = "";
     public bool HasTies;
@@ -366,6 +376,31 @@ internal sealed class RynthNavStatus
             s.MeshRadius = Int(ms, "radius", 40);
             s.MeshTriangles = Int(ms, "triangles", 3000);
             s.MeshDrawn = Int(ms, "drawn");
+        }
+        if (r.TryGetProperty("inside", out var ins) && ins.ValueKind == JsonValueKind.Object)
+        {
+            s.HasInside = true;
+            s.InsideWalk = Int(ins, "walk", 1) != 0;
+            if (ins.TryGetProperty("fight", out _))
+            {
+                s.HasInsideFight = true;
+                s.InsideFight = Int(ins, "fight", 0) != 0;
+            }
+        }
+        if (r.TryGetProperty("follow", out var fo) && fo.ValueKind == JsonValueKind.Object)
+        {
+            s.HasFollow = true;
+            s.FollowOn = Int(fo, "on", 1) != 0;
+        }
+        if (r.TryGetProperty("custom", out var cu) && cu.ValueKind == JsonValueKind.Object)
+        {
+            s.HasCustom = true;
+            s.CustomOn = Int(cu, "on", 1) != 0;
+            s.CustomServer = Str(cu, "server");
+            s.CustomSaved = Int(cu, "saved");
+            s.CustomRoutable = Int(cu, "routable");
+            s.CustomRange = Int(cu, "range", 250);
+            s.CustomLast = Str(cu, "last");
         }
         if (r.TryGetProperty("save", out var sv) && sv.ValueKind == JsonValueKind.Object)
         {

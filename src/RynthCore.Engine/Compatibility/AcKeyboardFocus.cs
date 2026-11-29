@@ -17,7 +17,7 @@
 //      and UIElement::RelinquishFocus (0x00461EC0) clear it to 0.
 //  Only the pointer is read (never dereferenced on the key path). The manager is
 //  UiElementHooks.Manager (the tooltip hooks' `this`, as AcMouseOver uses); no
-//  manager = unknown, and the hotkeys then fire only for Ctrl/Alt/F-key combos.
+//  manager = unknown, and the hotkeys then fire only for Ctrl/Alt combos and keys that type nothing (F keys, Pause, Scroll Lock).
 //
 //  Threads: AC's main thread (the WndProc and EndScene run there).
 // ============================================================================

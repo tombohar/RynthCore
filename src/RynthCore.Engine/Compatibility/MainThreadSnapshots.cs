@@ -117,6 +117,11 @@ internal static class MainThreadSnapshots
             try { PlayerProgressHooks.Prefetch(); } catch { }
         }
 
+        // The Rynth loot window: follows the open corpse or chest, captures its items and sends the
+        // takes the window asks for (one volatile read while the option is off and nothing is open).
+        // Its sends wait out a world transition like the Inventory panel's.
+        try { LootWindowModel.MainThreadTick(playerLive, !PlayerLifecycleLog.InWorldTransition); } catch { }
+
         // Both send server commands (a mastery raise, a vault withdraw), so like the
         // Inventory panel they wait out a world transition; their requests stay pending.
         if (!PlayerLifecycleLog.InWorldTransition)

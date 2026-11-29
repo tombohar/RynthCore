@@ -35,6 +35,8 @@
     <Compile Include="..\..\src\RynthCore.Engine\UI\AcWindowChromePolicy.cs" Link="Engine\AcWindowChromePolicy.cs" />
     <!-- ...and the launcher's AcWindowPlacementRule it builds on (compiled into the engine too, 2026-11-15). -->
     <Compile Include="..\..\src\RynthCore.App\AcWindowPlacementRule.cs" Link="Engine\AcWindowPlacementRule.cs" />
+    <!-- A display change (2026-11-27, a monitor unplugged): when a burst of display messages is over. -->
+    <Compile Include="..\..\src\RynthCore.Engine\UI\DisplayChangeDebounce.cs" Link="Engine\DisplayChangeDebounce.cs" />
   </ItemGroup>
 
 </Project>

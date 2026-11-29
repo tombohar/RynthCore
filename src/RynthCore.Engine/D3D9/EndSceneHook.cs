@@ -356,6 +356,8 @@ internal static class EndSceneHook
                 try { RetailVitalsHooks.TickHide(); } catch { /* never let this bring down EndScene */ }
                 // Per-frame retail toolbar + shortcut bar visibility ("Hide retail toolbar").
                 try { RetailToolbarHooks.TickHide(); } catch { /* never let this bring down EndScene */ }
+                // Per-frame retail spell bar visibility ("Hide retail spell bar"; idle while it's off).
+                try { RetailSpellbarHooks.TickHide(); } catch { /* never let this bring down EndScene */ }
             }
 
             if (_renderCount == 1 && _offscreenFilterDisabled && _skipCount > 0)

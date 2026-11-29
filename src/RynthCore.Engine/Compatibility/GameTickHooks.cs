@@ -238,6 +238,9 @@ internal static class GameTickHooks
         catch { }
         try { AcShortcuts.ReadTick(); }
         catch { }
+        // AC's spell favourites, only while the Rynth spell bar (or /rc spellbar) wants them.
+        try { AcSpellFavorites.ReadTick(); }
+        catch { }
         try { AcKeymapLive.Tick(); }
         catch { }
         try { AcPanels.Drain(); }

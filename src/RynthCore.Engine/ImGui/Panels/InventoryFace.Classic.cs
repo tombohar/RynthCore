@@ -919,6 +919,9 @@ internal sealed partial class InventoryFace
         }
         if (ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Right))
             RightClickItem(it);
+        // A middle-click: appraise it for plugins without selecting it (PlayerPicks, API v100).
+        if (ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Middle))
+            PlayerPicks.Record(it.Id, PlayerPicks.Kind.MiddleClick, "inventory middle-click");
     }
 
     /// <summary>

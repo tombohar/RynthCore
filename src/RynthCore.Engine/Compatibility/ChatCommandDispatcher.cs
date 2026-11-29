@@ -399,8 +399,24 @@ internal static unsafe class ChatCommandDispatcher
             return DecalBridgeHost.TryInvokeChatParser(command);
         if (ChatCallbackHooks.TryDispatchDirect(command))
             return true;
+        // No chat target captured yet this login (nothing has gone through AC's chat bar): the
+        // keystrokes below are lost on a client in the background, or with RynthChat popped out,
+        // while the dispatch says ok. A server command goes to the server as "@command" instead
+        // (ServerCommandFallback); only AC's own commands still need the keystrokes.
+        if (ServerCommandFallback.TryAsServerCommand(command, out string? atCommand))
+        {
+            LogoffOriginProbe.RecordChat("ServerCommand fallback", atCommand!);
+            if (DispatchSay(atCommand!))
+            {
+                if (Interlocked.Increment(ref _fallbackSentLogged) <= 5)
+                    RynthLog.Compat($"ChatDispatch: no chat target captured yet; '{command.Trim()}' sent to the server as '{atCommand}'.");
+                return true;
+            }
+        }
         return SimulateChatInput(command);
     }
+
+    private static int _fallbackSentLogged;
 
     /// <summary>
     /// An @command for AC's parser. Only the direct routes: where AC's parser can't be reached

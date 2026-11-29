@@ -228,6 +228,14 @@ internal static class Program
         Check(HotkeyRules.Check(ok with { AcTextFocus = true }, ctrlW) == HotkeyGate.AcTyping, "AC chat typing: Ctrl combos are held (copy, paste)");
         Check(HotkeyRules.Check(ok with { AcTextFocus = true }, altNum) == HotkeyGate.AcTyping, "AC chat typing: Alt combos are held");
         Check(HotkeyRules.Check(ok with { AcTextFocus = true, RynthTextFocus = true }, w) == HotkeyGate.RynthTyping, "ours first");
+        // R-20261127-193652-be0c: macro Start/Stop on Pause was held back every time AC's chat had the keys.
+        var pause = new KeyCombo(0x13, HotkeyMods.None);
+        var scroll = new KeyCombo(0x91, HotkeyMods.None);
+        Check(HotkeyRules.Check(ok with { AcTextFocus = true }, pause) == HotkeyGate.Fire, "AC chat typing: Pause still fires (it types nothing)");
+        Check(HotkeyRules.Check(ok with { AcTextFocus = true }, scroll) == HotkeyGate.Fire, "AC chat typing: Scroll Lock still fires");
+        Check(HotkeyRules.Check(ok with { RynthTextFocus = true }, pause) == HotkeyGate.Fire, "RynthCore text box: Pause still fires");
+        Check(HotkeyRules.Check(ok with { AcTextFocus = null }, pause) == HotkeyGate.Fire, "AC focus unknown: Pause fires");
+        Check(HotkeyRules.Check(ok with { AcTextFocus = true }, new KeyCombo(0x2D, HotkeyMods.None)) == HotkeyGate.AcTyping, "AC chat typing: Insert is still held");
 
         var unknown = ok with { AcTextFocus = null };
         Check(HotkeyRules.Check(unknown, w) == HotkeyGate.AcUnknownTextKey, "AC focus unknown: a letter could be typing");

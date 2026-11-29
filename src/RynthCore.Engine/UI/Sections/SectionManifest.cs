@@ -174,7 +174,9 @@ internal static class SectionManifestParser
     public const float MaxSurfaceSize = 4096f;
     /// <summary>Largest manifest read at all (a manifest is a few KB).</summary>
     public const int MaxJsonLength = 256 * 1024;
-    public const int MaxWindows = 8;
+    /// <summary>Windows one plugin's manifest may declare; the rest are dropped. 12 since v100 (was 8: RynthDefective's
+    /// five, three extra bars and its Appraisal window are nine).</summary>
+    public const int MaxWindows = 12;
     public const int MaxWindowTitleLength = 32;
     /// <summary>Most items kept in one window's bar-icon dropdown (v95).</summary>
     public const int MaxBarMenuItems = 6;

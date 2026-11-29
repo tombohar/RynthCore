@@ -132,6 +132,24 @@ internal interface IImGuiPanel
     bool Bare => false;
 
     /// <summary>
+    /// A face that can hide its top (the chat windows' Minimal mode, 2026-11-28, UI/Data/ChatMinimal):
+    /// called once per frame, before the host draws the panel (docked or popped out; never for an
+    /// embedded copy), and true hides the top this frame: the host draws no header, frame, border,
+    /// background or resize grip, but keeps the header's room, so the body (and what the face draws
+    /// in it) stays exactly where it is; the face leaves its own top row out the same way. Docked,
+    /// the face lets the mouse over that empty room through to the game (<see cref="ClickThrough"/>);
+    /// popped out, nothing is painted there, so the desktop's hit test lets it through. The window
+    /// keeps its place and size. AC thread; keep it cheap.
+    /// </summary>
+    bool HideTop() => false;
+
+    /// <summary>
+    /// The face's top follows Ctrl (<see cref="HideTop"/>): popped out, a Ctrl press or release
+    /// redraws it at once, not at the idle rate (the mouse over a hidden top isn't over the window).
+    /// </summary>
+    bool TopFollowsCtrl => false;
+
+    /// <summary>
     /// Popped out and not hovered or in use: how often the face is redrawn (Hz).
     /// Its pictures are only pushed when they change; this bounds the cost of
     /// building the frame. Hovered or just used, a pop-out runs at 30 Hz.
@@ -468,6 +486,14 @@ internal static class ImGuiPanelHost
         Entry? entry;
         lock (Sync) Entries.TryGetValue(title, out entry);
         try { return entry?.Instance?.ShowsChatTyping ?? false; } catch { return false; }
+    }
+
+    /// <summary>IImGuiPanel.TopFollowsCtrl for a face. AC thread.</summary>
+    public static bool TopFollowsCtrl(string title)
+    {
+        Entry? entry;
+        lock (Sync) Entries.TryGetValue(title, out entry);
+        try { return entry?.Instance?.TopFollowsCtrl ?? false; } catch { return false; }
     }
 
     /// <summary>For a face's own pop-out button: dock back (arrow in) while it is drawn in its own window, else pop out.</summary>
@@ -972,7 +998,8 @@ internal static class ImGuiPanelHost
 
     /// <summary>
     /// Opens <paramref name="entry"/>'s own window: at its saved popped-out
-    /// position, or where it sits in the client. AC thread, main context current.
+    /// position, or where it sits in the client (PopOutPlacement.OpensAtSavedSpot
+    /// decides). AC thread, main context current.
     /// </summary>
     private static void StartPopOut(Entry entry, float placeScale, bool fromSaved)
     {
@@ -982,7 +1009,8 @@ internal static class ImGuiPanelHost
         int left = (int)(origin.X + entry.Pos.X), top = (int)(origin.Y + entry.Pos.Y);
         bool atSavedSpot = false;
         if (PanelStateStore.TryGetPanel(entry.Title, out PanelStateStore.PanelEntry saved)
-            && (saved.FloatingLeft != 0 || saved.FloatingTop != 0) && (fromSaved || saved.Floating))
+            && PopOutPlacement.OpensAtSavedSpot(saved.FloatingLeft, saved.FloatingTop, saved.Floating, fromSaved,
+                Plugins.EngineSettings.PopOutReturnsToLastSpot))
         {
             left = (int)Math.Round(saved.FloatingLeft);
             top = (int)Math.Round(saved.FloatingTop);
@@ -1195,6 +1223,10 @@ internal static class ImGuiPanelHost
         if (!popped) try { bare = entry.Instance?.Bare ?? false; } catch { }
         bool standard = spec.Chrome == PanelChrome.Standard && !bare;
         bool both = PanelRouter.ResolveDockedFace(entry.Title) == PanelFace.Both;
+        // A face hiding its top this frame (IImGuiPanel.HideTop, the chat's Minimal mode): the header's
+        // room is kept, nothing of the frame is drawn. Asked once per frame, docked and popped out.
+        bool topHidden = false;
+        if (!bare && entry.Error == null) try { topHidden = entry.Instance?.HideTop() ?? false; } catch { }
 
         Vector2 minSize = (entry.Instance?.MinSize ?? spec.MinSize) * placeScale;
         if (popped)
@@ -1258,10 +1290,10 @@ internal static class ImGuiPanelHost
             ImGuiNET.ImGui.SetNextWindowSizeConstraints(minSize, new Vector2(float.MaxValue, float.MaxValue));
         }
 
-        uint background = bare ? 0u : spec.Background ?? RynthTheme.PanelGlass;
+        uint background = bare || topHidden ? 0u : spec.Background ?? RynthTheme.PanelGlass;
         ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
         ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, spec.Rounding);
-        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, spec.Chrome == PanelChrome.None || bare ? 0f : 1f);
+        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, spec.Chrome == PanelChrome.None || bare || topHidden ? 0f : 1f);
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.WindowBg, background);
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Border, spec.BorderColor ?? RynthTheme.PanelBorder);
 
@@ -1304,7 +1336,8 @@ internal static class ImGuiPanelHost
             float header = standard ? RynthTheme.HeaderHeight * uiScale : 0f;
             float grip = standard ? 18f * uiScale : 0f;
 
-            if (standard && DrawHeader(entry, uiScale, both, popped))
+            // Its top hidden: the header's room stays (header above), so the body doesn't move.
+            if (standard && !topHidden && DrawHeader(entry, uiScale, both, popped))
                 return; // closed, popped out or docked back this frame
 
             ImGuiNET.ImGui.SetCursorPos(new Vector2(0, header));
@@ -1328,7 +1361,9 @@ internal static class ImGuiPanelHost
             float gSize = GripSize(entry, uiScale);
             Vector2 gMin = GripMin(entry, uiScale, outerPos + outerSize);
             bool resizing = false, gHot = false;
-            if (manualGrip)
+            // Its top hidden: no grip either (it comes back with the top); the room it takes stays.
+            if (topHidden && _resizeTitle == entry.Title) _resizeTitle = null;
+            if (manualGrip && !topHidden)
             {
                 Vector2 mouse = ImGuiNET.ImGui.GetMousePos();
                 bool over = ImGuiNET.ImGui.IsMouseHoveringRect(gMin, gMin + new Vector2(gSize, gSize), false)
@@ -1401,7 +1436,7 @@ internal static class ImGuiPanelHost
                 }
                 // Grip painted on top of the face when the body covers the corner
                 // (a GripInBody face's even while it lets clicks through: its slot stays).
-                if ((manualGrip || inlineGrip || (popped && !standard)) && gripRoom == 0f
+                if ((manualGrip || inlineGrip || (popped && !standard)) && gripRoom == 0f && !topHidden
                     && (!spec.GripOnHover || gHot || NearGrip(gMin, gSize)))
                     GripPaint(entry, uiScale, gMin, gHot, ImGuiNET.ImGui.GetWindowDrawList());
                 entry.BodyScrolls = ImGuiNET.ImGui.GetScrollMaxY() > 0f;
@@ -1409,11 +1444,12 @@ internal static class ImGuiPanelHost
             ImGuiNET.ImGui.EndChild();
             childOpen = false;
 
-            if (gripOverBody && gripRoom > 0f)
+            if (gripOverBody && gripRoom > 0f && !topHidden)
                 GripPaint(entry, uiScale, gMin, gHot, ImGuiNET.ImGui.GetWindowDrawList());
             // Framed panels: the grip is an ordinary item in the frame's corner.
             // Popped out it's only painted: the window's own corner resizes it.
-            if (standard && !inlineGrip && popped)
+            if (topHidden) { }   // no grip with the top hidden (IImGuiPanel.HideTop)
+            else if (standard && !inlineGrip && popped)
                 GripPaint(entry, uiScale, GripMin(entry, uiScale, outerPos + outerSize), false, ImGuiNET.ImGui.GetWindowDrawList());
             else if (standard && !inlineGrip && !clickThrough)
                 DrawGrip(entry, uiScale, minSize);
@@ -1477,7 +1513,8 @@ internal static class ImGuiPanelHost
     private const long EmbedIdleMs = 750;
 
     /// <summary>Faces that can't be embedded: the hosts themselves.</summary>
-    private static readonly HashSet<string> NotEmbeddable = new(StringComparer.OrdinalIgnoreCase) { "Mini Remote" };
+    // The loot window follows the open container (it opens and closes itself): never a section of another panel.
+    private static readonly HashSet<string> NotEmbeddable = new(StringComparer.OrdinalIgnoreCase) { "Mini Remote", "Loot Window" };
 
     /// <summary>The UI scale of the frame being drawn (docked or popped). AC thread.</summary>
     private static float _frameScale = 1f;

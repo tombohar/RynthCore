@@ -279,7 +279,9 @@ internal static unsafe class UiFlowHooks
         try { PowerbarHooks.ResetCachedInstance(); } catch { }
         try { RetailVitalsHooks.ResetCachedInstance(); } catch { }
         try { RetailToolbarHooks.ResetCachedInstance(); } catch { }
+        try { RetailSpellbarHooks.ResetCachedInstance(); } catch { }
         try { AcShortcuts.Reset(); } catch { }
+        try { AcSpellFavorites.Reset(); } catch { }
         try { AcCamera.Reset(); } catch { }
         try { AcKeymapLive.Reset(); } catch { }
         try { AcPanels.Reset(); } catch { }

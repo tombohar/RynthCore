@@ -137,6 +137,11 @@ internal sealed class RynthAiSettings
     public int DeathRecallSpellId { get; set; } = 48;   // Primary Portal Recall
     public string DeathRecallItem { get; set; } = string.Empty;
     public bool StopMacroOnNoComponents { get; set; }
+    // RynthAi's Show No Components Warning (2026-11-27, on by default) and Buffing's Use fellowship buffs
+    // in a fellowship (off by default). Null until RynthAi sends them; a save sends null back, which RynthAi
+    // leaves alone (an older RynthAi: the rows are hidden).
+    public bool? ShowNoComponentsWarning { get; set; }
+    public bool? UseFellowshipBuffs { get; set; }
     // Recall When Low On Components (RynthAi's RynthAiPlugin.LowComponents.cs). An older RynthAi ignores them.
     public bool LowCompsRecall { get; set; }
     public int LowCompsTaperMin { get; set; } = 10;
@@ -810,6 +815,17 @@ internal static class SettingsSchema
             (_, v) => { if (v) ImGuiBackend.ImGuiPanelHost.Open(title); else ImGuiBackend.ImGuiPanelHost.Close(title); },
             tip, when: _ => ImGuiBackend.ImGuiPanelHost.HasFace(title));
 
+    // One chat window's Minimal mode (ChatModel.SetMinimal; the gear menu's switch). The main chat's row shows
+    // while the chat is available; an extra window's while it is open or in Minimal mode.
+    private static SettingRow MinimalRow(string key, string label) =>
+        Bool("   " + label, _ => ChatModel.IsMinimal(key), (_, v) => ChatModel.SetMinimal(key, v),
+            (key == ChatMinimal.MainKey
+                ? "The main chat without its top (tabs, search, buttons, title bar and frame): only the lines and the input line.\n"
+                : $"{key} without its top (the tab button, search, buttons, title bar and frame): only the lines.\n") +
+            "Hold Ctrl to bring the top back while it's held. The same as the window's gear menu > Minimal mode.",
+            when: _ => ImGuiBackend.ImGuiPanelHost.HasFace(key)
+                       && (key == ChatMinimal.MainKey || ImGuiBackend.ImGuiPanelHost.IsOpen(key) || ChatModel.IsMinimal(key)));
+
     // Its size: how big it draws itself, 30% to 250% of normal, or with its text size (PanelDrawScale).
     private static SettingRow WindowSize(string label, string title) =>
         Combo("   " + label, PanelDrawScale.Names, _ => PanelDrawScale.ToIndex(PanelDrawScale.Get(title)),
@@ -1078,6 +1094,22 @@ internal static class SettingsSchema
                 "Hide the game's toolbar panel: the combat button, the panel buttons, the selection's health, examine, the backpack and the shortcut slots,\n" +
                 "and the number box where you type how many to buy from a vendor or split off a stack (RynthDefective's Selection window has its own).\n" +
                 "The shortcut keys keep working while it's hidden. Saved for this PC. Also: /rc ui retailtoolbar on|off."),
+            // Stored by the engine (RetailSpellbarHooks, retail_ui.txt beside the toolbar), not in the profile.
+            Bool("Hide retail spell bar", _ => Compatibility.RetailSpellbarHooks.HideRetailSpellbar,
+                (_, v) => Compatibility.RetailSpellbarHooks.HideRetailSpellbar = v,
+                "Hide the game's spell bar (its eight tabs of favourite spells and the cast button) whenever it shows, in magic mode.\n" +
+                "The melee and missile bar in the same window still shows. Casting, the game's spell keys and RynthAi's casting keep working.\n" +
+                "The Spell bar window below shows the same tabs and spells; click one to cast. Its pencil shows the game's bar again\n" +
+                "while you add, move or remove spells. Saved for this PC. Also: /rc ui retailspellbar on|off."),
+            // The Rynth loot window (2026-11-28), stored by the engine (LootWindowSettings, retail_ui.txt), not in the profile.
+            Bool("Rynth loot window", _ => Compatibility.LootWindowSettings.Enabled,
+                (_, v) => Compatibility.LootWindowSettings.Enabled = v,
+                ImGuiBackend.Panels.LootWindowFace.EnableTip),
+            Bool("Hide AC's loot window", _ => Compatibility.LootWindowSettings.HideRetail,
+                (_, v) => Compatibility.LootWindowSettings.HideRetail = v,
+                ImGuiBackend.Panels.LootWindowFace.HideTip,
+                disabledWhen: _ => !Compatibility.LootWindowSettings.Enabled,
+                disabledTip: "Turn on Rynth loot window (the line above) first: this only acts while that window shows."),
             // 2026-11-26: RynthCore's Inventory window never hides AC's; this is the way back to the game's own.
             Button("AC's own bags", "Use AC's bags", UseAcBagsClick, UseAcBagsTip),
             Spacer(),
@@ -1103,6 +1135,24 @@ internal static class SettingsSchema
                 when: _ => ImGuiBackend.Hud.HudFeed.VisionInstalled && ImGuiBackend.Hud.MonsterHudSettings.Loaded
                            && !ImGuiBackend.Hud.MonsterHudSettings.SelfPlate),
             Spacer(),
+            // The chat windows' Minimal mode (2026-11-28, UI/Data/ChatMinimal): stored with the chat's
+            // options (rynthchat_settings.json, every client on this PC), not in the profile. The same
+            // switch as each chat window's gear menu; an extra window's row shows while it is open or on.
+            Section("Chat Windows", when: _ => ImGuiBackend.ImGuiPanelHost.HasFace(ChatMinimal.MainKey)),
+            Bool("Minimal Mode: Every Chat Window", _ => ChatMinimal.AllOn(ChatModel.MinimalWindows),
+                (_, v) => ChatModel.SetMinimalAll(v),
+                "Every chat window (the main chat and Chat 2 to Chat 7) without its top: no tabs, search, buttons,\n" +
+                "title bar or frame, only the lines (and the main chat's input line). Hold Ctrl to bring the tops back\n" +
+                "while it's held, to switch tabs, move, resize, pop out or close a window. Saved for this PC.\nAlso: /rc chat minimal on|off.",
+                when: _ => ImGuiBackend.ImGuiPanelHost.HasFace(ChatMinimal.MainKey)),
+            MinimalRow(ChatMinimal.MainKey, "Minimal Mode: Main Chat"),
+            MinimalRow(ChatWindows.Key(2), "Minimal Mode: Chat 2"),
+            MinimalRow(ChatWindows.Key(3), "Minimal Mode: Chat 3"),
+            MinimalRow(ChatWindows.Key(4), "Minimal Mode: Chat 4"),
+            MinimalRow(ChatWindows.Key(5), "Minimal Mode: Chat 5"),
+            MinimalRow(ChatWindows.Key(6), "Minimal Mode: Chat 6"),
+            MinimalRow(ChatWindows.Key(7), "Minimal Mode: Chat 7"),
+            Spacer(when: _ => ImGuiBackend.ImGuiPanelHost.HasFace(ChatMinimal.MainKey)),
             Section("In The Retail Toolbar's Place"),
             // RynthDefective's windows in its place (plugin windows the engine hosts, API v90): shown or
             // not (the panel's open state, remembered with the layout) and their size (the window's own
@@ -1119,6 +1169,11 @@ internal static class SettingsSchema
             WindowShown("Day/Night timer", DayNightWindow,
                 "A small timer: day or night in Dereth now, and the real time until the next dawn or dusk (a Dereth day is 2 h 7 min).\nAlso: /rdef daynight."),
             WindowSize("Day/Night timer size", DayNightWindow),
+            // RynthCore's own (ImGui/Panels/SpellBarFace): AC's spell favourites, click to cast.
+            WindowShown("Spell bar", ImGuiBackend.Panels.SpellBarFace.Title,
+                "Your spell bar's favourites in a small window: the same eight tabs and spells as the game's spell bar.\n" +
+                "Hover a spell for its name; click it to cast (on you, or on your target). Change the spells on the game's bar\n" +
+                "(with Hide retail spell bar on, its pencil shows it). Size: Ctrl+wheel over it. Also: /rc spellbar."),
             // RynthDefective's extra bars (2026-11-04): up to three more windows, "Shortcuts 2" ... "Shortcuts 4"
             // (its ExtraBar), each row shown only while the plugin hosts that bar (the character has it).
             WindowShown("Shortcut bar 2", ExtraShortcutsWindow(2), ExtraShortcutsTip(2)),
@@ -1144,6 +1199,10 @@ internal static class SettingsSchema
             ConfirmButton("Reset This Character's Layout", "Reset...", () => PanelLayout.ResetConfirmText(), () => PanelLayout.ResetFromSettings(),
                 "Put this character's panel layout back to the default for new characters: open panels move to the default's places.\nAsks first. Also: /rc layout reset confirm.")
                 with { VisibleWhen = _ => Plugins.EngineSettings.PanelLayoutPerCharacter && PanelLayout.CanResetFromSettings },
+            // Stored in engine.json for every client (EngineSettings); ImGuiPanelHost.StartPopOut reads it.
+            Bool("Pop-outs Return to Their Last Spot", _ => Plugins.EngineSettings.PopOutReturnsToLastSpot,
+                (_, v) => Plugins.EngineSettings.PopOutReturnsToLastSpot = v,
+                "On (default): a panel you dock and later pop out again opens where you last had it popped out.\nOff: it pops out right where it sits in the game window. Applies to all your clients."),
             // Pop-outs are their own windows on the desktop: lost behind another window or far from
             // the game window, this lines them up on it again (2026-11-24 report). /rc layout here.
             Button("Bring Windows Back", "Bring here", () => ImGuiBackend.ImGuiPopOuts.RequestGather(static (text, ok) =>
@@ -1278,6 +1337,12 @@ internal static class SettingsSchema
                 "Stop the macro when you die. Off by default: most metas run back on their own."),
             Bool("Stop Macro On No Components", s => s.StopMacroOnNoComponents, (s, v) => s.StopMacroOnNoComponents = v,
                 "Stop the macro after 3 \"missing components\" failures within a minute."),
+            Bool("Show No Components Warning", s => s.ShowNoComponentsWarning ?? true, (s, v) => s.ShowNoComponentsWarning = v,
+                "When the server refuses one of RynthAi's spells for missing components, show a small\n" +
+                "\"Out of components\" window at the top of the screen naming the spell. RynthAi passes that level\n" +
+                "over for 10 minutes (or until you pick up scarabs or tapers) and casts a lower one. On by default;\n" +
+                "the chat line stays either way.",
+                when: s => s.ShowNoComponentsWarning.HasValue),
             Bool("Recall When Low On Components", s => s.LowCompsRecall, (s, v) => s.LowCompsRecall = v,
                 "With the macro running: when your tapers (all kinds together) drop to Low Tapers At, or any one kind of\n" +
                 "scarab (not Diamond) drops to Low Scarabs At, stop the macro and recall to the lifestone, and say in chat\n" +
@@ -1777,6 +1842,12 @@ internal static class SettingsSchema
                 "with no melee or missile weapon (listed or in hand), Spirit Drinker and Hermetic Link with no wand, Defender with\n" +
                 "neither. Buffs Left Out lists what was left out. On by default. A mastery for an untrained skill is never cast.",
                 when: s => s.SkipUnusableBuffs.HasValue),
+            Bool("Use fellowship buffs in a fellowship", s => s.UseFellowshipBuffs ?? false, (s, v) => s.UseFellowshipBuffs = v,
+                "In a fellowship, a buff with a fellowship version casts that version instead (the Conclave attributes,\n" +
+                "the Clutch defenses, the Chants masteries, the Wards protections, the Winds, the Endless Well), so every\n" +
+                "member gets it. Same level rules as your own buffs, never a lower level than the self buff it replaces.\n" +
+                "Solo it never applies. Works for the built-in list and for buff profiles. Off by default.",
+                when: s => s.UseFellowshipBuffs.HasValue),
             ChatButton("Buffs Left Out", "List in chat", "/ra buff skipped",
                 "The buffs RynthAi leaves out because this character can't use them, listed in chat (/ra buff skipped)."),
             Int("Buff Spell Interval (ms)", s => s.SpellCastIntervalMs, (s, v) => s.SpellCastIntervalMs = v, 100, 1500, 50,

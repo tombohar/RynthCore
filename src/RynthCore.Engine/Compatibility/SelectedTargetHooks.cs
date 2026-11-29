@@ -102,6 +102,8 @@ internal static class SelectedTargetHooks
 
         if (Interlocked.Increment(ref _detourLogCount) <= 5)
             RynthLog.Compat($"Compat: selected-target detour fired (#{_detourLogCount}) - prev=0x{previousTargetId:X8} curr=0x{currentTargetId:X8} reselect={reselect}");
+        // The player's own selection (not the plugin API's, right after their input): API v100 GetPlayerPick.
+        try { PlayerPicks.OnSelectionChanged(currentTargetId); } catch { }
         PluginManager.QueueSelectedTargetChange(currentTargetId, previousTargetId);
     }
 

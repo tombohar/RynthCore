@@ -41,6 +41,11 @@
 //  both. Each container's current and previous panel (+0x608, +0x60C) are
 //  noted before a close notice and AC's result is repaired after it
 //  (PanelSwapPolicy, which has the addresses and the whole account).
+//
+//  AC's loot window (2026-11-28, the Rynth loot window's "Hide AC's loot
+//  window"): ReadLootWindow finds gmExternalContainerUI among the containers'
+//  panels and reads whether it shows and its box (UIElement::GetSurfaceBox).
+//  Read only: hiding or closing it would close the container on the server.
 // ============================================================================
 
 using System;
@@ -86,6 +91,9 @@ internal static unsafe class AcPanels
         _status = CanToggle ? "ready." : "the panel notice wasn't found.";
         RynthLog.Compat("AcPanels: " + _status);
         if (CanToggle) HookNotice();
+        // Read-only: where AC's loot window is on screen (the loot window's "Hide AC's loot window").
+        var box = HookResolver.Resolve(text, "AcPanels.UIElement::GetSurfaceBox", GetSurfaceBoxPattern, 0);
+        _getSurfaceBox = box.Success && box.Source == HookResolver.ResolveSource.PatternScan ? box.Address : IntPtr.Zero;
     }
 
     // ── Replacing a panel (a plugin's window opens instead) ─────────────────
@@ -409,6 +417,142 @@ internal static unsafe class AcPanels
         return -1;
     }
 
+    // ── AC's loot window, read only (the Rynth loot window covers it) ────────
+    //
+    // gmExternalContainerUI (0x1000000D) is AC's loot window: an entry in one of the panel containers
+    // above (the floaty env container, or the docked one), itself or inside a frame. This only READS
+    // it: where it is and whether it shows. Nothing here hides, closes or moves it, and no notice is
+    // sent: its SetVisible override (0x004CCB40) uses the container it holds when it is hidden, and a
+    // use of a container you are viewing closes it on the server (LootWindowCloseProbe's finding), so
+    // the Rynth loot window draws over it instead (LootWindowModel).
+
+    private const int ExternalContainerType = 0x1000000D;
+    private static readonly byte?[] GetSurfaceBoxPattern =
+    [
+        // UIElement::GetSurfaceBox(Box2D*): 'test byte ptr [ecx+0x556], 1' (RadarHooks resolves the same).
+        0xF6, 0x81, 0x56, 0x05, 0x00, 0x00, 0x01,
+        0x74, 0x11, 0x56, 0x8B, 0x74, 0x24, 0x08, 0x56,
+        0xE8, null, null, null, null,
+        0x8B, 0xC6, 0x5E, 0xC2, 0x04, 0x00
+    ];
+    private static IntPtr _getSurfaceBox;
+
+    // Where AC's loot window was found: container slot, the table entry, and the gmExternalContainerUI
+    // (the entry itself, or a child of it).
+    private static int _lootHost = -1;
+    private static IntPtr _lootEntry, _lootInner;
+    private static long _nextLootFindMs;
+    private static bool _lootFoundLogged, _lootMissLogged;
+
+    /// <summary>AC's loot window: not found, found but not showing, or showing at a box.</summary>
+    public enum LootWindowSeen : byte { NotFound, Hidden, Shown }
+
+    /// <summary>The box can be read (UIElement::GetSurfaceBox resolved).</summary>
+    public static bool CanReadBoxes => _getSurfaceBox != IntPtr.Zero;
+
+    /// <summary>
+    /// Whether AC's own loot window shows, and where (client pixels, x1/y1 exclusive): the panel container
+    /// it shows in when it is that container's current panel (its frame and title with it), else its own
+    /// box. Read only. AC's main thread.
+    /// </summary>
+    public static LootWindowSeen ReadLootWindow(out int x0, out int y0, out int x1, out int y1)
+    {
+        x0 = y0 = x1 = y1 = 0;
+        if (!UiFlowHooks.InWorldOrUnknown || UiFlowHooks.ClientCleanupStarted) return LootWindowSeen.NotFound;
+        using var probe = MemoryProbe.BeginWalk();
+        if (!LootCacheValid())
+        {
+            long now = Environment.TickCount64;
+            if (now < _nextLootFindMs) return LootWindowSeen.NotFound;
+            _nextLootFindMs = now + 3000;   // a bounded walk of the containers' tables: rarely
+            if (!FindLootWindow()) return LootWindowSeen.NotFound;
+        }
+        IntPtr host = _found[_lootHost];
+        if (!Shows(host) || !Shows(_lootEntry) || !Shows(_lootInner)) return LootWindowSeen.Hidden;
+        if (_getSurfaceBox == IntPtr.Zero) return LootWindowSeen.Shown;
+        IntPtr boxOf = ClientObjectHooks.IsReadableSpan(host, CurrentOffset + 4) && Marshal.ReadIntPtr(host, CurrentOffset) == _lootEntry
+            ? host : _lootEntry;
+        int* box = stackalloc int[4];
+        box[0] = box[1] = box[2] = box[3] = 0;
+        try { ((delegate* unmanaged[Thiscall]<IntPtr, int*, int*>)_getSurfaceBox)(boxOf, box); }
+        catch { return LootWindowSeen.Shown; }
+        x0 = box[0]; y0 = box[1]; x1 = box[2]; y1 = box[3];
+        return LootWindowSeen.Shown;
+    }
+
+    private static bool LootCacheValid()
+    {
+        if (_lootHost < 0 || _lootEntry == IntPtr.Zero || _lootInner == IntPtr.Zero || !Valid(_lootHost)) return false;
+        if (RetailToolbarHooks.TypeOf(_lootInner) != ExternalContainerType) return false;
+        // Still one of that container's entries.
+        if (!TryTable(_found[_lootHost], Hosts[_lootHost].Stride, out IntPtr table, out int n)) return false;
+        for (int i = 0; i < n; i++)
+            if (Marshal.ReadIntPtr(table, i * Hosts[_lootHost].Stride) == _lootEntry) return true;
+        return false;
+    }
+
+    private static bool FindLootWindow()
+    {
+        _lootHost = -1;
+        _lootEntry = _lootInner = IntPtr.Zero;
+        bool any = false;
+        for (int h = 0; h < Hosts.Length; h++) any |= Valid(h);
+        if (!any) Find();
+        for (int h = 0; h < Hosts.Length; h++)
+        {
+            if (!Valid(h) || !TryTable(_found[h], Hosts[h].Stride, out IntPtr table, out int n)) continue;
+            for (int i = 0; i < n; i++)
+            {
+                IntPtr e = Marshal.ReadIntPtr(table, i * Hosts[h].Stride);
+                if (e == IntPtr.Zero || !ClientObjectHooks.IsReadableSpan(e, ChildHeadOffset + 4)) continue;
+                int budget = 2000;
+                IntPtr inner = RetailToolbarHooks.TypeOf(e) == ExternalContainerType ? e : FindInside(e, 0, ref budget);
+                if (inner == IntPtr.Zero) continue;
+                _lootHost = h;
+                _lootEntry = e;
+                _lootInner = inner;
+                if (!_lootFoundLogged)
+                {
+                    _lootFoundLogged = true;
+                    uint id = unchecked((uint)Marshal.ReadInt32(table, i * Hosts[h].Stride + 4));
+                    RynthLog.Compat($"AcPanels: AC's loot window is panel {id} in container 0x{Hosts[h].Type:X8} " +
+                                    $"({(inner == e ? "the entry itself" : "inside a frame")}); box readable={CanReadBoxes}.");
+                }
+                return true;
+            }
+        }
+        if (!_lootMissLogged)
+        {
+            _lootMissLogged = true;
+            RynthLog.Compat("AcPanels: AC's loot window (gmExternalContainerUI) is in no panel container yet.");
+        }
+        return false;
+    }
+
+    /// <summary>A gmExternalContainerUI among <paramref name="e"/>'s children (bounded, like <see cref="Collect"/>), or zero.</summary>
+    private static IntPtr FindInside(IntPtr e, int depth, ref int budget)
+    {
+        if (depth > 3 || --budget <= 0 || !ClientObjectHooks.IsReadableSpan(e, ChildHeadOffset + 4) || Marshal.ReadInt32(e, ChildCountOffset) <= 0)
+            return IntPtr.Zero;
+        IntPtr head = Marshal.ReadIntPtr(e, ChildHeadOffset);
+        IntPtr node = head == IntPtr.Zero ? IntPtr.Zero : head - 8;
+        for (int k = 0; node != IntPtr.Zero && k < 64; k++)
+        {
+            if (!ClientObjectHooks.IsReadableSpan(node, 0x14)) break;
+            IntPtr child = Marshal.ReadIntPtr(node, 0x10);
+            if (child != IntPtr.Zero)
+            {
+                if (RetailToolbarHooks.TypeOf(child) == ExternalContainerType) return child;
+                IntPtr deeper = FindInside(child, depth + 1, ref budget);
+                if (deeper != IntPtr.Zero) return deeper;
+                if (budget <= 0) return IntPtr.Zero;
+            }
+            IntPtr next = Marshal.ReadIntPtr(node, 8);
+            node = next == IntPtr.Zero ? IntPtr.Zero : next - 8;
+        }
+        return IntPtr.Zero;
+    }
+
     // ── Opening and closing (queued, game thread) ────────────────────────────
 
     /// <summary>What to do with a panel: open it, close it, or the other of what it is now.</summary>
@@ -469,5 +613,7 @@ internal static unsafe class AcPanels
         while (Requests.TryDequeue(out _)) { }
         while (Pressed.TryDequeue(out _)) { }
         Array.Clear(_found);
+        _lootHost = -1;
+        _lootEntry = _lootInner = IntPtr.Zero;
     }
 }

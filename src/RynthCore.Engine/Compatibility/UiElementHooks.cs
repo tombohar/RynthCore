@@ -249,6 +249,30 @@ internal static unsafe class UiElementHooks
     public static uint CurrentTooltipObject => _tooltipShown ? _tooltipObject : 0;
 
     /// <summary>
+    /// AC's main thread: the object (or spell) of an icon in one of AC's windows - an item in a pack,
+    /// a corpse, a vendor's list, the paper doll - by AC's own InqDropIconInfo on the element and up
+    /// to two parents (as a tooltip is identified). False when it isn't an item's icon, the lookup
+    /// wasn't found, or the UI is gone (SmartBoxMouseHooks: a middle-click on an AC window).
+    /// </summary>
+    public static bool TryIdentifyElement(IntPtr element, out uint objectId, out uint spellId)
+    {
+        objectId = spellId = 0;
+        if (_dead || element == IntPtr.Zero || _inqDropIconInfo == IntPtr.Zero || !MainThreadGuard.IsOnMainThread())
+            return false;
+        try
+        {
+            Identify(element, 2, out objectId, out spellId);
+            return objectId != 0 || spellId != 0;
+        }
+        catch (Exception ex)
+        {
+            LogOnce("TryIdentifyElement", ex);
+            objectId = spellId = 0;
+            return false;
+        }
+    }
+
+    /// <summary>
     /// AC's main thread: the UIElementManager singleton (`this` of the detours; CheckTooltip
     /// runs every frame from UseTime), or zero before the first call and after Client::Cleanup.
     /// AcMouseOver reads AC's mouse-over element through it.

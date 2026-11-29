@@ -36,6 +36,11 @@ namespace RynthCore.Engine.Compatibility;
 ///   <item><c>/rc ui retailtoolbar [on|off|status]</c> — hide AC's toolbar panel and
 ///         its shortcut slots (<see cref="RetailToolbarHooks"/>; the shortcut keys keep
 ///         working; saved for the PC, also in Settings &gt; UI).</item>
+///   <item><c>/rc ui lootwindow [on|off|status]</c> - the Rynth loot window, opened with a
+///         corpse or chest (<see cref="LootWindowModel"/>; saved for the PC, also in Settings
+///         &gt; Interface and the Inventory window's menu). Alone it reports the state.</item>
+///   <item><c>/rc ui retailloot [on|off|status]</c> - "Hide AC's loot window": the Rynth loot
+///         window covers AC's own while it shows (AC's stays open underneath).</item>
 ///   <item><c>/rc ui barsize [0-10|+|-|status]</c> - the RynthCore bar's size (its own text
 ///         size step, <see cref="UI.PanelTextScale"/>; saved for the PC, also in Settings &gt;
 ///         Display). Alone it reports the size.</item>
@@ -507,6 +512,14 @@ internal static class RynthCoreChatCommands
             return;
         }
 
+        // /rc spellbar [show|hide|toggle|status] : the Rynth spell bar (ImGui/Panels/SpellBarFace), AC's spell
+        // favourites with a click to cast. status: what was read from AC's bar and the Hide retail spell bar state.
+        if (IsVerb(sub, "spellbar", out string spellbarArgs))
+        {
+            HandleSpellbarCommand(spellbarArgs);
+            return;
+        }
+
         // /rc hotkeys : Settings > Hotkeys. /rc hotkey list|add|remove|enable|disable|actions|status|on|off
         // (Hotkeys/HotkeyService.cs; "/rc hotkeys <verb>" works too).
         if (IsVerb(sub, "hotkeys", out string hotkeyArgs) && hotkeyArgs.Length == 0)
@@ -686,6 +699,12 @@ internal static class RynthCoreChatCommands
             HandleChatWindowCommand(chatWinArgs);
             return;
         }
+        // /rc chat minimal [on|off|status] [all|main|2-7]: the chat windows' Minimal mode.
+        if (IsVerb(sub, "chat", out string chatArgs))
+        {
+            HandleChatCommand(chatArgs);
+            return;
+        }
         if (IsVerb(sub, "hotkey", out hotkeyArgs) || IsVerb(sub, "hotkeys", out hotkeyArgs))
         {
             // The parser's own errors (an unknown verb, a bad key) are the failures; the rest is what changed.
@@ -823,6 +842,35 @@ internal static class RynthCoreChatCommands
             return;
         }
 
+        // /rc ui retailspellbar [on|off|status]: hide AC's spell bar while it shows (RetailSpellbarHooks).
+        // Alone or status it reports; anything but on/off toggles.
+        if (parts[0].Equals("retailspellbar", StringComparison.OrdinalIgnoreCase))
+        {
+            if (parts.Length >= 2 && !parts[1].Equals("status", StringComparison.OrdinalIgnoreCase))
+                RetailSpellbarHooks.HideRetailSpellbar = Flag(parts[1], RetailSpellbarHooks.HideRetailSpellbar);
+            Reply(RetailSpellbarHooks.Describe());
+            return;
+        }
+
+        // /rc ui lootwindow [on|off|status]: the Rynth loot window (LootWindowModel), opened with a
+        // corpse or chest. Alone or "status" it reports; anything but on/off toggles.
+        if (parts[0].Equals("lootwindow", StringComparison.OrdinalIgnoreCase))
+        {
+            if (parts.Length >= 2 && !parts[1].Equals("status", StringComparison.OrdinalIgnoreCase))
+                LootWindowSettings.Enabled = Flag(parts[1], LootWindowSettings.Enabled);
+            Reply(LootWindowModel.Describe());
+            return;
+        }
+
+        // /rc ui retailloot [on|off|status]: the Rynth loot window covers AC's own (never hides or closes it).
+        if (parts[0].Equals("retailloot", StringComparison.OrdinalIgnoreCase))
+        {
+            if (parts.Length >= 2 && !parts[1].Equals("status", StringComparison.OrdinalIgnoreCase))
+                LootWindowSettings.HideRetail = Flag(parts[1], LootWindowSettings.HideRetail);
+            Reply(LootWindowModel.DescribeHide());
+            return;
+        }
+
         // /rc ui barsize [0-10|+|-|status]: the bar's size. Alone it reports it.
         if (parts[0].Equals("barsize", StringComparison.OrdinalIgnoreCase))
         {
@@ -939,7 +987,7 @@ internal static class RynthCoreChatCommands
             return;
         }
 
-        Fail("Usage: /rc ui list  |  /rc ui open|close|popout|redock|snap <Panel>  |  /rc ui retailvitals [on|off]  |  /rc ui retailtoolbar [on|off]  |  /rc ui barsize [0-10|+|-|status]  |  /rc ui barrows [1-6|+|-]  |  /rc ui baricons [2-30|none|+|-]");
+        Fail("Usage: /rc ui list  |  /rc ui open|close|popout|redock|snap <Panel>  |  /rc ui retailvitals [on|off]  |  /rc ui retailtoolbar [on|off]  |  /rc ui lootwindow [on|off]  |  /rc ui retailloot [on|off]  |  /rc ui barsize [0-10|+|-|status]  |  /rc ui barrows [1-6|+|-]  |  /rc ui baricons [2-30|none|+|-]");
     }
 
     /// <summary>
@@ -1234,6 +1282,46 @@ internal static class RynthCoreChatCommands
     }
 
     /// <summary>Opens or closes an ImGui panel (its bar button), and says which; <paramref name="missing"/> when there's none.</summary>
+    /// <summary>
+    /// /rc spellbar: show, hide or toggle the Rynth spell bar (alone: toggle); status: the spells read from AC's
+    /// spell bar (read now on AC's thread, else the last read) and Hide retail spell bar's state.
+    /// </summary>
+    private static void HandleSpellbarCommand(string args)
+    {
+        if (args.Trim().Equals("status", StringComparison.OrdinalIgnoreCase))
+        {
+            AcSpellFavorites.Want();
+            ImGuiBackend.Hud.PortalSpellTable.EnsureLoadQueued();
+            AcSpellFavorites.ReadNow();
+            uint[][]? tabs = AcSpellFavorites.Tabs;
+            string open = ImGuiBackend.ImGuiPanelHost.IsOpen(ImGuiBackend.Panels.SpellBarFace.Title) ? "open" : "closed";
+            Reply($"Spell bar window is {open}. " + (tabs == null
+                ? (LoginLifecycleHooks.HasObservedLoginComplete ? "AC's spell bar isn't read yet; try again in a moment." : "Log in first to read AC's spell bar.")
+                : UI.Data.SpellBarModel.DescribeTabs(tabs) + "."));
+            Reply(RetailSpellbarHooks.Describe());
+            return;
+        }
+        if (!TryPanelMode(args, out bool? show))
+        {
+            Fail(ChatCommandReplies.Usage("spellbar"));
+            return;
+        }
+        string title = ImGuiBackend.Panels.SpellBarFace.Title;
+        if (!ImGuiBackend.Panels.SpellBarFace.Available)
+        {
+            Fail("The Spell bar window isn't available (the ImGui layer is off?).");
+            return;
+        }
+        bool wasOpen = ImGuiBackend.ImGuiPanelHost.IsOpen(title);
+        bool next = show ?? !wasOpen;
+        if (next != wasOpen)
+        {
+            if (next) ImGuiBackend.ImGuiPanelHost.Open(title);
+            else ImGuiBackend.ImGuiPanelHost.Close(title);
+        }
+        Reply(ChatCommandReplies.PanelReply("Spell bar window", show, wasOpen));
+    }
+
     private static void TogglePanel(string title, string label, string missing)
     {
         if (!ImGuiBackend.ImGuiPanelHost.HasFace(title))
@@ -1270,6 +1358,37 @@ internal static class RynthCoreChatCommands
                 return;
         }
         Answer(r.Ok, r.Message, r.Message);
+    }
+
+    /// <summary>
+    /// /rc chat minimal [on|off|status] [all|main|2-7]: Minimal mode for the chat windows (their top
+    /// hidden until Ctrl is held; UI/Data/ChatMinimal). on / off without a window: every chat window.
+    /// Saved with the chat's options (rynthchat_settings.json).
+    /// </summary>
+    private static void HandleChatCommand(string args)
+    {
+        UI.Data.ChatMinimalCommand c = UI.Data.ChatMinimal.Parse(args);
+        if (c.Verb == UI.Data.ChatMinimalVerb.Error)
+        {
+            Fail(c.Error);
+            return;
+        }
+        UI.Data.ChatModel.EnsureSettingsLoaded();
+        switch (c.Verb)
+        {
+            case UI.Data.ChatMinimalVerb.On:
+            case UI.Data.ChatMinimalVerb.Off:
+                bool on = c.Verb == UI.Data.ChatMinimalVerb.On;
+                if (c.Key == null) UI.Data.ChatModel.SetMinimalAll(on);
+                else UI.Data.ChatModel.SetMinimal(c.Key, on);
+                Reply(UI.Data.ChatMinimal.ChangedLine(c.Key, on));
+                return;
+            default:
+                Reply(c.Key == null
+                    ? UI.Data.ChatMinimal.StatusLine(UI.Data.ChatModel.MinimalWindows)
+                    : $"Chat minimal mode is {(UI.Data.ChatModel.IsMinimal(c.Key) ? "on" : "off")} for {UI.Data.ChatMinimal.Name(c.Key)}.");
+                return;
+        }
     }
 
     /// <summary>

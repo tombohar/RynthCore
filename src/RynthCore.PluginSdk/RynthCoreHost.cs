@@ -1934,6 +1934,52 @@ public readonly unsafe struct RynthCoreHost
         return ((delegate* unmanaged[Cdecl]<int, int, int>)_api.CameraActionFn)((int)action, pressed ? 1 : 0) == 1;
     }
 
+    // ── v100: what the player picked; a creature's assessed attributes ─────────
+
+    /// <summary>v100: <see cref="GetPlayerPick"/>. True only on an engine at API 100 or newer that fills it.</summary>
+    public bool HasPlayerPick => _api.Version >= 100 && _api.GetPlayerPickFn != IntPtr.Zero;
+
+    /// <summary>
+    /// v100: the player's last pick: <see cref="RynthPickKind.Selected"/>, a selection of their own (a click in
+    /// the world or a pack, the selection keys, a click on a radar dot or nameplate; never a select through this
+    /// API, so never a bot's), or <see cref="RynthPickKind.MiddleClick"/>, a middle-click on the 3D view (the
+    /// object under the cursor; the selection does not change). Returns the pick's sequence number, which grows
+    /// with every pick (the same object again too): compare it with the last one seen. 0 = no pick yet (or an
+    /// engine before v100). Any thread.
+    /// </summary>
+    public int GetPlayerPick(out uint objectId, out RynthPickKind kind)
+    {
+        objectId = 0;
+        kind = RynthPickKind.None;
+        if (!HasPlayerPick) return 0;
+        uint id = 0, k = 0;
+        int seq = ((delegate* unmanaged[Cdecl]<uint*, uint*, int>)_api.GetPlayerPickFn)(&id, &k);
+        objectId = id;
+        kind = (RynthPickKind)k;
+        return seq;
+    }
+
+    /// <summary>v100: <see cref="TryGetCreatureAttributes"/>. True only on an engine at API 100 or newer that fills it.</summary>
+    public bool HasCreatureAttributes => _api.Version >= 100 && _api.GetCreatureAttributesFn != IntPtr.Zero;
+
+    /// <summary>
+    /// v100: a creature's Strength, Endurance, Quickness, Coordination, Focus and Self (in that order, AC's
+    /// attribute ids 1-6) from its last successful assess, and the assess's enchantment bits (low 9: that
+    /// attribute or vital is enchanted, in the same order then Health, Stamina, Mana; bits 16..24: upward).
+    /// False when the engine has none (never assessed, or only failed rolls). Any thread.
+    /// </summary>
+    public bool TryGetCreatureAttributes(uint objectId, Span<uint> values, out uint enchantBits)
+    {
+        enchantBits = 0;
+        if (!HasCreatureAttributes || values.Length < 6) return false;
+        uint bits = 0;
+        int ok;
+        fixed (uint* p = values)
+            ok = ((delegate* unmanaged[Cdecl]<uint, uint*, uint*, int>)_api.GetCreatureAttributesFn)(objectId, p, &bits);
+        enchantBits = bits;
+        return ok == 1;
+    }
+
     // ── v94: a web panel over the game window (number provisional) ───────────
 
     /// <summary>

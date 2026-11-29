@@ -176,6 +176,13 @@ internal sealed partial class InventoryFace : IImGuiPanel
 
         InventoryModel.Hover(_dragItem == null ? _hover?.Id ?? 0 : 0);
         FinishDrag();
+        // An item dragged out of the loot window: this window's packs take it too (LootWindowFace).
+        if (LootDropTargets.Dragging != 0)
+        {
+            LootDropTargets.BeginFrame();
+            foreach (Target t in _targets)
+                if (t.Kind is DropKind.Pack or DropKind.PackSlots) LootDropTargets.Add(t.Min, t.Max, t.Id, t.Name);
+        }
         UiDropTargets.EngineDragObject = _dragItem?.Id ?? 0;
         AcceptVendorDrops(origin, size);
         End(origin, size);
@@ -331,6 +338,14 @@ internal sealed partial class InventoryFace : IImGuiPanel
                     RetailToolbarHooks.HideRetailToolbar = false;
                 SafeImGui.SetItemTooltip(ShowToolbarTip);
             }
+            // The Rynth loot window (2026-11-28): opens with a corpse or chest; can cover AC's own.
+            if (ImGuiNET.ImGui.MenuItem(PhosphorIcons.Package + " Rynth loot window", "/rc ui lootwindow", LootWindowSettings.Enabled,
+                    ImGuiPanelHost.HasFace(LootWindowFace.Title)))
+                LootWindowSettings.Enabled = !LootWindowSettings.Enabled;
+            SafeImGui.SetItemTooltip(LootWindowFace.EnableTip);
+            if (ImGuiNET.ImGui.MenuItem("Hide AC's loot window", "/rc ui retailloot", LootWindowSettings.HideRetail, LootWindowSettings.Enabled))
+                LootWindowSettings.HideRetail = !LootWindowSettings.HideRetail;
+            SafeImGui.SetItemTooltip(LootWindowSettings.Enabled ? LootWindowFace.HideTip : "Turn on the Rynth loot window first (the line above).");
             ImGuiNET.ImGui.Separator();
             if (ImGuiNET.ImGui.MenuItem("Mini Remote", "/rc miniremote", MiniRemoteOpen, ImGuiPanelHost.HasFace(MiniRemoteFace.Title)))
                 ToggleMiniRemote();
@@ -677,7 +692,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
             ImGuiNET.ImGui.EndTooltip();
         }
         bool on = _pack == packId;
-        bool dropHot = _dragItem != null && drop != DropKind.None && hot;
+        bool dropHot = (_dragItem != null && drop != DropKind.None || LootDropTargets.Dragging != 0 && drop == DropKind.Pack) && hot;
 
         var dl = ImGuiNET.ImGui.GetWindowDrawList();
         dl.AddRectFilled(p, p + sz, dropHot ? DropHot : on ? Selected : hot ? CellHot : BtnFill, 3);
@@ -768,6 +783,9 @@ internal sealed partial class InventoryFace : IImGuiPanel
             }
             if (hot != null && ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Right))
                 RightClickItem(hot);
+            // A middle-click: appraise it for plugins without selecting it (PlayerPicks, API v100).
+            if (hot != null && ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Middle))
+                PlayerPicks.Record(hot.Id, PlayerPicks.Kind.MiddleClick, "inventory middle-click");
             if (_pressItem != null && _dragItem == null && ImGuiNET.ImGui.IsMouseDown(ImGuiMouseButton.Left)
                 && Vector2.DistanceSquared(mouse, _pressAt) > 25)
                 _dragItem = _pressItem;
@@ -1203,6 +1221,8 @@ internal sealed partial class InventoryFace : IImGuiPanel
     private void SelectItem(InventoryItem it)
     {
         _selected = it.Id;
+        // The player's own click (the queued select below goes through the API path, which PlayerPicks leaves out).
+        PlayerPicks.Record(it.Id, PlayerPicks.Kind.Selected, "inventory click");
         // Queued, not called inline: Draw runs inside EndScene, and AC's SetSelectedObject rebuilds
         // UI elements, so it runs at the main-thread queue's drain point instead.
         if (ClientHelperHooks.GetSelectedItemId() != it.Id)

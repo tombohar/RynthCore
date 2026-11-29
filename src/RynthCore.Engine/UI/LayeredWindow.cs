@@ -202,6 +202,8 @@ internal sealed unsafe class LayeredWindow : IDisposable
     private const uint MONITOR_DEFAULTTONEAREST = 2;
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromRect(ref RECT rect, uint flags);
     [DllImport("user32.dll")] private static extern bool GetMonitorInfoW(IntPtr monitor, ref MONITORINFO info);
+    private delegate bool MonitorEnumProc(IntPtr monitor, IntPtr dc, ref RECT rect, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorEnumProc proc, IntPtr data);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool   SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool   BringWindowToTop(IntPtr hWnd);
@@ -575,6 +577,7 @@ internal sealed unsafe class LayeredWindow : IDisposable
     private bool _disposed;
     private bool _suppressMoveCallback;
     private bool _suppressResizeCallback;
+    private int _displayMoveLogCount;
     // Latch: WM_MOVE fires on every pixel during the OS modal move loop;
     // syncing to disk on each one is unworkable. Defer the OnMoved callback
     // to WM_EXITSIZEMOVE (drag end).
@@ -779,6 +782,16 @@ internal sealed unsafe class LayeredWindow : IDisposable
                 // otherwise we file-write per pixel of cursor movement.
                 if (_modalSizeMoveActive)
                     _pendingMoveNotify = true;
+                else if (DisplayLayoutWatch.Settling)
+                {
+                    // Windows moving it for a monitor added or removed (2026-11-27): not the player's
+                    // move, so not saved as its spot; the display change's look places it from its home.
+                    if (_displayMoveLogCount < 8)
+                    {
+                        _displayMoveLogCount++;
+                        RynthCore.Engine.RynthLog.Info($"LayeredWindow(0x{Hwnd.ToInt64():X}): moved to ({ScreenLeft},{ScreenTop}) by the display change; not saved.");
+                    }
+                }
                 else
                     OnMoved?.Invoke(ScreenLeft, ScreenTop);
                 break;
@@ -1188,6 +1201,23 @@ internal sealed unsafe class LayeredWindow : IDisposable
         workRight = info.rcWork.Right;
         workBottom = info.rcWork.Bottom;
         return workRight > workLeft && workBottom > workTop;
+    }
+
+    /// <summary>Every monitor's work area (screen px), as the display is now. Any thread.</summary>
+    public static List<ScreenRect> WorkAreas()
+    {
+        var list = new List<ScreenRect>(4);
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr monitor, IntPtr dc, ref RECT rect, IntPtr data) =>
+        {
+            var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (GetMonitorInfoW(monitor, ref info))
+            {
+                var work = new ScreenRect(info.rcWork.Left, info.rcWork.Top, info.rcWork.Right, info.rcWork.Bottom);
+                if (!work.IsEmpty) list.Add(work);
+            }
+            return true;
+        }, IntPtr.Zero);
+        return list;
     }
 
     /// <summary>

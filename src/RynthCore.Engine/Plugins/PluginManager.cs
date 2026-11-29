@@ -40,10 +40,11 @@ internal static partial class PluginManager
     private readonly record struct PendingEnchantmentAdded(uint SpellId, double DurationSeconds);
     private readonly record struct PendingEnchantmentRemoved(uint EnchantmentId);
 
-    // A /myquests reply is one line per quest flag (hundreds on a played character) and arrives
-    // in one burst; a slow pump tick (a busy plugin window) must not drop its head. Lines are short
-    // strings, so a deep queue costs little. Drops are counted and logged (DispatchQueuedChatWindowText).
-    private const int MaxPendingIncomingChats = 4096;
+    // A /myquests reply is one line per quest flag and arrives in one burst: hundreds on a played
+    // retail character, tens of thousands on some custom servers. A slow pump tick (a busy plugin
+    // window) must not drop its head. Lines are short strings (~100 bytes), so even a full queue is
+    // a few MB. Drops are counted and logged (DispatchQueuedChatWindowText).
+    private const int MaxPendingIncomingChats = 65_536;
     private static long _droppedIncomingChats;          // lines dropped unheard since the last log
     private static long _droppedIncomingChatsLoggedMs;  // when that was last logged
     private const int MaxPendingBusyCountEvents = 128;
@@ -319,6 +320,41 @@ internal static partial class PluginManager
         {
             if (action is < 0 or > 7) return -1;
             return Compatibility.AcCamera.Enqueue((Compatibility.AcCamera.Action)action, pressed != 0) ? 1 : 0;
+        }
+        catch { return 0; }
+    }
+
+    private static GetPlayerPickCallbackDelegate? _getPlayerPickCallback;                 // v100
+    private static GetCreatureAttributesCallbackDelegate? _getCreatureAttributesCallback; // v100
+
+    /// <summary>v100 GetPlayerPick: the pick's sequence number (0 none yet), its object and kind. Never throws.</summary>
+    private static unsafe int GetPlayerPick(uint* objectId, uint* kind)
+    {
+        try
+        {
+            int seq = Compatibility.PlayerPicks.Read(out uint id, out uint k);
+            if (objectId != null) *objectId = id;
+            if (kind != null) *kind = k;
+            return seq;
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>v100 GetCreatureAttributes: 1 with the six attributes and enchantment bits, 0 none. Never throws.</summary>
+    private static unsafe int GetCreatureAttributes(uint objectId, uint* values, uint* enchantBits)
+    {
+        try
+        {
+            if (values == null || !Compatibility.ObjectQualityCache.TryGetCreatureAttributes(objectId, out var a))
+                return 0;
+            values[0] = a.Strength;
+            values[1] = a.Endurance;
+            values[2] = a.Quickness;
+            values[3] = a.Coordination;
+            values[4] = a.Focus;
+            values[5] = a.Self;
+            if (enchantBits != null) *enchantBits = a.EnchantmentBits;
+            return 1;
         }
         catch { return 0; }
     }
@@ -1713,7 +1749,9 @@ internal static partial class PluginManager
         Compatibility.PowerbarHooks.ResetCachedInstance();
         Compatibility.RetailVitalsHooks.ResetCachedInstance();
         Compatibility.RetailToolbarHooks.ResetCachedInstance();
+        Compatibility.RetailSpellbarHooks.ResetCachedInstance();
         Compatibility.AcShortcuts.Reset();
+        Compatibility.AcSpellFavorites.Reset();
         Compatibility.AcCamera.Reset();
         Compatibility.AcKeymapLive.Reset();
         Compatibility.AcPanels.Reset();
@@ -3461,6 +3499,13 @@ internal static partial class PluginManager
 #endif
         _cameraActionCallback ??= CameraAction;
         _api.CameraActionFn = Marshal.GetFunctionPointerForDelegate(_cameraActionCallback);
+        unsafe
+        {
+            _getPlayerPickCallback ??= GetPlayerPick;
+            _getCreatureAttributesCallback ??= GetCreatureAttributes;
+        }
+        _api.GetPlayerPickFn = Marshal.GetFunctionPointerForDelegate(_getPlayerPickCallback);
+        _api.GetCreatureAttributesFn = Marshal.GetFunctionPointerForDelegate(_getCreatureAttributesCallback);
         RouteApiThroughLoader();
     }
 

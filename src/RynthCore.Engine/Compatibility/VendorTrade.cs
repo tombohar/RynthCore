@@ -835,8 +835,9 @@ internal static class VendorTrade
         }
         else
         {
-            int have = CountOwnedWcid(snap.AltCurrencyWcid);
-            _altHave = have;
+            int counted = CountOwnedWcid(snap.AltCurrencyWcid);
+            _altHave = counted;
+            int have = AltFunds(counted, snap);
             if (have < 0)
                 return $"could not count your {Currency(snap)}";
             if (totalCost > have)
@@ -1222,7 +1223,18 @@ internal static class VendorTrade
     public static bool IsVendorItem(uint id) => id != 0 && _snapshot?.Find(id) != null;
 
     /// <summary>What the player pays this vendor with: pyreals, or the vendor's own currency; -1 unknown.</summary>
-    public static long MoneyFor(VendorSnapshot snap) => snap.AltCurrencyWcid != 0 ? _altHave : _playerCoins;
+    public static long MoneyFor(VendorSnapshot snap) => snap.AltCurrencyWcid != 0 ? AltFunds(_altHave, snap) : _playerCoins;
+
+    /// <summary>
+    /// The vendor's own currency the player can pay with: the larger of what they carry (<paramref name="counted"/>,
+    /// -1 unreadable) and the balance the server put in the vendor's header (-1 none). On ACE the two agree (the
+    /// header is the player's count of that weenie, plus what the last buy spent). A currency that is not an item in
+    /// the pack reads 0 counted: DreamWeave's Wandering Peddler is paid in Cache Pledges, items taken from your Thread
+    /// Cache's pile, and the header carries that pile (2026-11-27: the count said 0, every buy was refused here, and a
+    /// Jeweler's Aspect Gem the shop offered went unbought). The server checks the payment itself, so a header that
+    /// is one buy stale costs only a refused buy.
+    /// </summary>
+    internal static int AltFunds(int counted, VendorSnapshot snap) => Math.Max(counted, snap.AltCurrencyServerCount);
 
     /// <summary>"pyreals", or the vendor's own currency's name.</summary>
     public static string CurrencyName(VendorSnapshot snap) => Currency(snap);

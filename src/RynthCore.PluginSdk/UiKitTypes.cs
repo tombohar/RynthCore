@@ -80,6 +80,16 @@ public enum RynthCameraAction
     FirstPerson = 7,
 }
 
+/// <summary>v100: how the player picked an object (<see cref="RynthCoreHost.GetPlayerPick"/>).</summary>
+public enum RynthPickKind : uint
+{
+    None = 0,
+    /// <summary>A selection of the player's own: a click in the world or a pack, the selection keys, a radar dot.</summary>
+    Selected = 1,
+    /// <summary>A middle-click on the 3D view: the object under the cursor; the selection is unchanged.</summary>
+    MiddleClick = 2,
+}
+
 public enum RynthShortcutOp
 {
     Use = 0, Set = 1, Clear = 2,

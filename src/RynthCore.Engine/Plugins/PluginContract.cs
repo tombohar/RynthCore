@@ -1100,6 +1100,20 @@ internal struct RynthCoreAPI
     /// tick. Returns 1 queued, 0 not available (AC's camera handler not found, a full queue), -1 bad action. Any
     /// thread. Requires API v99+.</summary>
     public IntPtr CameraActionFn;
+
+    // ── v100: what the player picked, and a creature's assessed attributes ──
+
+    /// <summary>v100: <c>int GetPlayerPick(uint* objectId, uint* kind)</c>: the player's last pick
+    /// (Compatibility\PlayerPicks.cs): kind 1 a selection of the player's own (a click or the selection keys,
+    /// never a select through this API), 2 a middle-click on the 3D view (the object under the cursor; the
+    /// selection is unchanged). Returns its sequence number (it grows with every pick, the same object again
+    /// too; 0 none yet). Any thread. Requires API v100+.</summary>
+    public IntPtr GetPlayerPickFn;
+    /// <summary>v100: <c>int GetCreatureAttributes(uint objectId, uint* values, uint* enchantBits)</c>: a creature's
+    /// Strength, Endurance, Quickness, Coordination, Focus and Self (six values) from its last successful assess,
+    /// and the profile's enchantment bits (low 9: enchanted, bits 16..24: upward). 1 known, 0 none (never assessed,
+    /// or only failed rolls). Any thread. Requires API v100+.</summary>
+    public IntPtr GetCreatureAttributesFn;
 }
 
 /// <summary>v94 WebPanelOpen argument (Pack 4; 48 bytes on x86). Mirrors RynthCore.PluginSdk/WebPanelTypes.cs.</summary>
@@ -2027,6 +2041,12 @@ internal unsafe delegate int WebPanelGetStateCallbackDelegate(int handle, WebPan
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal delegate int CameraActionCallbackDelegate(int action, int pressed);
+
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal unsafe delegate int GetPlayerPickCallbackDelegate(uint* objectId, uint* kind);
+
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal unsafe delegate int GetCreatureAttributesCallbackDelegate(uint objectId, uint* values, uint* enchantBits);
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal unsafe delegate uint VendorBuyCallbackDelegate(uint vendorId, VendorTradeEntryNative* entries, int count);

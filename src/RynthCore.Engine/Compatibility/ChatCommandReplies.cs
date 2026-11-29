@@ -152,7 +152,7 @@ internal static class ChatCommandReplies
     {
         V("vendor", "Usage: /rc vendor list | info | status | buy <id|sel> [n] | sell <id|sel> [id ...]", null),
         V("imgui", "Usage: /rc imgui on|off|fonttest|diag", Words("", "on", "off", "fonttest", "diag")),
-        V("ui", "Usage: /rc ui list | open|close|popout|redock|snap <Panel> | channels | retailvitals [on|off] | retailtoolbar [on|off] | barsize [0-10|+|-|status] | barrows [1-6|+|-] | baricons [2-30|none|+|-]", null),
+        V("ui", "Usage: /rc ui list | open|close|popout|redock|snap <Panel> | channels | retailvitals [on|off] | retailtoolbar [on|off] | retailspellbar [on|off|status] | lootwindow [on|off] | retailloot [on|off] | barsize [0-10|+|-|status] | barrows [1-6|+|-] | baricons [2-30|none|+|-]", null),
         V("chathold", "Usage: /rc chathold [on|off|status]", Words("", "on", "off", "status")),
         V("discord", "Usage: /rc discord [on|off|status|window|test [route]|resume [route]]", null),
         V("plates", PlatesUsage, null, "nameplates"),
@@ -180,6 +180,9 @@ internal static class ChatCommandReplies
         V("skills", "Usage: /rc skills [show|hide|toggle]", PanelArgs),
         V("progression", "Usage: /rc progression (opens the Progress tab)", NoArgs, "progress"),
         V("spells", "Usage: /rc spells [show|hide|toggle]", PanelArgs),
+        // The Rynth spell bar (ImGui/Panels/SpellBarFace): AC's spell favourites, click to cast.
+        V("spellbar", "Usage: /rc spellbar [show|hide|toggle|status]",
+            a => PanelArgs(a) || a.Trim().Equals("status", StringComparison.OrdinalIgnoreCase)),
         V("hotkeys", "Usage: /rc hotkeys (opens Settings > Hotkeys) | /rc hotkeys <verb> (as /rc hotkey)", null),
         V("diagnostics", "Usage: /rc diagnostics (opens Settings > Game Client, the server picker)", NoArgs, "serverpick"),
         V("settings", "Usage: /rc settings [tab]", null),
@@ -203,6 +206,8 @@ internal static class ChatCommandReplies
         // The extra chat windows (ImGui/Panels/ChatWindowFace); its handler checks the arguments
         // (UI/Data/ChatWindows.Parse, whose Usage is this same line).
         V("chatwindow", "Usage: /rc chatwindow [list] | open [tab] | close <2-7|all> | tab <2-7> <tab>", null, "chatwin", "chatwindows"),
+        // The chat windows' Minimal mode (UI/Data/ChatMinimal; its Parse checks the arguments, its Usage is this line).
+        V("chat", "Usage: /rc chat minimal [on|off|status] [all|main|2-7]", null),
         V("uicost", UiCostUsage, null),
         V("webpanel", "Usage: /rc webpanel [status|close]  (status is a redacted one-line report; it never opens a URL)", Words("", "status", "close")),
     };

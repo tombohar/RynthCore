@@ -22,6 +22,10 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\RynthCore.Engine\UI\Data\ChatWindows.cs" Link="Engine\ChatWindows.cs" />
+    <!-- Minimal mode (2026-11-28): the per-window switches, the top's frame-by-frame rule, /rc chat's
+         parsing, and the minimalWindows field of rynthchat_settings.json with the real serializer. -->
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\ChatMinimal.cs" Link="Engine\ChatMinimal.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\ChatSettingsDto.cs" Link="Engine\ChatSettingsDto.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\UI\PanelStateStore.cs" Link="Engine\PanelStateStore.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\UI\BarLayout.cs" Link="Engine\BarLayout.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Plugins\EngineSettingsFile.cs" Link="Engine\EngineSettingsFile.cs" />

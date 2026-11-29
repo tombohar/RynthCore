@@ -130,7 +130,9 @@ internal sealed class ItemToolFace : IImGuiPanel
     private static void DrawGive(GiveToolState g, float w)
     {
         Label("Quick give", Teal);
-        Wrapped("Hands every matching item in your packs to one player or NPC, one give at a time, until none is left or you press Stop. Never worn gear.", Mute, w);
+        Wrapped(g.AmountMax > 0
+            ? "Hands matching items in your packs to one player or NPC, one give at a time: all of them, or Amount a round, once or Every so many seconds until you press Stop. Never worn gear."
+            : "Hands every matching item in your packs to one player or NPC, one give at a time, until none is left or you press Stop. Never worn gear.", Mute, w);
         Pick("Item:", g.Item, "(none: select the item in your pack)", w);
         Pick("Target:", g.Target, "(none: select the player or NPC in the world)", w);
 
@@ -140,11 +142,47 @@ internal sealed class ItemToolFace : IImGuiPanel
         if (hit == 0) ItemToolCommands.Send("giveitem");
         else if (hit == 1) ItemToolCommands.Send("givetarget");
 
+        DrawGiveNumbers(g, w);
+
         hit = StartStop("##give_run", "Give", "Stop", ready && !g.Running, g.Running, w);
         if (hit == 0) ItemToolCommands.Send("give");
         else if (hit == 1) ItemToolCommands.Send("givestop");
 
         Wrapped(g.Status, g.Running ? Amber : Text, w);
+    }
+
+    // Amount and Every while typed (-1 = show RynthAi's value). A value goes on Enter or a +/- click.
+    private static int _amountEdit = -1, _everyEdit = -1;
+
+    /// <summary>
+    /// Quick give's Amount (units a round, 0 = all) and Every (seconds between rounds, 0 = one round), 2026-11-27.
+    /// Sent as "giveamount N" / "giveevery N" (RynthAi clamps them and answers in chat; a running give takes a new
+    /// Amount at its next give and a new Every at its next round). Hidden for a RynthAi that predates them.
+    /// </summary>
+    private static void DrawGiveNumbers(GiveToolState g, float w)
+    {
+        if (g.AmountMax <= 0) return;
+        NumberField("##give_amount", "Amount (0 = all)", ref _amountEdit, g.Amount, g.AmountMax, "giveamount", w,
+            "How many a round gives. 0: every matching item in your packs.\nA stack bigger than what is left of the round is split; the rest stays in your pack.");
+        NumberField("##give_every", "Every (s, 0 = once)", ref _everyEdit, g.EverySec, Math.Max(0, g.EveryMax), "giveevery", w,
+            "Seconds from the end of one round to the start of the next. 0: one round.\nAbove 0 it goes on until you press Stop; none left, the target out of range or a fight only delay the next round.");
+    }
+
+    private static void NumberField(string id, string label, ref int edit, int current, int max, string verb, float w, string tip)
+    {
+        Label(label, Mute);
+        int v = edit >= 0 ? edit : current;
+        ImGuiNET.ImGui.SetNextItemWidth(Math.Max(80, w - 4));
+        bool commit = ImGuiNET.ImGui.InputInt(id, ref v, 1, 10, ImGuiInputTextFlags.EnterReturnsTrue);
+        v = Math.Clamp(v, 0, max);
+        if (commit)
+        {
+            edit = -1;
+            ItemToolCommands.Send(verb + " " + v.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        else if (ImGuiNET.ImGui.IsItemActive()) edit = v;
+        else edit = -1;
+        SafeImGui.SetItemTooltip(tip);
     }
 
     // ── Pieces ──────────────────────────────────────────────────────────

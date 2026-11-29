@@ -811,9 +811,18 @@ internal static unsafe class Win32Backend
                 return IntPtr.Zero;
             }
 
+            // A monitor added or removed (WM_DISPLAYCHANGE and friends), and the player's own resize of
+            // the game window: noted only; the look runs once the burst is over (UI/DisplayLayoutWatch).
+            UI.DisplayLayoutWatch.OnGameMessage(msg, wParam);
+
             // Diag (diag/logoff-origin): ring of recent key/click/focus/close messages,
             // dumped when the client requests a logoff. Filters first; never throws.
             Compatibility.LogoffOriginProbe.RecordWndMsg(msg, wParam, lParam, synthetic: false);
+            // The player's own buttons and keys: a selection right after one is theirs (PlayerPicks, API v100).
+            // Keys typed into a text box (RynthChat's line, a RynthCore box, AC's chat entry) don't count.
+            if (msg is not (WM_KEYDOWN or WM_SYSKEYDOWN)
+                || (!ChatCaptureActive && ImGuiTextFocus.ActiveOwner == null && Compatibility.AcKeyboardFocus.HasTextFocus() != true))
+                Compatibility.PlayerPicks.NoteWndMsg(msg);
 
             // ── User clicked X / Alt+F4 on AC window — tear our overlay down NOW ──
             // AC's own shutdown takes 20-30 s (network logout, save, etc.) before
@@ -1138,6 +1147,11 @@ internal static unsafe class Win32Backend
             // The wheel over a click-through panel that zooms with it (it was queued for ImGui above).
             if (_wheelToUi && (msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL))
                 return IntPtr.Zero;
+
+            // A middle-click on the 3D view (on its way to AC; RynthCore's windows didn't take it): the
+            // object under the cursor for plugins, AC's selection untouched (SmartBoxMouseHooks, API v100).
+            if (msg == WM_MBUTTONDOWN || msg == WM_MBUTTONUP || msg == WM_MBUTTONDBLCLK || msg == WM_MOUSEMOVE)
+                Compatibility.SmartBoxMouseHooks.OnGameMouse(msg, lParam);
 
             // An ImGui text box is being typed in (io.WantTextInput): keep keys from
             // the game, except key-ups. A key held before the click must still get

@@ -74,6 +74,8 @@ internal sealed class RynthChatSettingsDto
     [JsonPropertyName("channelsAllPlayerChat")] public bool? ChannelsAllPlayerChat { get; set; }
     // 2026-10-20: the tabs in a row across the top instead of the channels drawer; absent while off.
     [JsonPropertyName("tabsAcross")]      public bool?  TabsAcross      { get; set; }
+    // 2026-11-28: the chat windows in Minimal mode (ChatMinimal: "Chat", "Chat 2".."Chat 7"); absent while none is.
+    [JsonPropertyName("minimalWindows")]  public string[]? MinimalWindows { get; set; }
     [JsonPropertyName("customTabs")]      public string[]? CustomTabs   { get; set; }
     [JsonPropertyName("filters")]         public RynthChatFilterDto[]? Filters { get; set; }
     /// <summary>Standard filters' user state (RynthChatPresets); absent while none was changed.</summary>

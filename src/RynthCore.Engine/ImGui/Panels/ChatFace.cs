@@ -22,6 +22,13 @@
 //  line: there is one chat entry (Enter, the typed line, the Tell button), and
 //  it stays here.
 //
+//  Minimal mode (2026-11-28, the gear's "Minimal mode", ChatMinimalTop and
+//  UI/Data/ChatMinimal.cs): the top (tabs or channel button, search, the
+//  buttons, the drawer's tab, and the host's header and frame) isn't drawn
+//  unless Ctrl is held, so only the lines and the input line show. Its room
+//  is kept (laid out, not drawn), so the lines don't move when Ctrl is pressed
+//  or let go.
+//
 //  The panel has no strip under the body for the resize grip (PanelSpec.
 //  GripInBody): the input row stops short of the bottom-right corner by
 //  ImGuiPanelHost.BodyGripReserve and the host draws the grip there.
@@ -80,7 +87,12 @@ internal sealed class ChatFace : IImGuiPanel
     /// <summary>The Player chat history slider's value while it's held (0: not held).</summary>
     private int _playerHistoryEdit;
 
-    public bool ClickThrough => ChatModel.CtrlGatedClickThrough && !ImGuiNET.ImGui.GetIO().KeyCtrl;
+    public bool ClickThrough => (ChatModel.CtrlGatedClickThrough && !ImGuiNET.ImGui.GetIO().KeyCtrl) || _top.ClickThrough;
+
+    // Minimal mode (ChatMinimalTop): no top unless Ctrl is held; the lines and the input line stay.
+    private readonly ChatMinimalTop _top = new(Title);
+    public bool HideTop() => _top.Evaluate();
+    public bool TopFollowsCtrl => ChatModel.IsMinimal(Title);
 
     /// <summary>New lines arrive a few times a second at most; popped out and idle, 5 Hz is plenty.</summary>
     public int PopOutIdleHz => 5;
@@ -108,7 +120,11 @@ internal sealed class ChatFace : IImGuiPanel
         Vector2 size = ImGuiNET.ImGui.GetContentRegionAvail();
         var dl = ImGuiNET.ImGui.GetWindowDrawList();
         uint bg = RynthTheme.Argb(((uint)Math.Clamp(ChatModel.BackgroundAlpha, 0, 255) << 24) | 0x0A121A);
-        dl.AddRectFilled(origin, origin + size, bg, 4);
+        // The top: the tabs (or the channel button), search and the buttons. In Minimal mode without
+        // Ctrl (ChatMinimalTop) it is laid out but not drawn, so the lines start where they always do,
+        // and the background starts at the lines (drawn below, once the top's height is known).
+        bool draw = !_top.Hidden;
+        if (draw) dl.AddRectFilled(origin, origin + size, bg, 4);
         ImGuiNET.ImGui.PushFont(ImGuiFonts.Get(UiFont.Ui10));
         ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(4, 4));
         float x0 = origin.X + 4, w = size.X - 8;
@@ -121,11 +137,13 @@ internal sealed class ChatFace : IImGuiPanel
         float y;
         if (across)
         {
-            y = DrawTabStrip(new Vector2(x0, origin.Y + 4), w);
-            _view.DrawSearch(new Vector2(x0, y), w);
+            y = DrawTabStrip(new Vector2(x0, origin.Y + 4), w, draw);
+            if (draw) _view.DrawSearch(new Vector2(x0, y), w);
             y += 26;
         }
-        else y = DrawHeader(new Vector2(x0, origin.Y + 4), w);
+        else y = DrawHeader(new Vector2(x0, origin.Y + 4), w, draw);
+        _top.NoteLines(origin.X, origin.X + size.X, y - 4);   // where a hidden top ends
+        if (!draw) dl.AddRectFilled(new Vector2(origin.X, y - 4), origin + size, bg, 4);
 
         _view.SyncLines(snap, lines, tab);
 
@@ -143,7 +161,9 @@ internal sealed class ChatFace : IImGuiPanel
         ImGuiNET.ImGui.PopStyleVar();
         DrawPopups();
         ImGuiNET.ImGui.PopFont();
-        if (!across) _drawers.Draw();   // last: its own window, placed against this one
+        // Last: its own window, placed against this one. Its tab on the edge is part of the top's
+        // chrome: with the top hidden (Minimal mode, no Ctrl) it isn't drawn, open or not.
+        if (!across && draw) _drawers.Draw();
     }
 
     // ── Tabs ─────────────────────────────────────────────────────────────
@@ -152,9 +172,10 @@ internal sealed class ChatFace : IImGuiPanel
     /// The buttons at the right of the top row: the gear, Filters and New chat window, right to
     /// left. Returns the x left of them.
     /// </summary>
-    private float DrawRightButtons(Vector2 start, float w, float h)
+    private float DrawRightButtons(Vector2 start, float w, float h, bool draw = true)
     {
         float gearW = 22, filtW = 22, winW = 22, right = start.X + w;
+        if (!draw) return right - gearW - filtW - 6 - winW;   // laid out only (a hidden top)
         if (IconButton("##chat_gear", PhosphorIcons.Gear, new Vector2(right - gearW, start.Y), new Vector2(gearW, h), Text, BtnFill))
             _openSettings = true;
         ImGuiNET.ImGui.SetItemTooltip("Chat settings");
@@ -169,11 +190,12 @@ internal sealed class ChatFace : IImGuiPanel
     /// <summary>
     /// One row: the channel button (current tab, unread elsewhere; it opens the channels
     /// drawer, or a list when popped out), search, New chat window, Filters and the gear.
-    /// Returns the y below it.
+    /// Returns the y below it. <paramref name="draw"/> false: only the y (a hidden top).
     /// </summary>
-    private float DrawHeader(Vector2 start, float w)
+    private float DrawHeader(Vector2 start, float w, bool draw)
     {
         const float h = 22;
+        if (!draw) return start.Y + h + 4;
         float buttonsX = DrawRightButtons(start, w, h);
 
         bool drawerOpen = _drawers.IsOpen(_channels);
@@ -193,13 +215,14 @@ internal sealed class ChatFace : IImGuiPanel
     /// <summary>
     /// "Tabs across the top" (ChatModel.TabsAcross): every tab in a row that wraps left of
     /// the buttons, as before the drawer; right-click a tab to rename, delete or open it in a
-    /// new window, + adds one. Returns the y below the strip.
+    /// new window, + adds one. Returns the y below the strip. <paramref name="draw"/> false: the
+    /// same layout (the same wrapping), nothing drawn, so a hidden top keeps the lines where they are.
     /// </summary>
-    private float DrawTabStrip(Vector2 start, float w)
+    private float DrawTabStrip(Vector2 start, float w, bool draw)
     {
         const float h = 20;
         var dl = ImGuiNET.ImGui.GetWindowDrawList();
-        float stripRight = DrawRightButtons(start, w, h) - 5;
+        float stripRight = DrawRightButtons(start, w, h, draw) - 5;
         float x = start.X, y = start.Y;
         string current = ChatModel.CurrentTab();
         var unreadAll = _view.Unread;
@@ -212,6 +235,7 @@ internal sealed class ChatFace : IImGuiPanel
             float textW = ImGuiNET.ImGui.CalcTextSize(tab).X;
             float bw = textW + 12 + (badge != null ? badgeW + 3 : 0);
             if (x > start.X && x + bw > stripRight) { x = start.X; y += h + 2; }
+            if (!draw) { x += bw + 2; continue; }
             ImGuiNET.ImGui.PushID(tab);
             var p = new Vector2(x, y);
             if (Button("##tab", "", p, new Vector2(bw, h), Text, active ? TabActive : BtnFill))
@@ -227,6 +251,7 @@ internal sealed class ChatFace : IImGuiPanel
             x += bw + 2;
         }
         if (x > start.X && x + 18 > stripRight) { x = start.X; y += h + 2; }
+        if (!draw) return y + h + 4;
         if (IconButton("##chat_addtab", PhosphorIcons.Plus, new Vector2(x, y), new Vector2(18, h), ChatView.TabAdd, BtnFill, font: UiFont.Ui11))
             _view.OpenNewTab();
         ImGuiNET.ImGui.SetItemTooltip("New tab (fill it with a rule: right-click a line, or Filters)");
@@ -458,6 +483,7 @@ internal sealed class ChatFace : IImGuiPanel
             ChatModel.SetCtrlGatedClickThrough(through);
         ImGuiNET.ImGui.SetItemTooltip("Docked chat only; popped out it's always interactive.\n" +
             "On: clicks pass through to the game; hold Ctrl to use the chat.");
+        DrawMinimalOptions(Title);
 
         ImGuiNET.ImGui.Separator();
         bool mention = ChatModel.MentionHighlight;
@@ -495,6 +521,26 @@ internal sealed class ChatFace : IImGuiPanel
         // A colour drag changes it every frame: save once the picker lets go.
         if (_coloursDirty && !ImGuiNET.ImGui.IsAnyItemActive()) SaveColours();
         ImGuiNET.ImGui.EndPopup();
+    }
+
+    /// <summary>
+    /// Minimal mode in a chat window's gear menu (this one's, or an extra window's,
+    /// ChatWindowFace): the window's own switch and a button that sets every chat window the same.
+    /// </summary>
+    internal static void DrawMinimalOptions(string key)
+    {
+        bool minimal = ChatModel.IsMinimal(key);
+        if (ImGuiNET.ImGui.Checkbox("Minimal mode (hold Ctrl for the top)##chat_minimal", ref minimal))
+            ChatModel.SetMinimal(key, minimal);
+        ImGuiNET.ImGui.SetItemTooltip("On: this window's top (tabs, search, buttons, title bar and frame) is hidden,\n" +
+            "so only the lines" + (key == Title ? " and the input line" : "") + " show. Hold Ctrl to bring the top back while it's held:\n" +
+            "switch tabs, move, resize, pop out or close the window. The lines don't move.\n" +
+            "Each chat window has its own switch. Also: /rc chat minimal on|off.");
+        ImGuiNET.ImGui.SameLine();
+        if (ImGuiNET.ImGui.SmallButton("Same for all##chat_minimal_all"))
+            ChatModel.SetMinimalAll(minimal);
+        ImGuiNET.ImGui.SetItemTooltip(minimal ? "Minimal mode on for every chat window (the main chat and Chat 2 to Chat 7)."
+            : "Minimal mode off for every chat window (the main chat and Chat 2 to Chat 7).");
     }
 
     private void SaveColours()

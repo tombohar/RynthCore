@@ -10,6 +10,8 @@
 //      position only, and a rect is saved only once it held for 30 s. Since 2026-11-21 the
 //      window's size comes from AC's resolution (the back buffer), never from a saved rect.
 //    - Borderless full screen (2026-11-26): which borderless window fills its monitor.
+//    - A display change (2026-11-27, a monitor unplugged): the window's size back to AC's
+//      resolution when the change stretched it (DecideAfterDisplayChange).
 //  AcWindowChrome does the Win32 work and asks these first.
 //  Idea and first version: SilentKelpie (RynthCore PR 6).
 // ============================================================================
@@ -269,8 +271,13 @@ internal static class AcWindowChromePolicy
     public static RestorePlan DecideRestore(Rect? saved, bool minimisedOrMaximised, bool looksExclusiveFullscreen,
         Rect current, Size client, Size? draw, TimeSpan sizeHeldFor, TimeSpan sinceInWorld, IReadOnlyList<Rect> workAreas)
     {
-        // Nothing saved, the minimised / maximised / fullscreen guards, AC's startup park, and AC's
-        // resolution not known: exactly the position-only restore (never a resize).
+        // Nothing saved: no position to put back, but the window is still fitted to AC's resolution.
+        if (saved is null)
+            return DecideFit(minimisedOrMaximised, looksExclusiveFullscreen, current, client, draw,
+                sizeHeldFor, sinceInWorld, workAreas);
+
+        // The minimised / maximised / fullscreen guards, AC's startup park, and AC's resolution not
+        // known: exactly the position-only restore (never a resize).
         if (draw is not Size d || !d.IsUsable || saved is not Rect sv || minimisedOrMaximised || looksExclusiveFullscreen
             || !AcWindowPlacementRule.IsCapturable(ToPlacement(current)))
             return RestorePlan.From(DecideRestore(saved, minimisedOrMaximised, looksExclusiveFullscreen, current,
@@ -305,6 +312,61 @@ internal static class AcWindowChromePolicy
             !fits, target.Width, target.Height, ignored);
 
         static RestorePlan Wait(string why) => new(AcWindowPlacementRule.RestoreAction.Wait, 0, 0, false, why, false, 0, 0, null);
+    }
+
+    // ── Fitting a window with nothing saved (2026-11-28) ─────────────────
+    //
+    // A window whose client area is not AC's resolution was only fixed by the restore above, so only
+    // with Remember Game Window Position on AND a rect saved for that character. A new character, or
+    // a player with the option off (the default), kept it: AC drew its picture into part of the window
+    // (or stretched it) and the HUD was out of reach, and since such a rect is never saved it never
+    // healed. Seen with a launcher from before the 2026-11-21 rule (it put a saved SIZE back) beside a
+    // newer engine, on a 150% display where the launcher's pixels are 1.5x AC's: the game drew into
+    // the top-left two thirds of the window. Anything else that sizes AC's window does the same. So
+    // with nothing saved the window is still fitted, once per window, on the restore's clocks: AC's
+    // resolution plus the window's frame, at its own position pulled onto the screen. A window
+    // already at that size, minimised / maximised / fullscreen, or AC's resolution never known, is
+    // left alone.
+
+    /// <summary>
+    /// The restore with nothing saved: leave the window (Skip), or resize it to AC's resolution plus
+    /// its frame (Resize, with Action Move to the window's own position pulled onto a work area).
+    /// </summary>
+    public static RestorePlan DecideFit(bool minimisedOrMaximised, bool looksExclusiveFullscreen,
+        Rect current, Size client, Size? draw, TimeSpan sizeHeldFor, TimeSpan sinceInWorld, IReadOnlyList<Rect> workAreas)
+    {
+        if (minimisedOrMaximised)
+            return Skip("nothing saved; window minimised or maximised");
+        if (looksExclusiveFullscreen)
+            return Skip("nothing saved; window looks like exclusive fullscreen");
+
+        bool watching = sinceInWorld <= AcWindowPlacementRule.RestoreWatch;
+        if (!AcWindowPlacementRule.IsCapturable(ToPlacement(current)))
+            return watching ? Wait("window not shown yet") : Skip("nothing saved; window never showed");
+        if (draw is not Size d || !d.IsUsable)
+            return watching ? Wait("AC's resolution not known yet") : Skip("nothing saved; AC's resolution never known");
+        if (sizeHeldFor < AcWindowPlacementRule.RestoreSettle && watching)
+            return Wait("window size still changing");
+        if (ClientFits(client, d))
+            return Skip("nothing saved; the window is at AC's resolution");
+        if (sizeHeldFor < MismatchHold && watching)
+            return Wait("window not at AC's resolution yet");
+
+        Size target = OuterForDrawSize(d, current, client);
+        if (workAreas.Count == 0)
+            return new(AcWindowPlacementRule.RestoreAction.Skip, 0, 0, false, "nothing saved; no monitor information",
+                true, target.Width, target.Height, null);
+
+        var areas = new List<AcWindowPlacementRule.WorkArea>(workAreas.Count);
+        foreach (Rect a in workAreas) areas.Add(new AcWindowPlacementRule.WorkArea(a.Left, a.Top, a.Right, a.Bottom));
+        (int x, int y) = AcWindowPlacementRule.ClampToWorkArea(current.Left, current.Top, target.Width, target.Height, areas);
+        bool clamped = x != current.Left || y != current.Top;
+        return new(AcWindowPlacementRule.RestoreAction.Move, x, y, clamped,
+            clamped ? "nothing saved; fitted and pulled onto the screen" : "nothing saved; fitted in place",
+            true, target.Width, target.Height, null);
+
+        static RestorePlan Wait(string why) => new(AcWindowPlacementRule.RestoreAction.Wait, 0, 0, false, why, false, 0, 0, null);
+        static RestorePlan Skip(string why) => new(AcWindowPlacementRule.RestoreAction.Skip, 0, 0, false, why, false, 0, 0, null);
     }
 
     /// <summary>
@@ -345,6 +407,78 @@ internal static class AcWindowChromePolicy
             return new(AcWindowPlacementRule.SaveAction.LoginShrink, true);
         pending = null;
         return new(AcWindowPlacementRule.SaveAction.Save, true);
+    }
+
+    // ── A display change (2026-11-27) ────────────────────────────────────
+    //
+    // A second monitor unplugged while the game ran: Windows grew the game window from its 1926x1109
+    // (client 1920x1080) to 2566x1446 (client 2560x1417) and AC kept drawing at 1920x1080, so the
+    // picture sat in the top-left with black to the right and below. The size restore above runs once
+    // per window (after the login), so nothing put it back; the save only refused the stretched rect.
+    // Now, when a display change is over (DisplayChangeDebounce):
+    //  - a window whose client area is no longer AC's resolution, and was until just before the
+    //    display change (it came with it), and that the player did not resize by hand meanwhile, is
+    //    sized back to the resolution plus its frame (OuterForDrawSize, the restore's rule), at its
+    //    place from before the change pulled onto a work area (ClampToWorkArea, the restore's
+    //    "pulled onto the screen");
+    //  - a window at AC's resolution whose title bar or middle ended up off every monitor
+    //    (EvaluatePlacement's OffScreen) is moved onto one, at its size;
+    //  - everything else is left alone: the options off (Remember Game Window Position, or Borderless
+    //    Windowed on a window we stripped), minimised or maximised, exclusive full screen, borderless
+    //    full screen (a game at its monitor's size fills it: BorderlessFill), AC's resolution unknown.
+
+    /// <summary>
+    /// What a display change does to the game window: <paramref name="Act"/> false leaves it; else it goes to
+    /// (X, Y), sized Width x Height when <paramref name="Resize"/>. <paramref name="Line"/> is the log line's reason.
+    /// </summary>
+    internal readonly record struct DisplayChangePlan(bool Act, int X, int Y, bool Resize, int Width, int Height, bool Clamped, string Line);
+
+    /// <summary>
+    /// The game window after a display change. <paramref name="optedIn"/>: Remember Game Window Position on, or
+    /// Borderless Windowed on a window we stripped. <paramref name="borderlessFull"/>: a borderless window of ours
+    /// whose game is its monitor's size (it fills the monitor: the borderless rules keep it there).
+    /// <paramref name="resizedByHand"/>: the player was resizing the game window during the change.
+    /// <paramref name="fitBefore"/>: its client area was AC's resolution just before the change.
+    /// <paramref name="before"/>: its rect then (null: unknown), whose spot it goes back to.
+    /// </summary>
+    public static DisplayChangePlan DecideAfterDisplayChange(bool optedIn, bool minimisedOrMaximised, bool looksExclusiveFullscreen,
+        bool borderlessFull, bool resizedByHand, bool fitBefore, Rect? before, Rect current, Size client, Size? draw,
+        IReadOnlyList<Rect> workAreas, IReadOnlyList<Rect> monitors)
+    {
+        if (!optedIn) return Leave("Remember Game Window Position is off");
+        if (minimisedOrMaximised) return Leave("it is minimised or maximised");
+        if (looksExclusiveFullscreen) return Leave("it looks like exclusive full screen");
+        if (borderlessFull) return Leave("borderless full screen keeps it on its monitor");
+        if (draw is not Size d || !d.IsUsable) return Leave("AC's resolution isn't known yet");
+        if (workAreas.Count == 0) return Leave("there is no monitor information");
+
+        var areas = new List<AcWindowPlacementRule.WorkArea>(workAreas.Count);
+        foreach (Rect a in workAreas) areas.Add(new AcWindowPlacementRule.WorkArea(a.Left, a.Top, a.Right, a.Bottom));
+
+        if (ClientFits(client, d))
+        {
+            if (EvaluatePlacement(true, false, current, monitors) != PlacementVerdict.OffScreen)
+                return Leave($"its client area is AC's resolution {d} and it is on the screen");
+            (int mx, int my) = AcWindowPlacementRule.ClampToWorkArea(current.Left, current.Top, current.Width, current.Height, areas);
+            return new(true, mx, my, false, current.Width, current.Height, true,
+                $"was off the screen: moved onto it at ({mx},{my}), its size {current.Width}x{current.Height} kept");
+        }
+
+        string was = string.Create(CultureInfo.InvariantCulture, $"{current.Width}x{current.Height} (client {client})");
+        if (resizedByHand) return Leave($"its client area {client} is not AC's resolution {d}, but it was being resized by hand");
+        if (!fitBefore) return Leave($"its client area {client} was not AC's resolution {d} before the display changed either");
+
+        Size target = OuterForDrawSize(d, current, client);
+        // Back where it was before the change when that was this size, else where it is; on a work area either way.
+        bool fromBefore = before is Rect b && b.Width == target.Width && b.Height == target.Height;
+        int fromX = fromBefore ? before!.Value.Left : current.Left, fromY = fromBefore ? before!.Value.Top : current.Top;
+        (int x, int y) = AcWindowPlacementRule.ClampToWorkArea(fromX, fromY, target.Width, target.Height, areas);
+        bool clamped = x != fromX || y != fromY;
+        string where = clamped ? $"at ({x},{y}), pulled onto the screen from ({fromX},{fromY})" : $"at ({x},{y})";
+        return new(true, x, y, true, target.Width, target.Height, clamped,
+            $"was {was} over AC's {d}: put back to {target} {where}");
+
+        static DisplayChangePlan Leave(string why) => new(false, 0, 0, false, 0, 0, false, why);
     }
 
     // ── Per-client file ──────────────────────────────────────────────────

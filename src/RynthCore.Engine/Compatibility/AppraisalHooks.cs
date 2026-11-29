@@ -796,7 +796,13 @@ internal static class AppraisalHooks
         {
             // CreatureAppraisalProfile.enchantment_bitfield (+0x34): low 9 bits = attribute / vital
             // modified, bits 16..24 = modified upward. The nameplates' "debuffed by others" marker.
-            ImGuiBackend.Hud.HudFeed.OnAppraisal(guid, unchecked((uint)Marshal.ReadInt32(creaturePtr + 0x34)));
+            uint enchantBits = unchecked((uint)Marshal.ReadInt32(creaturePtr + 0x34));
+            ImGuiBackend.Hud.HudFeed.OnAppraisal(guid, enchantBits);
+
+            // The six attributes (InqAttribute 0x005B6E30: +0x04 Strength .. +0x18 Self), for plugins (API v100).
+            uint A(int offset) => unchecked((uint)Marshal.ReadInt32(creaturePtr + offset));
+            ObjectQualityCache.SetCreatureAttributes(guid,
+                new CreatureAttributes(A(0x04), A(0x08), A(0x0C), A(0x10), A(0x14), A(0x18), enchantBits));
 
             int log = Interlocked.Increment(ref _creatureVitalsLogCount);
             if (log <= 50)

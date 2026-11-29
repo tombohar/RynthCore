@@ -211,6 +211,9 @@ public struct RynthCoreApiNative
     public IntPtr WebPanelGetStateFn;        // int WebPanelGetState(int handle, WebPanelStateNative*) -> Status (non-live handle -> 6 Superseded), -1 bad args
     // v99: AC's camera keys
     public IntPtr CameraActionFn;            // int CameraAction(int action, int pressed) -> 1 queued, 0 not available, -1 bad action
+    // v100: the player's last pick, and a creature's assessed attributes
+    public IntPtr GetPlayerPickFn;           // int GetPlayerPick(uint* objectId, uint* kind) -> sequence number (0 none yet)
+    public IntPtr GetCreatureAttributesFn;   // int GetCreatureAttributes(uint id, uint* values6, uint* enchantBits) -> 1 known, 0 none
 }
 
 /// <summary>

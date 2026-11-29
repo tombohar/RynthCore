@@ -103,6 +103,13 @@ internal static class HotkeyKeys
 
     public static bool IsFunctionKey(int vk) => vk >= VK_F1 && vk <= VK_F24;
 
+    /// <summary>
+    /// A key that types nothing in a text box: an F key, Pause or Scroll Lock. These fire while the
+    /// player is typing (R-20261127-193652-be0c: macro Start/Stop on Pause "doesn't consistently
+    /// work": every press came while AC's chat held the keyboard and was held back as typing).
+    /// </summary>
+    public static bool TypesNothing(int vk) => IsFunctionKey(vk) || vk is VK_PAUSE or VK_SCROLL;
+
     public static string Format(KeyCombo c)
     {
         if (c.IsEmpty) return "(none)";
@@ -252,6 +259,7 @@ internal static class HotkeyActions
         P("Vision"),
         P("Sense"),
         P("Item Count"),
+        P("Spell Bar", "the Rynth spell bar"),
         P("Loot Editor"),
         P("RynthNav"),
         PIlt("Bounties", "RynthILT's bounty tracker (/rc bounties)."),
@@ -424,7 +432,7 @@ internal static class HotkeyRules
 {
     /// <summary>
     /// Whether a bound key may fire. Not while the player is typing (in a RynthCore text box or in AC's
-    /// own chat entry), except an F key, with or without modifiers: it types nothing, so it fires there
+    /// own chat entry), except an F key, Pause or Scroll Lock, with or without modifiers: it types nothing, so it fires there
     /// too (owner, 2026-11-06: a stamina kit on an F key "rarely goes off" because the presses came
     /// while AC's chat held the keyboard). Ctrl combos stay held while typing (copy, paste, select all).
     /// When AC's focus can't be read, only keys that can't be typing fire.
@@ -433,25 +441,25 @@ internal static class HotkeyRules
     {
         if (!s.InWorld) return HotkeyGate.NotInWorld;
         if (!s.GameFocused) return HotkeyGate.NotFocused;
-        bool fKey = HotkeyKeys.IsFunctionKey(combo.Vk);
-        if (s.RynthTextFocus && !fKey) return HotkeyGate.RynthTyping;
-        if (s.AcTextFocus == true && !fKey) return HotkeyGate.AcTyping;
+        bool typesNothing = HotkeyKeys.TypesNothing(combo.Vk);
+        if (s.RynthTextFocus && !typesNothing) return HotkeyGate.RynthTyping;
+        if (s.AcTextFocus == true && !typesNothing) return HotkeyGate.AcTyping;
         if (s.AcTextFocus == null && !CantBeTyping(combo)) return HotkeyGate.AcUnknownTextKey;
         return HotkeyGate.Fire;
     }
 
-    /// <summary>Ctrl or Alt held, or an F key: a combo no text box takes as typing.</summary>
+    /// <summary>Ctrl or Alt held, or a key that types nothing (F keys, Pause, Scroll Lock): a combo no text box takes as typing.</summary>
     public static bool CantBeTyping(KeyCombo c) =>
-        (c.Mods & (HotkeyMods.Ctrl | HotkeyMods.Alt)) != 0 || HotkeyKeys.IsFunctionKey(c.Vk);
+        (c.Mods & (HotkeyMods.Ctrl | HotkeyMods.Alt)) != 0 || HotkeyKeys.TypesNothing(c.Vk);
 
     public static string Describe(HotkeyGate g) => g switch
     {
         HotkeyGate.Fire => "hotkeys fire",
         HotkeyGate.NotInWorld => "not in the world",
         HotkeyGate.NotFocused => "the game window isn't focused",
-        HotkeyGate.RynthTyping => "typing in a RynthCore text box (F-key hotkeys still fire)",
-        HotkeyGate.AcTyping => "typing in AC's chat or another AC text box (F-key hotkeys still fire)",
-        HotkeyGate.AcUnknownTextKey => "AC's typing state is unknown; only Ctrl/Alt/F-key hotkeys fire",
+        HotkeyGate.RynthTyping => "typing in a RynthCore text box (F keys, Pause and Scroll Lock still fire)",
+        HotkeyGate.AcTyping => "typing in AC's chat or another AC text box (F keys, Pause and Scroll Lock still fire)",
+        HotkeyGate.AcUnknownTextKey => "AC's typing state is unknown; only Ctrl/Alt, F-key, Pause and Scroll Lock hotkeys fire",
         _ => g.ToString(),
     };
 }

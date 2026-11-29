@@ -900,6 +900,8 @@ public static class EntryPoint
             Step("account hooks", AccountHooks.Initialize);
             Step("client combat hooks", () => ClientCombatHooks.Probe());
             Step("selected-target hooks", SelectedTargetHooks.Initialize);
+            // A middle-click on the 3D view: the object under the cursor, for plugins (API v100 GetPlayerPick).
+            Step("smartbox mouse hooks", SmartBoxMouseHooks.Initialize);
             // Which item AC is dragging (AC keeps the old selection during a drag).
             Step("drag-start hook", DragDropHooks.Initialize);
             Step("smartbox hooks", SmartBoxHooks.Initialize);

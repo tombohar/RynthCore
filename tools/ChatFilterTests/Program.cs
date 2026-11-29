@@ -54,6 +54,8 @@ internal static partial class Program
         RetailSetting();
         TabsAcrossSetting();
         SharedFileReload();
+        SettingsMergeOnSave();
+        ServerCommandsWithoutChatTarget();
         LineColorTags();
         LineColorKinds();
         LineColorDefaultsUnchanged();

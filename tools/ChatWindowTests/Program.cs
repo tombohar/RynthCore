@@ -40,6 +40,11 @@ namespace ChatWindowTests
             Parser();
             StoreValues();
             Sources();
+            MinimalSet();
+            MinimalTop();
+            MinimalParser();
+            MinimalSaved();
+            MinimalSources();
             Console.WriteLine(_fails == 0 ? $"PASS ({_checks} checks)" : $"FAIL: {_fails} of {_checks} checks");
             return _fails == 0 ? 0 : 1;
         }
@@ -252,6 +257,140 @@ namespace ChatWindowTests
             if (view != null)
                 Eq(Regex.Matches(File.ReadAllText(view), @"_selectTab\(").Count, 2,
                     "a view picks a tab in two places only: a click in the tab list, and a tab it created");
+        }
+
+        // ── Minimal mode (UI/Data/ChatMinimal.cs, 2026-11-28) ─────────────────
+
+        private static void MinimalSet()
+        {
+            Case("minimal mode: which windows are on");
+            Eq(string.Join("|", ChatMinimal.AllKeys()), "Chat|Chat 2|Chat 3|Chat 4|Chat 5|Chat 6|Chat 7",
+                "every chat window: the main chat, then Chat 2 to Chat 7");
+            Eq(ChatMinimal.Canonical("chat"), "Chat", "the main chat, any case");
+            Eq(ChatMinimal.Canonical(" chat 3 "), "Chat 3", "an extra window, spelled as the engine does");
+            Eq(ChatMinimal.Canonical("Chat 1"), null, "no window 1 key (the main chat is Chat)");
+            Eq(ChatMinimal.Canonical("Chat 8"), null, "nor past the last");
+            Eq(ChatMinimal.Canonical("ChatFilters"), null, "nor the Filters panel");
+            Eq(ChatMinimal.Canonical(null), null, "nor nothing");
+
+            Eq(ChatMinimal.Normalize(null).Length, 0, "nothing saved: none on");
+            Eq(string.Join("|", ChatMinimal.Normalize(new[] { "chat 5", "Chat", "bogus", null, "CHAT 5", "Chat 2", "" })),
+                "Chat|Chat 2|Chat 5", "saved: chat windows only, once each, in window order");
+
+            string[] none = Array.Empty<string>();
+            Check(!ChatMinimal.IsOn(none, "Chat"), "none on: the main chat is off");
+            string[] main = ChatMinimal.With(none, "chat", true);
+            Eq(string.Join("|", main), "Chat", "turning the main chat on");
+            Check(ChatMinimal.IsOn(main, "Chat") && !ChatMinimal.IsOn(main, "Chat 2"), "only it");
+            string[] two = ChatMinimal.With(main, "Chat 3", true);
+            Eq(string.Join("|", two), "Chat|Chat 3", "and Chat 3");
+            Eq(string.Join("|", ChatMinimal.With(two, "Chat 3", true)), "Chat|Chat 3", "on twice: once");
+            Eq(string.Join("|", ChatMinimal.With(two, "chat", false)), "Chat 3", "the main chat off again");
+            Eq(string.Join("|", ChatMinimal.With(two, "Chat 9", true)), "Chat|Chat 3", "a key that isn't a window: no change");
+            _ = ChatMinimal.With(two, "Chat 4", true);
+            _ = ChatMinimal.With(two, "Chat", false);
+            Eq(string.Join("|", two), "Chat|Chat 3", "the set given is never changed in place (readers on other threads)");
+            Check(!ChatMinimal.IsOn(two, "Chat 9"), "a key that isn't a window is never on");
+
+            Check(!ChatMinimal.AllOn(two), "two on: not all");
+            string[] all = ChatMinimal.WithAll(true);
+            Eq(all.Length, 7, "all on: seven windows");
+            Check(ChatMinimal.AllOn(all), "all on");
+            Check(!ChatMinimal.AllOn(ChatMinimal.With(all, "Chat 7", false)), "one off: not all");
+            Eq(ChatMinimal.WithAll(false).Length, 0, "all off: none");
+
+            Eq(ChatMinimal.Name("Chat"), "the main chat", "the main chat's name");
+            Eq(ChatMinimal.Name("chat 4"), "Chat 4", "an extra window's");
+        }
+
+        private static void MinimalTop()
+        {
+            Case("minimal mode: the top, frame by frame");
+            Check(ChatMinimal.TopShown(minimal: false, ctrl: false, shownLastFrame: false, busy: false), "off: the top always shows");
+            Check(!ChatMinimal.TopShown(true, ctrl: false, shownLastFrame: true, busy: false), "on, no Ctrl: hidden");
+            Check(ChatMinimal.TopShown(true, ctrl: true, shownLastFrame: false, busy: false), "Ctrl held: shown");
+            Check(ChatMinimal.TopShown(true, ctrl: false, shownLastFrame: true, busy: true),
+                "Ctrl let go mid-drag or with a menu open: still shown until that ends");
+            Check(!ChatMinimal.TopShown(true, ctrl: false, shownLastFrame: false, busy: true),
+                "hidden, then a click on the lines: stays hidden (busy doesn't bring it back)");
+
+            Case("minimal mode: the mouse over the hidden top (docked)");
+            const float left = 100, right = 400, linesTop = 250;
+            Check(ChatMinimal.OverHiddenTop(true, 200, 230, left, right, linesTop), "above the lines, inside the window: through");
+            Check(!ChatMinimal.OverHiddenTop(true, 200, 260, left, right, linesTop), "on the lines: the window's");
+            Check(!ChatMinimal.OverHiddenTop(true, 200, 250, left, right, linesTop), "exactly at the lines' top: the window's");
+            Check(!ChatMinimal.OverHiddenTop(false, 200, 230, left, right, linesTop), "the top showing: the window's");
+            Check(!ChatMinimal.OverHiddenTop(true, 50, 230, left, right, linesTop), "left of the window: not this window's business");
+            Check(!ChatMinimal.OverHiddenTop(true, 400, 230, left, right, linesTop), "at its right edge: outside");
+            Check(!ChatMinimal.OverHiddenTop(true, 200, 230, left, right, float.NaN), "not drawn yet: never through");
+        }
+
+        private static void MinimalParser()
+        {
+            Case("/rc chat minimal parsing");
+            Eq(ChatMinimal.Parse("minimal").Verb, ChatMinimalVerb.Status, "alone: the status");
+            Eq(ChatMinimal.Parse("minimal status").Verb, ChatMinimalVerb.Status, "status");
+            Eq(ChatMinimal.Parse(" Minimal  ON ").Verb, ChatMinimalVerb.On, "on, any case and spacing");
+            Eq(ChatMinimal.Parse("minimal on").Key, null, "on without a window: every chat window");
+            Eq(ChatMinimal.Parse("minimal off all").Verb, ChatMinimalVerb.Off, "off all");
+            Eq(ChatMinimal.Parse("minimal off all").Key, null, "all: every chat window");
+            Eq(ChatMinimal.Parse("minimal on main").Key, "Chat", "main: the main chat");
+            Eq(ChatMinimal.Parse("minimal on 1").Key, "Chat", "1: the main chat");
+            Eq(ChatMinimal.Parse("minimal on 3").Key, "Chat 3", "3: Chat 3");
+            Eq(ChatMinimal.Parse("minimal off chat 5").Key, "Chat 5", "chat 5: Chat 5");
+            Eq(ChatMinimal.Parse("min on 2").Key, "Chat 2", "min for short");
+            var st = ChatMinimal.Parse("minimal 4");
+            Check(st.Verb == ChatMinimalVerb.Status && st.Key == "Chat 4", "a window alone: its status");
+
+            foreach (string bad in new[] { "", "  ", "minimize on", "minimal on 8", "minimal on 0", "minimal sideways", "minimal on chat 9" })
+            {
+                var c = ChatMinimal.Parse(bad);
+                Check(c.Verb == ChatMinimalVerb.Error && c.Error.EndsWith(ChatMinimal.Usage, StringComparison.Ordinal),
+                    $"'{bad}': an error with the usage");
+            }
+
+            Case("/rc chat minimal replies");
+            Check(ChatMinimal.StatusLine(Array.Empty<string>()).StartsWith("Chat minimal mode is off for every chat window", StringComparison.Ordinal), "none on");
+            Check(ChatMinimal.StatusLine(ChatMinimal.WithAll(true)).StartsWith("Chat minimal mode is on for every chat window", StringComparison.Ordinal), "all on");
+            Eq(ChatMinimal.StatusLine(new[] { "Chat 3", "Chat" }),
+                "Chat minimal mode is on for the main chat, Chat 3 (hold Ctrl to show the top); off for the rest.", "some on, by name");
+            Check(ChatMinimal.ChangedLine(null, true).Contains("every chat window", StringComparison.Ordinal), "every window on");
+            Eq(ChatMinimal.ChangedLine("Chat 2", false), "Chat minimal mode off for Chat 2.", "one off");
+        }
+
+        private static void MinimalSaved()
+        {
+            Case("minimal mode: saved in rynthchat_settings.json");
+            var opts = RynthChatJsonContext.Default.RynthChatSettingsDto;
+            string withNone = System.Text.Json.JsonSerializer.Serialize(new RynthChatSettingsDto { Version = 2 }, opts);
+            Check(!withNone.Contains("minimalWindows", StringComparison.Ordinal), "none on: the field is left out (nothing changes for a player who never turns it on)");
+            string json = System.Text.Json.JsonSerializer.Serialize(new RynthChatSettingsDto { Version = 2, MinimalWindows = new[] { "Chat", "Chat 4" } }, opts);
+            Check(json.Contains("\"minimalWindows\":[\"Chat\",\"Chat 4\"]", StringComparison.Ordinal), "on: the keys are saved (" + json.Length + " chars)");
+            var back = System.Text.Json.JsonSerializer.Deserialize(json, opts);
+            Eq(string.Join("|", ChatMinimal.Normalize(back?.MinimalWindows)), "Chat|Chat 4", "and read back");
+            var old = System.Text.Json.JsonSerializer.Deserialize("{\"version\":2,\"ctrlGatedClickThrough\":true}", opts);
+            Eq(ChatMinimal.Normalize(old?.MinimalWindows).Length, 0, "a file from before: every window off");
+            var odd = System.Text.Json.JsonSerializer.Deserialize("{\"minimalWindows\":[\"chat 2\",\"Radar\",\"Chat 2\"]}", opts);
+            Eq(string.Join("|", ChatMinimal.Normalize(odd?.MinimalWindows)), "Chat 2", "a hand-edited list: chat windows only, once");
+        }
+
+        private static void MinimalSources()
+        {
+            Case("minimal mode: the sources");
+            string? replies = FindRepoFile(Path.Combine("src", "RynthCore.Engine", "Compatibility", "ChatCommandReplies.cs"));
+            Check(replies != null && File.ReadAllText(replies).Contains("V(\"chat\", \"" + ChatMinimal.Usage + "\"", StringComparison.Ordinal),
+                "ChatCommandReplies' chat row has ChatMinimal.Usage");
+            string? host = FindRepoFile(Path.Combine("src", "RynthCore.Engine", "ImGui", "ImGuiPanelHost.cs"));
+            Check(host != null && Regex.Matches(File.ReadAllText(host), @"\.HideTop\(\)").Count == 1,
+                "the panel host asks a face about its top once per frame (HideTop has a side effect: the Ctrl state)");
+            foreach (string face in new[] { "ChatFace.cs", "ChatWindowFace.cs" })
+            {
+                string? path = FindRepoFile(Path.Combine("src", "RynthCore.Engine", "ImGui", "Panels", face));
+                string src = path != null ? File.ReadAllText(path) : "";
+                Check(src.Contains("public bool HideTop() => _top.Evaluate();", StringComparison.Ordinal), face + " hides its top through ChatMinimalTop");
+                Check(src.Contains("_top.NoteLines(origin.X, origin.X + size.X, y - 4);", StringComparison.Ordinal),
+                    face + " notes where a hidden top ends from the same y the lines start at, shown or hidden");
+            }
         }
     }
 }

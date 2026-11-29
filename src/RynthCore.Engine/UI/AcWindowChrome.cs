@@ -13,9 +13,14 @@
 //      Since 2026-11-21 the window's size is AC's resolution (its D3D back buffer, read in
 //      Tick): a client area that is not that size is resized to it at the restore, a saved
 //      size that differs is ignored (one log line), and a stretched window is never saved.
+//      Since 2026-11-28 that fit is not opt-in: with nothing saved (a new character, or this
+//      option off) a window whose client area is not AC's resolution is still resized to it,
+//      once after login, at its own position pulled onto the screen (Policy.DecideFit).
 //      Borderless windowed keeps the client area where it is (outer = client).
 //      Since 2026-11-26 a borderless game at (or above) its monitor's size fills that monitor
 //      exactly instead, taskbar included (BorderlessFill), and is kept there.
+//      Since 2026-11-27 a display change (a monitor unplugged or plugged in) that stretched the
+//      window puts it back to AC's resolution, pulled onto a work area (OnDisplayChanged).
 //      While this is on, the launcher leaves the window's position to the engine.
 //  Original: SilentKelpie (RynthCore PR 6). Decisions live in AcWindowChromePolicy.
 //
@@ -82,6 +87,12 @@ internal static class AcWindowChrome
     private static long _drawSize;
     // The last stretched rect the save refused, so it is logged once (under Sync).
     private static (Size Client, Size Draw)? _refusedLogged;
+    // A display change (2026-11-27), under Sync: when the client area was last seen at AC's resolution, and
+    // the window's rect then. A stretch that shows up with a display change is undone only when the window
+    // fit until just before it (one tick, plus slack).
+    private static long _lastFitMs;
+    private static Rect? _lastFitRect;
+    private const long FitBeforeSlackMs = TickIntervalMs + 1500;
 
     // ── Frame loop (EndScene): reads + posts only ────────────────────────
 
@@ -90,6 +101,8 @@ internal static class AcWindowChrome
     {
         if (hwnd == IntPtr.Zero) return;
         long now = Environment.TickCount64;
+        // A display change that is over: its look is posted to the game thread (UI/DisplayLayoutWatch).
+        DisplayLayoutWatch.Poll(now);
         if (now < _nextTickMs) return;
         _nextTickMs = now + TickIntervalMs;
         if (_firstTickMs == 0) _firstTickMs = now;
@@ -99,20 +112,22 @@ internal static class AcWindowChrome
             // AC's resolution, for the window's size (2026-11-21): the back buffer it draws into. Read
             // here because the device belongs to the render thread; the game thread uses the copy.
             // Borderless windowed uses it too (2026-11-26): a game at its monitor's size fills it.
-            if (EngineSettings.RememberAcWindowPosition || EngineSettings.BorderlessWindowed)
-                Interlocked.Exchange(ref _drawSize,
-                    ImGuiBackend.DX9Backend.TryGetBackBufferSize(device, out int bw, out int bh) ? ((long)bw << 32) | (uint)bh : 0);
+            // Always read since 2026-11-28: every window is fitted to it once after login (DecideFit).
+            Interlocked.Exchange(ref _drawSize,
+                ImGuiBackend.DX9Backend.TryGetBackBufferSize(device, out int bw, out int bh) ? ((long)bw << 32) | (uint)bh : 0);
 
             if (!ImGuiBackend.Win32Backend.CanRunOnGameThread)
             {
                 // No WndProc subclass to run window changes from: stay out of the window.
-                if (!_loggedNoExecutor && (EngineSettings.BorderlessWindowed || EngineSettings.RememberAcWindowPosition))
+                if (!_loggedNoExecutor)
                 {
                     _loggedNoExecutor = true;
                     RynthLog.UI("AcWindowChrome: no game-thread executor (ImGui backend off); display chrome inactive.");
                 }
                 return;
             }
+
+            NoteFit(hwnd, now);
 
             int style = GetWindowLong(hwnd, GwlStyle);
             bool work = now >= Interlocked.Read(ref _nextStyleActionMs)
@@ -124,8 +139,9 @@ internal static class AcWindowChrome
             if (!work && now >= Interlocked.Read(ref _nextFillMs) && FillNeeded(hwnd, style) != null)
                 work = true;
 
-            // Posted every tick until the restore is decided: it waits for AC's size to settle.
-            if (EngineSettings.RememberAcWindowPosition && !PlacementDone(hwnd) && InWorld() && KeyReady(now, out _))
+            // Posted every tick until the restore is decided: it waits for AC's size to settle. With
+            // Remember Game Window Position off it only fits the window to AC's resolution (no key needed).
+            if (!PlacementDone(hwnd) && InWorld() && (!EngineSettings.RememberAcWindowPosition || KeyReady(now, out _)))
                 work = true;
 
             if (work) PostWork(now);
@@ -175,7 +191,7 @@ internal static class AcWindowChrome
             if (hwnd == IntPtr.Zero) return;
             lock (Sync)
             {
-                if (EngineSettings.RememberAcWindowPosition && !PlacementDone(hwnd))
+                if (!PlacementDone(hwnd))
                     TryRestorePlacement(hwnd);
                 ApplyBorderless(hwnd);
             }
@@ -325,7 +341,10 @@ internal static class AcWindowChrome
     private static void TryRestorePlacement(IntPtr hwnd)
     {
         long now = Environment.TickCount64;
-        if (!InWorld() || !KeyReady(now, out string? key)) return;   // login screen / character select
+        // Remember Game Window Position off: no saved rect is read, the window is only fitted (DecideFit).
+        bool remember = EngineSettings.RememberAcWindowPosition;
+        string? key = null;
+        if (!InWorld() || (remember && !KeyReady(now, out key))) return;   // login screen / character select
         if (_restoreWatchStartMs == 0) _restoreWatchStartMs = now;
         if (!GetWindowRect(hwnd, out RECT wr)) return;
         var cur = new Rect(wr.Left, wr.Top, wr.Right, wr.Bottom);
@@ -340,7 +359,7 @@ internal static class AcWindowChrome
         var client = new Size(cr.Right - cr.Left, cr.Bottom - cr.Top);
         Size? draw = DrawSize();
 
-        Rect? saved = LoadSaved(key);
+        Rect? saved = remember ? LoadSaved(key) : null;
         RestorePlan d = DecideRestore(saved, IsIconic(hwnd) || IsZoomed(hwnd),
             LooksExclusiveFullscreen(hwnd, GetWindowLong(hwnd, GwlStyle)), cur, client, draw,
             TimeSpan.FromMilliseconds(now - _sizeSinceMs), TimeSpan.FromMilliseconds(now - _restoreWatchStartMs),
@@ -378,6 +397,65 @@ internal static class AcWindowChrome
         {
             RynthLog.UI(FormattableString.Invariant(
                 $"AcWindowChrome: saved position ({sv.Left},{sv.Top}) not restored ({d.Why}); leaving AC where it is{(d.Resize ? "; " + size : "")}."));
+        }
+        else if (d.Resize)
+        {
+            // Nothing saved (DecideFit): the window was not at AC's resolution and has been fitted.
+            RynthLog.UI(d.Clamped
+                ? FormattableString.Invariant($"AcWindowChrome: nothing saved; AC window {size}, pulled onto the screen to ({d.X},{d.Y}).")
+                : FormattableString.Invariant($"AcWindowChrome: nothing saved; AC window {size}."));
+        }
+    }
+
+    // ── A display change (2026-11-27) ────────────────────────────────────
+
+    /// <summary>The frame loop (reads only): remembers when the client area was last AC's resolution, and the rect then.</summary>
+    private static void NoteFit(IntPtr hwnd, long now)
+    {
+        if (DrawSize() is not Size d || IsIconic(hwnd) || IsZoomed(hwnd)) return;
+        if (!GetClientRect(hwnd, out RECT cr) || !GetWindowRect(hwnd, out RECT wr)) return;
+        if (!ClientFits(new Size(cr.Right - cr.Left, cr.Bottom - cr.Top), d)) return;
+        lock (Sync)
+        {
+            _lastFitMs = now;
+            _lastFitRect = new Rect(wr.Left, wr.Top, wr.Right, wr.Bottom);
+        }
+    }
+
+    /// <summary>
+    /// A display change is over (UI/DisplayLayoutWatch; game thread): a game window the change stretched goes back
+    /// to AC's resolution plus its frame, at its spot from before pulled onto a work area; one left off the screen
+    /// comes onto it (AcWindowChromePolicy.DecideAfterDisplayChange). One log line either way.
+    /// </summary>
+    internal static void OnDisplayChanged(long burstStartMs)
+    {
+        IntPtr hwnd = ResolveGameHwnd();
+        if (hwnd == IntPtr.Zero) return;
+        lock (Sync)
+        {
+            int style = GetWindowLong(hwnd, GwlStyle);
+            bool ours = EngineSettings.BorderlessWindowed && ReadMarker(hwnd) != 0 && (style & WsCaption) == 0;
+            bool optedIn = EngineSettings.RememberAcWindowPosition || ours;
+            if (!TryReadWindow(hwnd, out Rect outer, out Size client, out Rect monitor)) return;
+            Size? draw = DrawSize();
+            // A borderless game at its monitor's size fills it (BorderlessFill): the borderless rules keep it there.
+            bool borderlessFull = ours && draw is Size full && full.Width >= monitor.Width && full.Height >= monitor.Height;
+            // A borderless window of ours that Windows stretched over its monitor is not exclusive full screen.
+            bool exclusive = !ours && LooksExclusiveFullscreen(hwnd, style);
+            bool fitBefore = _lastFitMs != 0 && _lastFitMs >= burstStartMs - FitBeforeSlackMs;
+            DisplayChangePlan d = DecideAfterDisplayChange(optedIn, IsIconic(hwnd) || IsZoomed(hwnd), exclusive, borderlessFull,
+                DisplayLayoutWatch.GameSizedByHandSince(burstStartMs), fitBefore, _lastFitRect, outer, client, draw,
+                WorkAreas(), Monitors());
+            if (d.Act)
+            {
+                // The size is AC's resolution plus the window's frame (the restore's rule), never a saved one.
+                if (d.Resize)
+                    SetWindowPos(hwnd, IntPtr.Zero, d.X, d.Y, d.Width, d.Height, SwpNozorder | SwpNoactivate);
+                else
+                    SetWindowPos(hwnd, IntPtr.Zero, d.X, d.Y, 0, 0, SwpNozorder | SwpNoactivate | SwpNosize);
+                _pending = null;
+            }
+            RynthLog.UI("AcWindowChrome: the display changed; " + (d.Act ? "the game window " : "the game window is left as it is: ") + d.Line + ".");
         }
     }
 

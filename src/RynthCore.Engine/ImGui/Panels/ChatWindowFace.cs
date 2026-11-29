@@ -10,8 +10,11 @@
 //  new window" in any tab's right-click menu (main chat or an extra window), or
 //  /rc chatwindow open [tab]. Each window opens in the first free slot. Its
 //  header row: the tab button (click: the tabs, to switch this window's tab;
-//  right-click: the tab's menu), search, New chat window and Filters. The
-//  window's own header has pop-out and close, as every panel's.
+//  right-click: the tab's menu), search, New chat window, Filters and the
+//  options gear (Minimal mode). The window's own header has pop-out and
+//  close, as every panel's. In Minimal mode (2026-11-28, ChatMinimalTop and
+//  UI/Data/ChatMinimal.cs) neither is drawn unless Ctrl is held; their room is
+//  kept, so the lines don't move.
 //
 //  Each window is an ordinary engine panel to the host (registered once, by
 //  key), so it opens, closes, moves, resizes, pops out of the client into its
@@ -60,6 +63,7 @@ internal sealed class ChatWindowFace : IImGuiPanel
         _number = number;
         _key = ChatWindows.Key(number);
         _view = new ChatView(_key, isMain: false, () => CurrentTab, tab => SaveTab(_number, tab));
+        _top = new ChatMinimalTop(_key);
     }
 
     /// <summary>The extra windows' panels: once, at engine init, beside the main chat.</summary>
@@ -74,7 +78,13 @@ internal sealed class ChatWindowFace : IImGuiPanel
 
     private string CurrentTab => ChatWindows.EffectiveTab(_savedTab, ChatModel.AllTabs());
 
-    public bool ClickThrough => ChatModel.CtrlGatedClickThrough && !ImGuiNET.ImGui.GetIO().KeyCtrl;
+    public bool ClickThrough => (ChatModel.CtrlGatedClickThrough && !ImGuiNET.ImGui.GetIO().KeyCtrl) || _top.ClickThrough;
+
+    // Minimal mode (ChatMinimalTop): no top unless Ctrl is held.
+    private readonly ChatMinimalTop _top;
+    private bool _openOptions;
+    public bool HideTop() => _top.Evaluate();
+    public bool TopFollowsCtrl => ChatModel.IsMinimal(_key);
 
     public int PopOutIdleHz => 5;
     public bool ShowsChatTyping => true;
@@ -121,7 +131,6 @@ internal sealed class ChatWindowFace : IImGuiPanel
         Vector2 size = ImGuiNET.ImGui.GetContentRegionAvail();
         var dl = ImGuiNET.ImGui.GetWindowDrawList();
         uint bg = RynthTheme.Argb(((uint)Math.Clamp(ChatModel.BackgroundAlpha, 0, 255) << 24) | 0x0A121A);
-        dl.AddRectFilled(origin, origin + size, bg, 4);
         ImGuiNET.ImGui.PushFont(ImGuiFonts.Get(UiFont.Ui10));
         ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(4, 4));
         float x0 = origin.X + 4, w = size.X - 8;
@@ -130,21 +139,32 @@ internal sealed class ChatWindowFace : IImGuiPanel
         ChatLine[] lines = snap?.Value ?? Array.Empty<ChatLine>();
         string tab = _view.BeginFrame(lines, snap?.Version ?? -1);
 
-        // Top row: the tab button, search, New chat window, Filters.
+        // Top row: the tab button, search, New chat window, Filters, the options gear. In Minimal mode
+        // without Ctrl (ChatMinimalTop) it isn't drawn, but its room is kept: the lines don't move.
         const float h = 22;
         var start = new Vector2(x0, origin.Y + 4);
-        float right = x0 + w, btnW = 22;
-        if (IconButton("##chatwin_filters", PhosphorIcons.Funnel, new Vector2(right - btnW, start.Y), new Vector2(btnW, h), Text, BtnFill))
-            PanelRouter.Toggle("ChatFilters");
-        ImGuiNET.ImGui.SetItemTooltip("Filters: move, copy or hide lines by regex, and colour them");
-        float winX = right - btnW - 3 - btnW;
-        _view.DrawNewWindowButton("##chatwin_newwin", new Vector2(winX, start.Y), new Vector2(btnW, h));
-        if (_view.DrawTabButton("##chatwin_tab", start, w * 0.45f, h, highlight: false))
-            _view.OpenTabsPopup();
-        if (ImGuiNET.ImGui.IsItemClicked(ImGuiMouseButton.Right)) _view.OpenTabMenu(tab);
-        float sx = start.X + _view.LastTabButtonWidth + 4, sw = winX - 4 - sx;
-        if (sw > 40) _view.DrawSearch(new Vector2(sx, start.Y), sw);
         float y = start.Y + h + 4;
+        bool topHidden = _top.Hidden;
+        _top.NoteLines(origin.X, origin.X + size.X, y - 4);   // where a hidden top ends
+        dl.AddRectFilled(topHidden ? new Vector2(origin.X, y - 4) : origin, origin + size, bg, 4);
+        if (!topHidden)
+        {
+            float right = x0 + w, btnW = 22;
+            if (IconButton("##chatwin_opts", PhosphorIcons.Gear, new Vector2(right - btnW, start.Y), new Vector2(btnW, h), Text, BtnFill))
+                _openOptions = true;
+            ImGuiNET.ImGui.SetItemTooltip("This window's options (Minimal mode)");
+            float filtX = right - btnW - 3 - btnW;
+            if (IconButton("##chatwin_filters", PhosphorIcons.Funnel, new Vector2(filtX, start.Y), new Vector2(btnW, h), Text, BtnFill))
+                PanelRouter.Toggle("ChatFilters");
+            ImGuiNET.ImGui.SetItemTooltip("Filters: move, copy or hide lines by regex, and colour them");
+            float winX = filtX - 3 - btnW;
+            _view.DrawNewWindowButton("##chatwin_newwin", new Vector2(winX, start.Y), new Vector2(btnW, h));
+            if (_view.DrawTabButton("##chatwin_tab", start, w * 0.45f, h, highlight: false))
+                _view.OpenTabsPopup();
+            if (ImGuiNET.ImGui.IsItemClicked(ImGuiMouseButton.Right)) _view.OpenTabMenu(tab);
+            float sx = start.X + _view.LastTabButtonWidth + 4, sw = winX - 4 - sx;
+            if (sw > 40) _view.DrawSearch(new Vector2(sx, start.Y), sw);
+        }
 
         _view.SyncLines(snap, lines, tab);
 
@@ -156,9 +176,23 @@ internal sealed class ChatWindowFace : IImGuiPanel
 
         ImGuiNET.ImGui.PopStyleVar();
         ChatView.PushPopupStyle();
+        DrawOptionsPopup();
         _view.DrawPopups();
         ChatView.PopPopupStyle();
         ImGuiNET.ImGui.PopFont();
+    }
+
+    /// <summary>The gear's menu: this window's Minimal mode, and the same for every chat window.</summary>
+    private void DrawOptionsPopup()
+    {
+        if (_openOptions)
+        {
+            _openOptions = false;
+            ImGuiNET.ImGui.OpenPopup("##chatwin_options");
+        }
+        if (!ImGuiNET.ImGui.BeginPopup("##chatwin_options")) return;
+        ChatFace.DrawMinimalOptions(_key);
+        ImGuiNET.ImGui.EndPopup();
     }
 
     // ── Opening, closing and the saved tabs (any thread) ────────────────────

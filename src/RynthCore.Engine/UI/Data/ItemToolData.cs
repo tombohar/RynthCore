@@ -48,6 +48,14 @@ internal sealed class GiveToolState
     [JsonPropertyName("status")]  public string Status { get; set; } = string.Empty;
     [JsonPropertyName("running")] public bool Running { get; set; }
     [JsonPropertyName("given")]   public int Given { get; set; }
+    // Amount and Every (2026-11-27). AmountMax 0 = a RynthAi that predates them: the panel hides the fields.
+    [JsonPropertyName("amount")]    public int Amount { get; set; }
+    [JsonPropertyName("everySec")]  public int EverySec { get; set; }
+    [JsonPropertyName("amountMax")] public int AmountMax { get; set; }
+    [JsonPropertyName("everyMax")]  public int EveryMax { get; set; }
+    [JsonPropertyName("rounds")]    public int Rounds { get; set; }
+    [JsonPropertyName("units")]     public int Units { get; set; }
+    [JsonPropertyName("nextInSec")] public long NextInSec { get; set; }
 }
 
 [JsonSerializable(typeof(ItemToolSnapshot))]
