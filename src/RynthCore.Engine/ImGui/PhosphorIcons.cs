@@ -178,7 +178,8 @@ internal static unsafe class PhosphorIcons
         + PushPin + SlidersHorizontal + Wrench
         + Scroll
         + Moon
-        + XCircle;
+        + XCircle
+        + ArrowUUpLeft + CheckCircle + FolderOpen;   // the Nav panel (2026-11-29): There and back, Checkpoint, the route file
 
     /// <summary>
     /// Draws <paramref name="glyph"/> (one icon) centred in the box at
