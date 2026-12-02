@@ -67,6 +67,7 @@ internal sealed class SpellBarFace : IImGuiPanel
         AcSpellFavorites.Want();
         RetailSpellbarHooks.WantAcTab();
         ReadTab();
+        RetailSpellbarHooks.RequestAcTab(_tab);   // AC's number keys cast from the tab shown here
     }
 
     private void ReadTab()
@@ -75,10 +76,30 @@ internal sealed class SpellBarFace : IImGuiPanel
         _tab = SpellBarModel.ParseTab(PanelStateStore.TryGetValue(TabValueKey, out string v) ? v : null);
     }
 
-    private void SelectTab(int tab)
+    // AC's open tab as last seen, to follow a change made with AC's own tab keys (-1 not seen yet).
+    private int _lastAcTab = -1;
+
+    /// <summary>
+    /// Shows <paramref name="tab"/> and, with <paramref name="toAc"/>, opens it in AC's own spell bar too:
+    /// AC's number keys cast from AC's open tab, so with tab 3 shown here "2" cast tab 1's spell
+    /// (report R-20261130-201657-0c9d, 2026-12-01).
+    /// </summary>
+    private void SelectTab(int tab, bool toAc = true)
     {
         _tab = SpellBarModel.ClampTab(tab);
         PanelStateStore.SetValue(TabValueKey, _tab.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (toAc) RetailSpellbarHooks.RequestAcTab(_tab);
+    }
+
+    /// <summary>AC's tab changed by its own keys (next / previous / first / last tab): this bar follows.</summary>
+    private void FollowAcTab()
+    {
+        int acTab = RetailSpellbarHooks.AcOpenTab;
+        if (acTab < 0 || acTab == _lastAcTab) return;
+        bool changedInAc = _lastAcTab >= 0;
+        _lastAcTab = acTab;
+        if (changedInAc && acTab != _tab && !RetailSpellbarHooks.AcTabRequestPending)
+            SelectTab(acTab, toAc: false);
     }
 
     public void Draw()
@@ -86,6 +107,7 @@ internal sealed class SpellBarFace : IImGuiPanel
         AcSpellFavorites.Want();
         RetailSpellbarHooks.WantAcTab();
         if (PanelStateStore.Generation != _readGeneration) ReadTab();
+        FollowAcTab();
 
         float k = PanelTextScale.Factor(ImGuiFonts.CurrentStep);
         float w = Begin(out Vector2 origin, out Vector2 size);
@@ -164,7 +186,8 @@ internal sealed class SpellBarFace : IImGuiPanel
                     sel ? Selected : BtnFill, border: sel ? Teal : 0))
                 SelectTab(i);
             SafeImGui.SetItemTooltip($"Tab {SpellBarModel.TabLabel(i)}: {(n == 0 ? "empty" : n == 1 ? "1 spell" : $"{n} spells")}" +
-                                     (i == acTab ? "\nAC's spell bar has this tab open: its spell keys cast from it." : ""));
+                                     (i == acTab ? "\nAC's spell bar has this tab open: its spell keys cast from it." : "") +
+                                     (sel && i != acTab && acTab >= 0 ? "\nOpening it in AC's spell bar too, so its spell keys follow." : ""));
             ImGuiNET.ImGui.PopID();
             if (i == acTab)
                 dl.AddLine(new Vector2(x + 3, start.Y + h - 1.5f), new Vector2(x + tw - 3, start.Y + h - 1.5f), Amber, 2f);

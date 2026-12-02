@@ -104,6 +104,7 @@ internal static class ViewObjectContentsHooks
             return;
 
         ClientHelperHooks.NotifyViewObjectContents(objectId);
+        try { GroundContentsRelease.OnViewContents(objectId); } catch { }
 
         int count = Interlocked.Increment(ref _viewDispatchCount);
         if (count <= 0)
@@ -119,6 +120,7 @@ internal static class ViewObjectContentsHooks
             return;
 
         ClientHelperHooks.NotifyStopViewingObjectContents(objectId);
+        try { GroundContentsRelease.OnStopViewing(objectId); } catch { }
 
         int count = Interlocked.Increment(ref _stopDispatchCount);
         if (count <= 5)

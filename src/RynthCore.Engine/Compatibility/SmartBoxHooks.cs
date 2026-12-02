@@ -183,6 +183,7 @@ internal static class SmartBoxHooks
 
         EnchantmentChange? enchantment = null;
         bool answered = false;
+        uint putItem = 0, putContainer = 0;
         try
         {
             // Reject undersized payloads instead of clamping up: an inflated
@@ -204,6 +205,11 @@ internal static class SmartBoxHooks
                 // opening AC's dialog.
                 if (eventType == ConfirmationResponder.EventConfirmationRequest)
                     answered = ConfirmationResponder.OnRequest(data, (uint)len);
+                if (eventType == 0x0022 && len >= 12)   // InventoryPutObjInContainer: [item][container]..
+                {
+                    putItem = unchecked((uint)Marshal.ReadInt32(IntPtr.Add(data, 4)));
+                    putContainer = unchecked((uint)Marshal.ReadInt32(IntPtr.Add(data, 8)));
+                }
             }
         }
         catch { }
@@ -214,6 +220,14 @@ internal static class SmartBoxHooks
             return 0;
 
         uint status = pOriginal(thisPtr, data, size);
+
+        // After AC's own handler moved the item: an item the server put into one of our packs
+        // straight out of an open corpse or chest leaves that container's contents list, or AC
+        // deletes it 25 s after the container closes (GroundContentsRelease, 2026-12-01).
+        if (putItem != 0)
+        {
+            try { GroundContentsRelease.OnPutInContainer(putItem, putContainer); } catch { }
+        }
 
         // Enchantment events are queued AFTER the original ran: by then AC's
         // CEnchantmentRegistry holds the change (ClientMagicSystem::Handle_Magic__*

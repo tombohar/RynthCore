@@ -943,6 +943,9 @@ public static class EntryPoint
             Step("vector-update hooks", VectorUpdateServerDispatchHooks.Initialize);
             Step("update-object-inventory hooks", UpdateObjectInventoryHooks.Initialize);
             Step("view-object-contents hooks", ViewObjectContentsHooks.Initialize);
+            // Loot put straight into a side pack leaves the open corpse's contents list, or the client
+            // deletes it 25 s after the corpse closes (2026-12-01).
+            Step("ground contents release", GroundContentsRelease.Initialize);
             // RenderUI::RenderObjects: the world overlays (nameplates, Nav3D markers) draw at
             // the start of AC's 2D UI pass, after all 3D incl. foliage (2026-10-04).
             Step("UI-pass overlay hook", AcUiPassHook.Initialize);

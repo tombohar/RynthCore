@@ -186,6 +186,34 @@ internal static class MetaRuleEdit
 {
     public const int Never = 0, All = 2, Any = 3, Not = 20;
     public const int NoAction = 0, DoAll = 4;
+    /// <summary>Embedded Nav Route (RynthAi MetaActionType.EmbeddedNavRoute).</summary>
+    public const int EmbedNav = 3;
+
+    /// <summary>
+    /// After an Embedded Nav Route's name: "copy the loaded route in under this name" (RynthAi
+    /// MetaNavEmbedding.LoadedMarker). "Embed loaded" sets it; the rule's next save carries it to RynthAi
+    /// once, which strips it, and the editor strips its own copies right after sending (StripLoadedMarker).
+    /// </summary>
+    public const string LoadedMarker = ";loaded";
+
+    /// <summary>The route an Embedded Nav Route action names, without <see cref="LoadedMarker"/>.</summary>
+    public static string RouteName(string actionData) =>
+        actionData.EndsWith(LoadedMarker, StringComparison.OrdinalIgnoreCase)
+            ? actionData.Substring(0, actionData.Length - LoadedMarker.Length) : actionData;
+
+    /// <summary>Removes <see cref="LoadedMarker"/> from the rule's Embedded Nav Route actions (DoAll steps too).
+    /// True when one was there.</summary>
+    public static bool StripLoadedMarker(MetaRuleDto rule)
+    {
+        bool any = false;
+        if (rule.Action == EmbedNav && rule.ActionData.EndsWith(LoadedMarker, StringComparison.OrdinalIgnoreCase))
+        {
+            rule.ActionData = RouteName(rule.ActionData);
+            any = true;
+        }
+        foreach (MetaRuleDto a in rule.ActionChildren) any |= StripLoadedMarker(a);
+        return any;
+    }
     /// <summary>"No Kills Within Minutes" (RynthAi MetaConditionType.NoKillsWithinMinutes, .af NoKillsInMins).</summary>
     public const int NoKillsWithinMinutes = 35;
 

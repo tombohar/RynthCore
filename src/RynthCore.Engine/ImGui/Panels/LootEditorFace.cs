@@ -6,11 +6,17 @@
 //   toolbar   profile picker (LootProfiles and AutoVendor), Reload, Save, and
 //             "Open external editor"; unsaved / read-only / not-in-use chips.
 //   List      search (names and conditions) and action filter; one row per
-//             rule: enable, action badge, name, conditions in words, up/down,
+//             rule: enable, its number (click, type a number, Enter: the rule
+//             moves there), action badge, name, conditions in words, up/down,
 //             duplicate, delete; click a row to edit it; Add rule at the bottom.
+//             A search or filter shows Check all / Uncheck all for what it found
+//             (2026-12-01).
 //   Rule      name, action, Keep # count, enabled; conditions: type picker,
 //             typed editors for the common types, the raw data lines for the
-//             rest (and on request for any), reorder, delete, add; Apply/Revert.
+//             rest (and on request for any), reorder, delete, add; Undo changes.
+//             Changes save on their own (2026-12-01, no Apply button any
+//             more): a rule's edits go into the profile 0.7 s after
+//             the last change, and the profile is written 1.5 s after it changed.
 //             Long keys with named values (WieldSkilltype, MaterialType...) pick
 //             the value by name when RynthAi sends LongValueTables; else a text box.
 //
@@ -18,7 +24,7 @@
 //  the profile, validates each edit and does the saving (no clobbering, hot
 //  reload). The face only reads snapshots and posts commands (AC's thread:
 //  no plugin calls, no file I/O). The rule view edits a private copy and sends
-//  it whole with Apply; the plugin's answer replaces it.
+//  it whole once it stands still (auto-apply); the plugin's answer replaces it.
 // ============================================================================
 
 using System;
@@ -131,6 +137,10 @@ internal sealed class LootEditorFace : IImGuiPanel
     private string _searchText = string.Empty;
     private int _actionFilter;                 // index into LootEditVocabulary.FilterActions
     private readonly List<int> _filtered = new();
+    // The rule whose number is being typed (-1 none), its text, and whether its box still needs focus.
+    private int _numEditIndex = -1;
+    private readonly byte[] _numBuf = new byte[8];
+    private bool _numFocus;
     private int _scrollTo = -1;
     private const float RowH = 20;
 
@@ -185,11 +195,50 @@ internal sealed class LootEditorFace : IImGuiPanel
     //  Frame
     // =====================================================================
 
+    // ── Saving on its own (#rynth-issues 11-30 "changing loot rule does not require pressing apply":
+    //    a condition's dropdown took effect at once while typed changes waited for Apply;
+    //    since 12-01 there is no Apply: it saves on its own) ──
+    private LootEditRuleDto? _openedBase;   // the rule as it was opened: Undo changes goes back to it
+    private LootEditRuleDto? _quietProbe;   // the edit as last looked at
+    private long _editQuietSinceMs, _nextProbeMs, _dirtySinceMs;
+    private LootEditRuleDto? _lastSent;     // the last edit sent; one the plugin refused isn't sent again until it changes
+    private LootEditRuleDto? _refused;
+    private bool _rebaseNext;               // an apply came back while newer typing was under way
+
+    /// <summary>A rule edit that has stood still for <see cref="LootAutoSave.AutoApplyMs"/> goes into the profile.</summary>
+    private void AutoApplyTick(long now)
+    {
+        if (_mode != Mode.Rule || _edit == null || _state == null) return;
+        if (now < _nextProbeMs) return;
+        _nextProbeMs = now + 150;
+        bool dirty = EditDirty;
+        if (!dirty) { _quietProbe = null; return; }
+        if (_quietProbe == null || !_edit.SameAs(_quietProbe)) { _quietProbe = _edit.Clone(); _editQuietSinceMs = now; return; }
+        if (LootAutoSave.ApplyNow(dirty, now - _editQuietSinceMs, _await != Await.None, _state.ReadOnly,
+                _refused != null && _edit.SameAs(_refused)))
+            Apply();
+    }
+
+    /// <summary>A profile with changes not on disk is written <see cref="LootAutoSave.AutoSaveMs"/> after it changed.</summary>
+    private void AutoSaveTick(long now)
+    {
+        LootEditStateDto? st = _state;
+        if (st == null || !st.Dirty) { _dirtySinceMs = 0; return; }
+        if (_dirtySinceMs == 0) { _dirtySinceMs = now; return; }
+        if (!LootAutoSave.SaveNow(st.Dirty, now - _dirtySinceMs, st.ReadOnly, st.Path.Length > 0, st.ChangedOnDisk,
+                _await != Await.None, _mode == Mode.Rule && EditDirty)) return;   // the rule's own changes go in first
+        _dirtySinceMs = 0;
+        LootEditCommands.Simple("save", force: false);
+    }
+
     public void Draw()
     {
         string? req = Interlocked.Exchange(ref _requestedPath, null);
         if (req != null) RequestOpen(req);
         TakeSnapshot();
+        long nowMs = Environment.TickCount64;
+        AutoApplyTick(nowMs);
+        AutoSaveTick(nowMs);
 
         float w = Begin(out Vector2 origin, out Vector2 size);
         if (_unavailable)
@@ -292,7 +341,7 @@ internal sealed class LootEditorFace : IImGuiPanel
             _fileItems[i] = s.Files[i].Display + (SamePath(s.Files[i].Path, s.InUsePath) ? "   (in use)" : string.Empty);
         _fileLabel = s.Path.Length == 0 ? "No loot profile open" : s.FileName + (s.InUse ? "   (in use)" : string.Empty);
         _saveTip = s.ReadOnly ? "Read-only: " + s.ReadOnlyReason
-            : s.Dirty ? "Save to " + s.FileName + " (RynthAi reloads it)" : "No unsaved changes";
+            : s.Dirty ? "Saving to " + s.FileName + " in a moment (changes save on their own; click to save now)" : "Saved: changes save on their own";
         _newTip = "Save creates " + s.Path;
         _notInUseTip = s.InUsePath.Length == 0 ? "RynthAi has no loot profile selected"
             : "RynthAi loots with " + System.IO.Path.GetFileName(s.InUsePath);
@@ -310,7 +359,15 @@ internal sealed class LootEditorFace : IImGuiPanel
                 if (kind == Await.OpenFocus) OpenRule(s.Focus);
                 else if (kind == Await.ScrollFocus) _scrollTo = s.Focus;
             }
-            if (kind == Await.Apply && s.MessageOk) _takeNextRule = true;
+            if (kind == Await.Apply && s.MessageOk)
+            {
+                // Typing that went on while it was on its way stays: the answer is only the new base.
+                bool typedSince = _edit != null && _lastSent != null && !_edit.SameAs(_lastSent);
+                _takeNextRule = !typedSince;
+                _rebaseNext = typedSince;
+                _refused = null;
+            }
+            else if (kind == Await.Apply) _refused = _lastSent;   // the message says why; not sent again until it changes
         }
     }
 
@@ -318,9 +375,17 @@ internal sealed class LootEditorFace : IImGuiPanel
     {
         if (rule == null || rule.Index != _editIndex || ReferenceEquals(rule, _ruleSeen)) return;
         _ruleSeen = rule;
+        if (_rebaseNext && _edit != null)
+        {
+            _rebaseNext = false;
+            _editBase = rule;           // what the profile holds now; the newer typing saves next
+            _expect = rule.Name;
+            return;
+        }
         if (_edit != null && !_takeNextRule && EditDirty) return;   // keep unapplied edits
         _takeNextRule = false;
         _editBase = rule;
+        _openedBase ??= rule.Clone();
         _edit = rule.Clone();
         _expect = rule.Name;
         ClearFields();
@@ -430,7 +495,7 @@ internal sealed class LootEditorFace : IImGuiPanel
     {
         if (_mode == Mode.Rule && EditDirty && !(_state?.ReadOnly ?? true))
         {
-            SetMsg("Apply or Revert this rule's changes first, then Save.", ok: false);
+            Apply();   // the rule's changes go in; the profile is written right after (AutoSaveTick)
             return;
         }
         LootEditCommands.Simple("save", force: force);
@@ -604,6 +669,46 @@ internal sealed class LootEditorFace : IImGuiPanel
             x += bw + 3;
         }
         NextLine(p, h + 4);
+        if (Filtering && _filtered.Count > 0 && _state != null && !_state.ReadOnly) BulkRow(w);
+    }
+
+    /// <summary>
+    /// A search or filter found rules: switch them all on or off at once (2026-12-01: check or uncheck
+    /// every rule a search found). One set_enabled per rule that changes.
+    /// </summary>
+    private void BulkRow(float w)
+    {
+        LootEditStateDto s = _state!;
+        int on = 0;
+        foreach (int i in _filtered) if (i < s.Rules.Count && s.Rules[i].Enabled) on++;
+        int off = _filtered.Count - on;
+        Vector2 p = ImGuiNET.ImGui.GetCursorScreenPos();
+        const float h = 20;
+        string allOn = PhosphorIcons.CheckSquare + " Check all", allOff = PhosphorIcons.Square + " Uncheck all";
+        float onW = ButtonWidth(allOn) + 6, offW = ButtonWidth(allOff) + 6;
+        if (Button("##bulk_on", allOn, p, new Vector2(onW, h), off > 0 ? Green : Mute, BtnFill, off > 0))
+            SetAllShown(true);
+        SafeImGui.SetItemTooltip(off > 0 ? $"Enable the {off} rule(s) shown here that are off" : "Every rule shown is already on");
+        if (Button("##bulk_off", allOff, new Vector2(p.X + onW + 4, p.Y), new Vector2(offW, h), on > 0 ? Text : Mute, BtnFill, on > 0))
+            SetAllShown(false);
+        SafeImGui.SetItemTooltip(on > 0 ? $"Disable the {on} rule(s) shown here that are on" : "Every rule shown is already off");
+        ImGuiNET.ImGui.GetWindowDrawList().AddText(new Vector2(p.X + onW + offW + 12, p.Y + (h - ImGuiNET.ImGui.GetFontSize()) * 0.5f), Mute,
+            $"{_filtered.Count} shown: {on} on, {off} off");
+        NextLine(p, h + 4);
+    }
+
+    private void SetAllShown(bool enable)
+    {
+        LootEditStateDto? s = _state;
+        if (s == null || s.ReadOnly) return;
+        int n = 0;
+        foreach (int i in _filtered)
+        {
+            if (i >= s.Rules.Count || s.Rules[i].Enabled == enable) continue;
+            LootEditCommands.Simple("set_enabled", i, enable ? "true" : "false", expect: s.Rules[i].Name);
+            n++;
+        }
+        SetMsg(n == 0 ? "Nothing to change." : $"{(enable ? "Enabled" : "Disabled")} {n} rule(s); they save on their own.", ok: true);
     }
 
     private void RuleRows(LootEditStateDto s, float w, float viewH)
@@ -637,6 +742,52 @@ internal sealed class LootEditorFace : IImGuiPanel
         if (last < n) ImGuiNET.ImGui.Dummy(new Vector2(w, (n - last) * RowH));
     }
 
+    /// <summary>
+    /// A rule's number in the profile; clicked, a box to type its new place in (Enter moves it, Esc or a click
+    /// elsewhere leaves it). True when it sent a move.
+    /// </summary>
+    private bool RuleNumber(LootEditStateDto s, LootEditRowDto r, int index, Vector2 at, float numW)
+    {
+        string num = (index + 1).ToString(CultureInfo.InvariantCulture);
+        bool ro = s.ReadOnly;
+        if (_numEditIndex != index)
+        {
+            if (Button("##num", num, at, new Vector2(numW, RowH - 2), Mute, BtnFill, !ro))
+            {
+                _numEditIndex = index;
+                Array.Clear(_numBuf);
+                System.Text.Encoding.UTF8.GetBytes(num, 0, Math.Min(num.Length, _numBuf.Length - 1), _numBuf, 0);
+                _numFocus = true;
+            }
+            SafeImGui.SetItemTooltip(ro ? "Rule " + num : "Rule " + num + ": click to type a new number and move it there");
+            return false;
+        }
+
+        if (_numFocus) { ImGuiNET.ImGui.SetKeyboardFocusHere(); _numFocus = false; }
+        bool enter = TextBox("##numbox", _numBuf, at, numW, string.Empty, out bool active,
+            ImGuiInputTextFlags.CharsDecimal | ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll, RowH - 2);
+        SafeImGui.SetItemTooltip("Type its new number (1 to " + s.Rules.Count.ToString(CultureInfo.InvariantCulture) + "), Enter to move it");
+        if (enter)
+        {
+            _numEditIndex = -1;
+            if (int.TryParse(Utf8(_numBuf), NumberStyles.Integer, CultureInfo.InvariantCulture, out int want))
+            {
+                int to = LootRuleNumber.MoveTarget(want, s.Rules.Count);
+                if (to >= 0 && to != index)
+                {
+                    LootEditCommands.Simple("move", index, to: to, expect: r.Name);
+                    _scrollTo = to;
+                    Expect(Await.ScrollFocus);
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (!active && !_numFocus && (ImGuiNET.ImGui.IsKeyPressed(ImGuiKey.Escape) || ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Left)))
+            _numEditIndex = -1;
+        return false;
+    }
+
     /// <summary>One rule row. True when a click sent a command that changes the list.</summary>
     private bool RuleRow(LootEditStateDto s, LootEditRowDto r, int index, int k, float w, bool reorder)
     {
@@ -657,6 +808,12 @@ internal sealed class LootEditorFace : IImGuiPanel
         }
         SafeImGui.SetItemTooltip(r.Enabled ? "Enabled: click to disable" : "Disabled: click to enable");
         x += 20;
+
+        // Its number: click it, type where it should go, Enter (2026-12-01: so rule 478 can move up
+        // to 1 or 5 in one step). Works with a search on: the number is the profile's.
+        const float numW = 38;
+        if (RuleNumber(s, r, index, new Vector2(x, p.Y + 1), numW)) changed = true;
+        x += numW + 4;
 
         // Action badge
         const float badgeW = 64;
@@ -704,7 +861,7 @@ internal sealed class LootEditorFace : IImGuiPanel
             LootEditCommands.Simple("delete", index, expect: r.Name);
             changed = true;
         }
-        ImGuiNET.ImGui.SetItemTooltip("Delete rule (Reload undoes it until you Save)");
+        ImGuiNET.ImGui.SetItemTooltip("Delete rule");
 
         // Name | conditions; click to edit.
         float textW = Math.Max(1, right - 4 - x);
@@ -803,6 +960,8 @@ internal sealed class LootEditorFace : IImGuiPanel
         _mode = Mode.Rule;
         _editIndex = index;
         _edit = _editBase = null;
+        _openedBase = _quietProbe = _refused = null;
+        _rebaseNext = false;
         _ruleSeen = null;
         _takeNextRule = true;
         _rawShown.Clear();
@@ -813,10 +972,12 @@ internal sealed class LootEditorFace : IImGuiPanel
 
     private void LeaveRule()
     {
+        _numEditIndex = -1;
         if (_mode == Mode.Rule && _editIndex >= 0) _scrollTo = _editIndex;
         _mode = Mode.List;
         _editIndex = -1;
         _edit = _editBase = null;
+        _openedBase = _quietProbe = _refused = null;
         if (_confirm == Confirm.LeaveRule) _confirm = Confirm.None;
         UiSources.LootEdit.WantRule(-1);
     }
@@ -832,6 +993,7 @@ internal sealed class LootEditorFace : IImGuiPanel
     private void Apply()
     {
         if (_edit == null || _state == null || _state.ReadOnly) return;
+        _lastSent = _edit.Clone();
         LootEditCommands.Send(new LootEditCmd { Op = "update_rule", Index = _editIndex, Expect = _expect, Rule = _edit.Clone() });
         Expect(Await.Apply);
     }
@@ -842,38 +1004,35 @@ internal sealed class LootEditorFace : IImGuiPanel
         bool ro = s.ReadOnly;
         bool dirty = EditDirty;
 
-        // [< Back]  Rule 12 of 1637            [Apply] [Revert]
+        // [< Back]  Rule 12 of 1637            [Undo changes]
         Vector2 p = ImGuiNET.ImGui.GetCursorScreenPos();
         const float h = 24;
         string back = PhosphorIcons.ArrowLeft + " Back";
         float backW = ButtonWidth(back) + 4;
         if (Button("##back", back, p, new Vector2(backW, h), Text, BtnFill))
         {
-            if (dirty && !ro) _confirm = Confirm.LeaveRule;
-            else LeaveRule();
+            if (dirty && !ro && !(_refused != null && _edit != null && _edit.SameAs(_refused))) Apply();   // its changes go in first
+            LeaveRule();
         }
         ImFontPtr bold = ImGuiFonts.Get(UiFont.UiBold11);
         if (_ruleTitleKey != (_editIndex, s.Rules.Count, dirty))
         {
             _ruleTitleKey = (_editIndex, s.Rules.Count, dirty);
             _ruleTitle = "Rule " + (_editIndex + 1).ToString(CultureInfo.InvariantCulture) + " of "
-                         + s.Rules.Count.ToString(CultureInfo.InvariantCulture) + (dirty ? "   (changed)" : string.Empty);
+                         + s.Rules.Count.ToString(CultureInfo.InvariantCulture) + (dirty && !ro ? "   (saving...)" : string.Empty);
         }
         string title = _ruleTitle;
         ImGuiNET.ImGui.GetWindowDrawList().AddText(bold, bold.FontSize, new Vector2(p.X + backW + 10, p.Y + (h - bold.FontSize) * 0.5f),
             dirty ? Amber : Teal, title);
-        string applyL = PhosphorIcons.Check + " Apply", revertL = PhosphorIcons.ArrowCounterClockwise + " Revert";
-        float applyW = ButtonWidth(applyL) + 6, revertW = ButtonWidth(revertL) + 6;
+        string revertL = PhosphorIcons.ArrowCounterClockwise + " Undo changes";
+        float revertW = ButtonWidth(revertL) + 6;
         float rx = p.X + w - revertW;
-        if (Button("##revert", revertL, new Vector2(rx, p.Y), new Vector2(revertW, h), Text, BtnFill, dirty))
+        bool changedSinceOpen = _edit != null && _openedBase != null && !_edit.SameAs(_openedBase);
+        if (Button("##revert", revertL, new Vector2(rx, p.Y), new Vector2(revertW, h), Text, BtnFill, changedSinceOpen && !ro))
         {
-            if (_editBase != null) { _edit = _editBase.Clone(); ClearFields(); }
+            if (_openedBase != null) { _edit = _openedBase.Clone(); ClearFields(); }   // and it saves on its own
         }
-        ImGuiNET.ImGui.SetItemTooltip("Drop this rule's changes");
-        rx -= applyW + 4;
-        if (Button("##apply", applyL, new Vector2(rx, p.Y), new Vector2(applyW, h), dirty ? Green : Mute, dirty ? StartBg : BtnFill, dirty && !ro))
-            Apply();
-        ImGuiNET.ImGui.SetItemTooltip("Put these changes in the profile (then Save writes the file)");
+        ImGuiNET.ImGui.SetItemTooltip("Put this rule back the way it was when you opened it.\nChanges save on their own: there's no Apply.");
         NextLine(p, h + 4);
         Separator(w);
 

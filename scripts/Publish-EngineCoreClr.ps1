@@ -111,7 +111,14 @@ if (-not $EngineOnly) {
     $dotnet = Join-Path $Target "dotnet"
     if (-not (Test-Path "$dotnet\coreclr.dll")) {
         $pack = Join-Path $env:USERPROFILE ".nuget\packages\microsoft.netcore.app.runtime.win-x86"
-        $ver = (Get-ChildItem $pack | Where-Object Name -like "10.*" | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1).Name
+        # The version the patched CoreCLR (runtime-patches\coreclr-<ver>-x86, below) was built for, when that pack
+        # is in the cache: a newer pack restored by another build (2026-12-01: 10.0.15 beside 10.0.12) would
+        # otherwise be taken, and the patch refuses to go over a runtime it wasn't built for. Else the newest 10.x.
+        $packs = @(Get-ChildItem $pack | Where-Object Name -like "10.*")
+        $patched = Get-ChildItem (Join-Path $repo "runtime-patches") -Directory -Filter "coreclr-10.*-x86" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^coreclr-(10\.\d+\.\d+)-x86$' } | ForEach-Object { $Matches[1] } | Select-Object -First 1
+        $ver = if ($patched -and ($packs.Name -contains $patched)) { $patched }
+               else { ($packs | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1).Name }
         if (-not $ver) { throw "microsoft.netcore.app.runtime.win-x86 10.x not in the NuGet cache (restore any win-x86 self-contained project once)" }
         $rt = "$pack\$ver\runtimes\win-x86"
         New-Item -ItemType Directory -Force -Path $dotnet | Out-Null

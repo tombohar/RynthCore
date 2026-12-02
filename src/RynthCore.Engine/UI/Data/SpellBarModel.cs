@@ -59,6 +59,15 @@ internal static class SpellBarModel
         return -1;
     }
 
+    /// <summary>
+    /// The tab button id AC opens a tab by (UIElement_Panel::OpenTab on the tab group, as its own
+    /// first / next / last tab keys do: gmSpellcastingUI::RecvNotice_FirstSpellTab opens 0x100000A3,
+    /// RecvNotice_LastSpellTab 0x100005C2, GetNextTabID steps 0x100000A3..0x100000A9 then 0x100005C2).
+    /// 0 for a tab outside 0..7.
+    /// </summary>
+    public static uint TabButtonId(int tab) =>
+        tab >= 0 && tab <= 6 ? 0x100000A3u + (uint)tab : tab == 7 ? 0x100005C2u : 0u;
+
     /// <summary>One list node as read: whether it could be read, its spell id and the next node's address (0 = last).</summary>
     public readonly record struct Node(bool Ok, uint Spell, uint Next);
 

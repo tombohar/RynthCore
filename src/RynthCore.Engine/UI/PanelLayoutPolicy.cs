@@ -64,7 +64,7 @@ internal readonly record struct LayoutFiles(string PanelState, string ImGuiIni)
 }
 
 /// <summary>What /rc layout asks for.</summary>
-internal enum LayoutCommand { Invalid, Status, MakeDefault, ResetAsk, ResetConfirm, BringHere }
+internal enum LayoutCommand { Invalid, Status, MakeDefault, ResetAsk, ResetConfirm, BringHere, SaveNamed, LoadNamed, ListNamed, DeleteNamed }
 
 /// <summary>The kinds of windows the engine hosts (ImGuiPanelHost): its own panels, plugins' manifest windows, script windows.</summary>
 internal enum WindowKind { EnginePanel, PluginWindow, ScriptWindow }
@@ -211,12 +211,63 @@ internal static class PanelLayoutPolicy
 
     // ── /rc layout ───────────────────────────────────────────────────────
 
-    public const string Usage = "Usage: /rc layout [status] | default | reset [confirm] | here";
+    public const string Usage = "Usage: /rc layout [status] | default | reset [confirm] | here | save <name> | load <name> | list | delete <name>";
+
+    // ── Named layouts (2026-12-01, report R-20261127-150927-7938: "save your screen layout and load it on
+    //    others via chat commands"; named layouts, in the Files drawer too) ──
+    // A named layout is a pair of files like a character's, kept for every character on this PC:
+    //   <localRoot>\layouts\_saved\<name>\panel_state.txt, imgui.ini
+    // save writes the character's windows as they are now into it; load copies it over the character's
+    // files and places the windows from it (as reset does with the default); delete moves it aside into
+    // _saved\_deleted. Names: letters, digits, spaces and - _ ( ) . ' (the folder is the name).
+
+    public const string SavedFolder = "_saved", DeletedFolder = "_deleted";
+    public const int MaxLayoutName = 40;
+
+    /// <summary>Where named layouts are kept.</summary>
+    public static string NamedFolder(string localRoot) => Path.Combine(localRoot, LayoutsFolder, SavedFolder);
+
+    /// <summary>A named layout's pair of files.</summary>
+    public static LayoutFiles NamedFiles(string localRoot, string name)
+    {
+        string dir = Path.Combine(NamedFolder(localRoot), name.Trim());
+        return new LayoutFiles(Path.Combine(dir, PanelStateFileName), Path.Combine(dir, ImGuiIniFileName));
+    }
+
+    /// <summary>Why <paramref name="name"/> can't name a layout, or null when it can.</summary>
+    public static string? LayoutNameProblem(string? name)
+    {
+        string n = (name ?? string.Empty).Trim();
+        if (n.Length == 0) return "a layout needs a name";
+        if (n.Length > MaxLayoutName) return $"a layout name is at most {MaxLayoutName} characters";
+        if (n.StartsWith('_')) return "a layout name can't start with _";
+        foreach (char ch in n)
+            if (!(char.IsLetterOrDigit(ch) || ch is ' ' or '-' or '_' or '(' or ')' or '.' or '\''))
+                return $"'{ch}' can't be in a layout name (letters, digits, spaces and - _ ( ) . ' can)";
+        if (n.EndsWith('.')) return "a layout name can't end with a dot";
+        return null;
+    }
 
     /// <summary>"/rc layout" and its arguments (any case, any spacing).</summary>
-    public static LayoutCommand ParseCommand(string? args)
+    public static LayoutCommand ParseCommand(string? args) => ParseCommand(args, out _);
+
+    /// <summary>As <see cref="ParseCommand(string?)"/>, with the name of save / load / delete (as typed, case kept).</summary>
+    public static LayoutCommand ParseCommand(string? args, out string name)
     {
-        string a = string.Join(' ', (args ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+        name = string.Empty;
+        string[] words = (args ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length >= 2 && words[0].ToLowerInvariant() is "save" or "load" or "delete")
+        {
+            name = string.Join(' ', words, 1, words.Length - 1);
+            if (LayoutNameProblem(name) != null) { name = string.Empty; return LayoutCommand.Invalid; }
+            return words[0].ToLowerInvariant() switch
+            {
+                "save" => LayoutCommand.SaveNamed,
+                "load" => LayoutCommand.LoadNamed,
+                _ => LayoutCommand.DeleteNamed,
+            };
+        }
+        string a = string.Join(' ', words).ToLowerInvariant();
         return a switch
         {
             "" or "status" => LayoutCommand.Status,
@@ -225,6 +276,7 @@ internal static class PanelLayoutPolicy
             "reset confirm" => LayoutCommand.ResetConfirm,
             // Every popped-out window back onto the game window (Settings > Interface "Bring Windows Back").
             "here" => LayoutCommand.BringHere,
+            "list" => LayoutCommand.ListNamed,
             _ => LayoutCommand.Invalid,
         };
     }
@@ -287,6 +339,20 @@ internal static class PanelLayoutPolicy
         else return null;
         return $"Can't {verb}: {why}. {Usage}";
     }
+
+    public static string SaveNamedDoneReply(LayoutOwner who, string name) =>
+        $"Saved {Describe(who)}'s windows as the layout '{name}'. Any character on this PC can load it: /rc layout load {name}";
+
+    public static string LoadNamedDoneReply(LayoutOwner who, string name) =>
+        $"{Describe(who)}'s windows are now the layout '{name}'.";
+
+    /// <summary>"Saved layouts: a, b" or that there are none.</summary>
+    public static string ListReply(System.Collections.Generic.IReadOnlyList<string> names) =>
+        names.Count == 0 ? "No saved layouts yet: /rc layout save <name> saves this character's windows."
+            : "Saved layouts: " + string.Join(", ", names) + ". /rc layout load <name>";
+
+    public static string NoSuchLayout(string name, System.Collections.Generic.IReadOnlyList<string> names) =>
+        $"No saved layout '{name}'. " + ListReply(names);
 
     public static string ResetAskReply(LayoutOwner who, LayoutFiles defaults) =>
         $"This replaces {Describe(who)}'s panel layout with the default for new characters ({defaults.PanelState}): open panels move to the default's places. To go ahead: /rc layout reset confirm.";

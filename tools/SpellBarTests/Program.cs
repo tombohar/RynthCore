@@ -110,6 +110,11 @@ internal static class Program
         Check(SpellBarModel.AcTabFromElementId(0x100000AA) == 0, "0x100000AA is tab 1");
         Check(SpellBarModel.AcTabFromElementId(0x100000AB) == 1 && SpellBarModel.AcTabFromElementId(0x100000B0) == 6, "0x100000AB..B0 are tabs 2..7");
         Check(SpellBarModel.AcTabFromElementId(0x100005C3) == 7, "0x100005C3 is tab 8");
+        // R-20261130-201657-0c9d: the Rynth bar opens AC's tab by its button id, as AC's own tab keys do
+        // (RecvNotice_FirstSpellTab 0x100000A3, GetNextTabID ..0x100000A9 then 0x100005C2 = RecvNotice_LastSpellTab).
+        Check(SpellBarModel.TabButtonId(0) == 0x100000A3 && SpellBarModel.TabButtonId(6) == 0x100000A9, "tabs 1..7 open by 0x100000A3..A9");
+        Check(SpellBarModel.TabButtonId(7) == 0x100005C2, "tab 8 opens by 0x100005C2");
+        Check(SpellBarModel.TabButtonId(-1) == 0 && SpellBarModel.TabButtonId(8) == 0, "no id outside the 8 tabs");
         Check(SpellBarModel.AcTabFromElementId(0) == -1 && SpellBarModel.AcTabFromElementId(0x100000B1) == -1
               && SpellBarModel.AcTabFromElementId(0x100005C2) == -1 && SpellBarModel.AcTabFromElementId(0x100000A9) == -1,
             "anything else is unknown (-1), never a wrong tab");

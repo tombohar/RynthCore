@@ -280,6 +280,8 @@ internal sealed class RynthAiSettings
     // Null until RynthAi sends them (0 is a real margin); a save sends null back, which RynthAi leaves alone.
     public int? RebuffIdleMarginMinutes { get; set; }
     public bool? SkipUnusableBuffs { get; set; }
+    // Recast dispelled buffs in a fight (2026-12-01: recasting dispels is an option). Null until RynthAi sends it.
+    public bool? RecastDispelledInFight { get; set; }
     public int BuffMinSkillLevelTier1 { get; set; } = 35;
     public int BuffMinSkillLevelTier2 { get; set; } = 85;
     public int BuffMinSkillLevelTier3 { get; set; } = 135;
@@ -1837,6 +1839,10 @@ internal static class SettingsSchema
                 when: s => s.RebuffIdleMarginMinutes.HasValue && s.RebuffWhenIdle),
             Bool("Cast buffs even when an item gives them", s => s.CastBuffsOverItemBuffs, (s, v) => s.CastBuffsOverItemBuffs = v,
                 "Cast your own buff even when worn gear already gives that buff.\nFor servers with buff augments, where your own cast is stronger or lasts longer.\nOn by default: on retail it costs a few extra casts."),
+            Bool("Recast dispelled buffs in a fight", s => s.RecastDispelledInFight ?? true, (s, v) => s.RecastDispelledInFight = v,
+                "On: a buff a monster dispels is recast at once, fight or not.\nOff: it waits until no monster is within Monster Range (a melee character doesn't put its\n" +
+                "weapon away mid-fight for it). A buff at 'Rebuff With' still goes in the fight and takes the dispelled one along.\nOn by default.",
+                when: s => s.RecastDispelledInFight.HasValue),
             Bool("Skip buffs this character can't use", s => s.SkipUnusableBuffs ?? true, (s, v) => s.SkipUnusableBuffs = v,
                 "Leave out the weapon enchantments this character has no use for: Blood Drinker, Heart Seeker and Swift Killer\n" +
                 "with no melee or missile weapon (listed or in hand), Spirit Drinker and Hermetic Link with no wand, Defender with\n" +

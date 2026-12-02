@@ -44,6 +44,41 @@ internal static class ProblemReport
 {
     public const string PanelTitle = "Report a problem";
 
+    // ── The player's Discord name (2026-12-01) ──────────────────────────
+    // Asked for on the panel (optional, preferred: it's how the staff can reach the player about a
+    // report). Kept for this PC in %LOCALAPPDATA%\RynthCore\report-discord.txt so it is filled in
+    // next time, and sent with /rc report <text> too.
+    private static string? _savedDiscord;
+
+    private static string DiscordFile =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RynthCore", "report-discord.txt");
+
+    /// <summary>The Discord name saved on this PC ("" when none). Any thread.</summary>
+    public static string SavedDiscordName()
+    {
+        string? s = _savedDiscord;
+        if (s != null) return s;
+        try { s = File.Exists(DiscordFile) ? ProblemReportCore.CleanShort(File.ReadAllText(DiscordFile), ProblemReportCore.MaxDiscordChars) : ""; }
+        catch { s = ""; }
+        _savedDiscord = s;
+        return s;
+    }
+
+    /// <summary>Remembers <paramref name="name"/> for this PC when it changed (an empty name clears it).</summary>
+    public static void SaveDiscordName(string name)
+    {
+        string clean = ProblemReportCore.CleanShort(name, ProblemReportCore.MaxDiscordChars);
+        if (clean == SavedDiscordName()) return;
+        _savedDiscord = clean;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(DiscordFile)!);
+            if (clean.Length == 0) File.Delete(DiscordFile);
+            else File.WriteAllText(DiscordFile, clean);
+        }
+        catch (Exception ex) { RynthLog.Warn($"ProblemReport: saving the Discord name failed - {ex.GetType().Name}: {ex.Message}"); }
+    }
+
     // Process-wide, so a hot reload (a new engine generation) keeps the cooldown.
     private const string NextAllowedEnv = "RYNTHCORE_REPORT_NEXT_MS";
 
@@ -152,9 +187,11 @@ internal static class ProblemReport
     /// Starts sending a report. <paramref name="tail"/> is the log to attach (null = none;
     /// <paramref name="readTailIfNull"/> reads it fresh on the send thread, for /rc report text).
     /// False with <paramref name="error"/> when it can't start (no text, cooldown, already
-    /// sending). <paramref name="announceInChat"/> = also say the result in chat. Any thread.
+    /// sending). <paramref name="announceInChat"/> = also say the result in chat.
+    /// <paramref name="discord"/> = the player's Discord name for contact ("" = not given). Any thread.
     /// </summary>
-    public static bool Send(string description, string doing, LogTail? tail, bool readTailIfNull, bool announceInChat, out string error)
+    public static bool Send(string description, string doing, string discord, LogTail? tail, bool readTailIfNull, bool announceInChat,
+        out string error)
     {
         error = ProblemReportCore.ValidateDescription(description);
         if (error.Length > 0) return false;
@@ -187,7 +224,7 @@ internal static class ProblemReport
 
         try
         {
-            EngineThreads.Start("ProblemReport send", () => SendWorker(endpoint, description, doing, ctx, tail, readTailIfNull, announceInChat, token));
+            EngineThreads.Start("ProblemReport send", () => SendWorker(endpoint, description, doing, discord, ctx, tail, readTailIfNull, announceInChat, token));
         }
         catch (Exception ex)
         {
@@ -198,7 +235,7 @@ internal static class ProblemReport
         return true;
     }
 
-    private static void SendWorker(string endpoint, string description, string doing, ReportContext ctx, LogTail? tail,
+    private static void SendWorker(string endpoint, string description, string doing, string discord, ReportContext ctx, LogTail? tail,
         bool readTailIfNull, bool announceInChat, CancellationToken token)
     {
         HttpClient? http = null;
@@ -214,7 +251,7 @@ internal static class ProblemReport
                 RynthLog.Warn($"ProblemReport: the log is {tail.Gzip.Length} bytes gzipped (limit {ProblemReportCore.MaxGzipBytes}); sending without it.");
                 tail = null;
             }
-            byte[] body = ProblemReportCore.BuildPayload(description, doing, ctx, tail, DateTime.UtcNow);
+            byte[] body = ProblemReportCore.BuildPayload(description, doing, ctx, tail, DateTime.UtcNow, discord);
 
             var handler = new SocketsHttpHandler
             {
@@ -398,7 +435,7 @@ internal static class ProblemReport
             OpenPanel();
             return Array.Empty<string>();
         }
-        if (!Send(args, "", tail: null, readTailIfNull: true, announceInChat: true, out string error))
+        if (!Send(args, "", SavedDiscordName(), tail: null, readTailIfNull: true, announceInChat: true, out string error))
             return new[] { "Report not sent: " + error };
         return new[] { "Sending your report (with your recent RynthCore log; use the panel, /rc report, to leave the log out)..." };
     }

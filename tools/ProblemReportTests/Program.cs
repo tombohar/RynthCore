@@ -24,6 +24,7 @@ internal static class Program
             Validation();
             PayloadShape();
             PayloadLimits();
+            DiscordName();
             PayloadNoLog();
             TailLastLines();
             TailByteCap();
@@ -161,6 +162,24 @@ internal static class Program
         unz.CopyTo(back);
         Eq(Encoding.UTF8.GetString(back.ToArray()), logText, "log round-trips through gzip + base64");
         Check(gz.Length < tail.Text.Length, "gzip is smaller");
+    }
+
+    private static void DiscordName()
+    {
+        Case("discord name (2026-12-01)");
+        static JsonElement Root(byte[] body) => JsonDocument.Parse(body).RootElement;
+        var r = Root(ProblemReportCore.BuildPayload("x went wrong", "", SampleContext(), null, DateTime.UtcNow, "  someone#1234 "));
+        Check(r.TryGetProperty("discord", out var d) && d.GetString() == "someone#1234", "name sent, trimmed");
+        foreach (string? none in new[] { null, "", "   ", "\r\n\t" })
+            Check(!Root(ProblemReportCore.BuildPayload("x went wrong", "", SampleContext(), null, DateTime.UtcNow, none))
+                .TryGetProperty("discord", out _), "no name: the key is left out (" + (none == null ? "null" : none.Length + " chars") + ")");
+        Check(!Root(ProblemReportCore.BuildPayload("x went wrong", "", SampleContext(), null, DateTime.UtcNow))
+            .TryGetProperty("discord", out _), "older callers: no key");
+        string longName = Root(ProblemReportCore.BuildPayload("x went wrong", "", SampleContext(), null, DateTime.UtcNow,
+            new string('n', 80))).GetProperty("discord").GetString()!;
+        Eq(longName.Length, ProblemReportCore.MaxDiscordChars, "long name cut to the limit");
+        Eq(Root(ProblemReportCore.BuildPayload("x went wrong", "", SampleContext(), null, DateTime.UtcNow, "na\u0007me\n"))
+            .GetProperty("discord").GetString(), "name", "control characters dropped");
     }
 
     private static void PayloadLimits()
@@ -620,6 +639,9 @@ internal static class Program
 
         var (s2, b2) = await Post(ProblemReportCore.BuildPayload("No log this time", "", ctx, null, DateTime.UtcNow));
         Check(ProblemReportCore.ReadResponse(s2, b2, out _, out _), $"without log taken: {s2} {b2}");
+
+        var (s4, b4) = await Post(ProblemReportCore.BuildPayload("With a Discord name", "", ctx, null, DateTime.UtcNow, "tester#0001"));
+        Check(ProblemReportCore.ReadResponse(s4, b4, out _, out _), $"with a Discord name taken: {s4} {b4}");
 
         // A body the client would never build: refused.
         var (s3, _) = await Post(Encoding.UTF8.GetBytes("{\"schema\":1}"));

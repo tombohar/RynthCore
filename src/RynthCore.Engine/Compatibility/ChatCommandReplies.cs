@@ -202,7 +202,7 @@ internal static class ChatCommandReplies
         V("actionstate", "Usage: /rc actionstate (the client's item-action gates)", NoArgs, "actions"),
         V("unlockactions", "Usage: /rc unlockactions (opens the client's item-action gates now)", NoArgs, "unlock"),
         V("vitals", "Usage: /rc vitals (the old vitals HUD is gone: /rv plates self)", NoArgs, "hud"),
-        V("layout", "Usage: /rc layout [status] | default | reset [confirm] | here", LayoutArgs),
+        V("layout", "Usage: /rc layout [status] | default | reset [confirm] | here | save <name> | load <name> | list | delete <name>", LayoutArgs),
         // The extra chat windows (ImGui/Panels/ChatWindowFace); its handler checks the arguments
         // (UI/Data/ChatWindows.Parse, whose Usage is this same line).
         V("chatwindow", "Usage: /rc chatwindow [list] | open [tab] | close <2-7|all> | tab <2-7> <tab>", null, "chatwin", "chatwindows"),
@@ -217,9 +217,13 @@ internal static class ChatCommandReplies
         "Usage: /rc uicost [on|off|<ms>|now|status]  (alone: now; <ms> = the slow-frame threshold, 5-2000)";
 
     /// <summary>"/rc layout": nothing or status, default, reset, reset confirm, here (any spacing).</summary>
-    private static bool LayoutArgs(string a) =>
-        string.Join(' ', a.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant()
-            is "" or "status" or "default" or "reset" or "reset confirm" or "here";
+    private static bool LayoutArgs(string a)
+    {
+        string[] w = a.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        // save | load | delete <name> (the handler checks the name: PanelLayoutPolicy.LayoutNameProblem).
+        if (w.Length >= 2 && w[0].ToLowerInvariant() is "save" or "load" or "delete") return true;
+        return string.Join(' ', w).ToLowerInvariant() is "" or "status" or "default" or "reset" or "reset confirm" or "here" or "list";
+    }
 
     /// <summary>The verb <paramref name="word"/> names (its name or another spelling), or null.</summary>
     public static ChatVerb? Find(string word)

@@ -50,7 +50,6 @@ internal static class CharacterCaptureHooks
     // (harmless, never invoked) in case InnerDispatcher is ever re-enabled.
     private const int AutoLoginPollIntervalMs = 600;
     private const int AutoLoginPollHardTimeoutMs = 120_000;
-    private const int AutoLoginDirectFailsBeforeClick = 4;
 
     // Bounced back to char-select (2026-10-13): a client relaunched right after a crash got
     // into the world and was sent back to char-select 7 s later (the server still held the
@@ -139,16 +138,19 @@ internal static class CharacterCaptureHooks
 
     /// <summary>
     /// Watches the native UIFlow mode and drives LogOnCharacter directly off
-    /// AC's native CharacterSet. Retries every tick while char-select is up,
-    /// so a too-early attempt or a missed click just gets re-tried — until
-    /// login completes, the client enters the world, or the hard timeout hits.
+    /// AC's native CharacterSet. Retries while char-select is up, paced by
+    /// AutoLoginPacer, until login completes, the client enters the world,
+    /// or the hard timeout hits.
     /// Hard-stops the instant mode==GamePlayUI or LoginComplete is observed:
     /// poking LogOn pointers while in-game has been correlated with AC self-
     /// exiting (see ScheduleAutoLoginIfRequested's notes).
     /// Thread note (2026-09-30): this thread never touches AC itself any more.
     /// CharacterManagementHooks serves the mode and the character list from its
-    /// main-thread snapshot, and TryLogOnCharacter hands the real LogOnCharacter
+    /// main-thread snapshot, and IssueLogOn hands the real LogOnCharacter
     /// to AC's main thread and waits at most ~1.5 s for the result.
+    /// Pacing (2026-12-01): AutoLoginPacer decides when to call again and when to
+    /// click instead, from what each attempt did (LogOnCharacter's return value
+    /// says nothing; see AutoLoginPacer).
     /// </summary>
     private static void AutoLoginPollLoop()
     {
@@ -157,8 +159,9 @@ internal static class CharacterCaptureHooks
             return;
 
         long charSelectFirstSeenTick = 0;
-        int directFailCount = 0;
-        bool issuedDirect = false;
+        var pacer = new AutoLoginPacer();
+        int worldEntriesAtTry = 0;
+        bool turnDownLogged = false;
         int bounces = 0;
         string status = string.Empty;
 
@@ -169,9 +172,13 @@ internal static class CharacterCaptureHooks
 
                 bool loginComplete = LoginLifecycleHooks.HasObservedLoginComplete;
                 bool inWorld = CharacterManagementHooks.TryGetCurrentMode(out int worldMode) && worldMode == GamePlayUIMode;
+                // A login the server turns down shows the World screen for ~100 ms: only a
+                // World that stays (or LoginComplete) counts as in the world.
+                if (inWorld && !AutoLoginPacer.IsSettledInWorld(loginComplete, inWorld, Environment.TickCount64, UiFlowHooks.LastChangeMs))
+                    continue;
                 if (loginComplete || inWorld)
                 {
-                    RynthLog.Info($"CharacterCapture: '{targetCharacter}' is in the world ({(loginComplete ? "LoginComplete observed" : "GamePlayUI")}); watching {BounceWindowMs / 1000}s for a bounce back to char-select.");
+                    RynthLog.Info($"CharacterCapture: '{targetCharacter}' is in the world ({(loginComplete ? "LoginComplete observed" : "GamePlayUI")}) after {pacer.Attempts} auto-login tr{(pacer.Attempts == 1 ? "y" : "ies")} ({pacer.TurnDowns} turned down); watching {BounceWindowMs / 1000}s for a bounce back to char-select.");
                     if (!WatchForBounce(targetCharacter))
                     {
                         Interlocked.Exchange(ref _autoLoginEverFired, 1);
@@ -188,8 +195,8 @@ internal static class CharacterCaptureHooks
                     if (!WaitAtCharSelect(waitMs))
                         continue;   // the player went in by hand: the next pass watches that
                     charSelectFirstSeenTick = 0;
-                    directFailCount = 0;
-                    issuedDirect = false;
+                    pacer.Reset();
+                    turnDownLogged = false;
                     continue;
                 }
 
@@ -224,43 +231,54 @@ internal static class CharacterCaptureHooks
                 // launcher cache is written even when auto-login is quick.
                 TryCaptureNativeCharacterList();
 
-                // Direct path: read AC's native CharacterSet and call LogOnCharacter.
-                // No packet required. Retries every tick if it didn't take.
-                if (CharacterManagementHooks.TryLogOnCharacter(
-                        targetCharacter, out string matched, out uint avatarId, out int slotIndex, out status))
-                {
-                    if (!issuedDirect)
-                    {
-                        issuedDirect = true;
-                        RynthLog.Info($"CharacterCapture: Issued LogOnCharacter for '{matched}' (target '{targetCharacter}', avatar 0x{avatarId:X8}). Awaiting world entry.");
-                    }
-                    directFailCount = 0;
-                    // Keep looping — watch for LoginComplete/GamePlayUI. If the
-                    // issue didn't take, next ticks will re-issue.
-                }
-                else
-                {
-                    directFailCount++;
-                    RynthLog.Verbose($"CharacterCapture: Direct auto-login attempt {directFailCount} for '{targetCharacter}' - {status}");
+                long now = Environment.TickCount64;
+                int worldEntries = UiFlowHooks.WorldEntries;
 
-                    // Direct keeps failing (native set not readable / name not
-                    // matched yet). Fall back to a char-list double-click, but
-                    // only when we know the slot — slotIndex is set when the
-                    // name matched in the native set; otherwise use the packet-
-                    // cached index is unavailable here so skip until known.
-                    if (directFailCount >= AutoLoginDirectFailsBeforeClick && slotIndex >= 0)
+                // The last try reached World and we're back here: say so once, it's the
+                // one thing that tells a turned-down login from a slow one in the log.
+                if (pacer.Attempts > 0 && worldEntries != worldEntriesAtTry && !turnDownLogged)
+                {
+                    turnDownLogged = true;
+                    RynthLog.Info($"CharacterCapture: '{targetCharacter}' is back at char-select after try {pacer.Attempts}: the login was turned down (the server may still be closing the last session); next try in {AutoLoginPacer.TurnedDownRetryMs(pacer.TurnDowns + 1) / 1000.0:0.#}s.");
+                }
+
+                bool canClick = CharacterManagementHooks.TryFindDrawnRow(targetCharacter, out int drawnRow, out int drawnCount)
+                                && AutoLoginPacer.IsClickableRow(drawnRow);
+                AutoLoginStep step = pacer.Next(now, worldEntries, canClick);
+
+                if (step == AutoLoginStep.CallLogOn)
+                {
+                    // AC's main thread runs it; we wait at most ~1.5 s for the answer.
+                    CharacterManagementHooks.LogOnAttempt attempt = CharacterManagementHooks.IssueLogOn(targetCharacter);
+                    status = attempt.Status;
+                    if (attempt.Called)
                     {
-                        int slotCount = CharacterManagementHooks.GetNativeCharacterSetSlotCount();
-                        if (slotCount > 0)
-                            TryClickCharacterSlot(targetCharacter, slotIndex, slotCount);
-                        directFailCount = 0;
+                        pacer.Record(step, now, worldEntries);
+                        worldEntriesAtTry = worldEntries;
+                        turnDownLogged = false;
+                        RynthLog.Info($"CharacterCapture: Auto-login try {pacer.Attempts} for '{targetCharacter}': {attempt.Status}");
+                    }
+                    else
+                    {
+                        // Not called (list not filled yet, main thread busy): next tick.
+                        RynthLog.Verbose($"CharacterCapture: LogOnCharacter not called yet for '{targetCharacter}' - {attempt.Status}");
+                    }
+                }
+                else if (step == AutoLoginStep.Click)
+                {
+                    if (TryClickCharacterRow(targetCharacter, drawnRow, drawnCount))
+                    {
+                        pacer.Record(step, now, worldEntries);
+                        worldEntriesAtTry = worldEntries;
+                        turnDownLogged = false;
+                        status = $"Clicked drawn row {drawnRow} of {drawnCount}.";
                     }
                 }
 
                 if (charSelectFirstSeenTick != 0 &&
                     Environment.TickCount64 - charSelectFirstSeenTick > AutoLoginPollHardTimeoutMs)
                 {
-                    RynthLog.Compat($"CharacterCapture: Auto-login for '{targetCharacter}' gave up after {AutoLoginPollHardTimeoutMs / 1000}s at char-select. Last status: {status}");
+                    RynthLog.Compat($"CharacterCapture: Auto-login for '{targetCharacter}' gave up after {AutoLoginPollHardTimeoutMs / 1000}s at char-select ({pacer.Attempts} tries, {pacer.TurnDowns} turned down). Last status: {status}");
                     return;
                 }
             }
@@ -376,33 +394,39 @@ internal static class CharacterCaptureHooks
     }
 
     /// <summary>
-    /// Single char-list double-click at the slot for <paramref name="slotIndex"/>.
-    /// Fallback for when the direct native LogOnCharacter path isn't taking.
+    /// One double-click on the character's row in char-select's list: the path a player
+    /// uses. <paramref name="drawnRow"/> is the row AC draws it in (populated slots only);
+    /// the row's y comes from the list's fixed 12-row grid (AutoLoginPacer.CharacterRowY).
+    /// True when the clicks were posted. It brings the window to the front, so the pacer
+    /// only clicks after calls that went nowhere or kept being turned down.
     /// </summary>
-    private static void TryClickCharacterSlot(string targetCharacter, int slotIndex, int slotCount)
+    private static bool TryClickCharacterRow(string targetCharacter, int drawnRow, int drawnCount)
     {
         try
         {
-            if (CharacterManagementHooks.TryGetCurrentMode(out int m) && m == GamePlayUIMode)
-                return;
+            if (!AutoLoginPacer.IsClickableRow(drawnRow))
+                return false;
+            if (CharacterManagementHooks.TryGetCurrentMode(out int m) && m != CharacterManagementUIMode)
+                return false;
 
             IntPtr hwnd = WaitForGameWindow();
             if (hwnd == IntPtr.Zero)
-                return;
+                return false;
 
             SetForegroundWindow(hwnd);
 
-            float nameSize = (YBottomOfBox - YTopOfBox) / (float)slotCount;
-            int yOffset = (int)(YTopOfBox + (nameSize / 2.0f) + (nameSize * slotIndex));
-
-            RynthLog.Verbose($"CharacterCapture: Click fallback for '{targetCharacter}' at slot {slotIndex}/{slotCount} ({XCharList},{yOffset}).");
-            PostMouseClick(hwnd, XCharList, yOffset);
+            int x = AutoLoginPacer.CharacterListX;
+            int y = AutoLoginPacer.CharacterRowY(drawnRow);
+            RynthLog.Info($"CharacterCapture: Auto-login clicks '{targetCharacter}' in the character list: drawn row {drawnRow} of {drawnCount} at ({x},{y}).");
+            PostMouseClick(hwnd, x, y);
             Thread.Sleep(AutoLoginDoubleClickGapMs);
-            PostMouseClick(hwnd, XCharList, yOffset);
+            PostMouseClick(hwnd, x, y);
+            return true;
         }
         catch (Exception ex)
         {
-            RynthLog.Compat($"CharacterCapture: Click fallback threw - {ex.Message}");
+            RynthLog.Compat($"CharacterCapture: Character list click threw - {ex.Message}");
+            return false;
         }
     }
 

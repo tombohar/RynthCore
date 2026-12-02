@@ -18,6 +18,8 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\RynthCore.Engine\UI\LootPatternText.cs" Link="Engine\LootPatternText.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\LootAutoSave.cs" Link="Engine\LootAutoSave.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\LootRuleNumber.cs" Link="Engine\LootRuleNumber.cs" />
   </ItemGroup>
 
 </Project>

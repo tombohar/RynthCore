@@ -73,6 +73,33 @@ internal static class PanelLayoutFiles
         if (text != null) WriteText(defaults.ImGuiIni, text);
     }
 
+    /// <summary>The named layouts (folders with a panel_state.txt), sorted.</summary>
+    public static System.Collections.Generic.List<string> NamedLayouts(string namedFolder)
+    {
+        var names = new System.Collections.Generic.List<string>();
+        if (!Directory.Exists(namedFolder)) return names;
+        foreach (string dir in Directory.GetDirectories(namedFolder))
+        {
+            string name = Path.GetFileName(dir);
+            if (name.StartsWith('_')) continue;
+            if (File.Exists(Path.Combine(dir, PanelLayoutPolicy.PanelStateFileName))) names.Add(name);
+        }
+        names.Sort(StringComparer.OrdinalIgnoreCase);
+        return names;
+    }
+
+    /// <summary>A named layout moved aside into _deleted (nothing is erased); false when there was none.</summary>
+    public static bool DeleteNamed(string namedFolder, string name)
+    {
+        string dir = Path.Combine(namedFolder, name.Trim());
+        if (!Directory.Exists(dir)) return false;
+        string bin = Path.Combine(namedFolder, PanelLayoutPolicy.DeletedFolder);
+        Directory.CreateDirectory(bin);
+        string to = Path.Combine(bin, Path.GetFileName(dir) + " " + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture));
+        Directory.Move(dir, to);
+        return true;
+    }
+
     private static void CopyAtomic(string from, string to)
     {
         string? dir = Path.GetDirectoryName(to);

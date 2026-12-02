@@ -4168,6 +4168,10 @@ internal static class ClientObjectHooks
     /// dump-verified 0x0067E779 READ-AV. A cache miss returns Zero so every
     /// downstream read fails closed (false/default) instead of crashing.
     /// </summary>
+    /// <summary>AC's own weenie object for <paramref name="objectId"/>, on AC's main thread only (Zero elsewhere or when unknown).</summary>
+    internal static IntPtr GetWeenieObjectOnMainThread(uint objectId) =>
+        MainThreadGuard.IsOnMainThread() ? GetWeenieObjectResolve(objectId) : IntPtr.Zero;
+
     private static IntPtr GetWeenieObjectResolve(uint objectId)
     {
         if (MainThreadGuard.IsOnMainThread())

@@ -75,6 +75,32 @@ internal static unsafe class RetailSpellbarHooks
         0x88, 0x44, 0x24, 0x0F
     ];
 
+    // Opening a tab the way AC's own first / next / last tab keys do (2026-12-01, report
+    // R-20261130-201657-0c9d: with tab 3 shown on the Rynth bar, "2" cast tab 1's spell; AC's spell
+    // keys cast from AC's own open tab). gmSpellcastingUI::RecvNotice_NextSpellTab (0x004C7FD0):
+    // ecx = its tab group (gmSpellcastingUI + 0x5FC), UIElement_Panel::OpenTab(tab button id), then
+    // gmSpellcastingUI::UpdateEndowmentIcon and ::UpdateCastButtonTooltip on the spellcasting UI.
+    private const int OpenTabFallbackVa = 0x0046C110, EndowmentFallbackVa = 0x004C6D10, CastTooltipFallbackVa = 0x004C7620;
+    private static readonly byte?[] OpenTabPattern =
+    [
+        0x53, 0x57, 0x8B, 0x7C, 0x24, 0x0C, 0x33, 0xD2, 0x8B, 0xC7,
+        0xF7, 0xB1, 0x5C, 0x06, 0x00, 0x00,   // div dword [ecx+0x65C]
+        0x8B, 0x81, 0x54, 0x06, 0x00, 0x00    // mov eax, [ecx+0x654]
+    ];
+    private static readonly byte?[] EndowmentPattern =
+    [
+        0x81, 0xEC, 0x30, 0x01, 0x00, 0x00, 0x55, 0x56, 0x8B, 0xF1,
+        0x8B, 0x86, 0x08, 0x06, 0x00, 0x00, 0x33, 0xED, 0x3B, 0xC5
+    ];
+    private static readonly byte?[] CastTooltipPattern =
+    [
+        0x81, 0xEC, 0xA8, 0x00, 0x00, 0x00, 0x56, 0x8B, 0xF1,
+        0xE8, null, null, null, null,
+        0x85, 0xC0, 0x89, 0x44, 0x24, 0x14, 0x0F, 0x84, null, null, null, null,
+        0x8B, 0x96, 0x8C, 0x06, 0x00, 0x00
+    ];
+    private static IntPtr _openTab, _updateEndowment, _updateCastTooltip;
+
     private const int CombatPanelWindowType = 0x10000054, SpellcastingType = 0x10000015;
     private const int TableOffset = 0x5FC, CountOffset = 0x604, CurrentOffset = 0x608, Stride = 12, MaxPanels = 64;
     private const int RegionFlagsOffset = 0xA4, RegionVisibleBit = 0x2;
@@ -283,9 +309,21 @@ internal static unsafe class RetailSpellbarHooks
             return;
         }
         _setVisible = r.Address;
+        _openTab = ResolveOptional(text, "UIElement_Panel::OpenTab", OpenTabPattern, OpenTabFallbackVa);
+        _updateEndowment = ResolveOptional(text, "gmSpellcastingUI::UpdateEndowmentIcon", EndowmentPattern, EndowmentFallbackVa);
+        _updateCastTooltip = ResolveOptional(text, "gmSpellcastingUI::UpdateCastButtonTooltip", CastTooltipPattern, CastTooltipFallbackVa);
         _ready = true;
         _status = $"ready (SetVisible @ 0x{r.Address.ToInt32():X8}).";
         RynthLog.Compat($"RetailSpellbarHooks: {_status} Hide retail spell bar={_hide}.");
+    }
+
+    /// <summary>A function found by its pattern alone (a fallback address isn't trusted), else zero.</summary>
+    private static IntPtr ResolveOptional(AcClientTextSection text, string name, byte?[] pattern, int fallbackVa)
+    {
+        var r = HookResolver.Resolve(text, "RetailSpellbarHooks." + name, pattern, fallbackVa);
+        if (r.Success && r.Source == HookResolver.ResolveSource.PatternScan) return r.Address;
+        RynthLog.Compat($"RetailSpellbarHooks: {name} not found by pattern ({r.Detail}); the Rynth spell bar can't open AC's tabs.");
+        return IntPtr.Zero;
     }
 
     // ── Per frame (EndSceneHook, AC's main thread) ────────────────────────────
@@ -300,6 +338,49 @@ internal static unsafe class RetailSpellbarHooks
     /// <summary>The Rynth spell bar is open: keep finding AC's bar for its open tab. Any thread.</summary>
     public static void WantAcTab() => _tabWantedUntilMs = Environment.TickCount64 + 2000;
 
+    // A tab the Rynth spell bar asked AC's bar to open (0-based, -1 none), and until when to keep trying.
+    private static volatile int _requestTab = -1;
+    private static long _requestUntilMs;
+    private static int _openLogs;
+
+    /// <summary>
+    /// The Rynth spell bar picked <paramref name="tab"/> (0-based): open the same tab on AC's own spell bar, so
+    /// its number keys cast from it. Done on AC's main thread at the next frame AC's bar is found (within 5 s).
+    /// Any thread.
+    /// </summary>
+    public static void RequestAcTab(int tab)
+    {
+        if (SpellBarModel.TabButtonId(tab) == 0) return;
+        _requestUntilMs = Environment.TickCount64 + 5000;
+        _requestTab = tab;
+        WantAcTab();
+    }
+
+    /// <summary>A tab is asked for and not open in AC's bar yet.</summary>
+    public static bool AcTabRequestPending => _requestTab >= 0;
+
+    /// <summary>Opens <paramref name="tab"/> in AC's bar as its own tab keys do. AC's main thread. True when it is open after.</summary>
+    private static bool OpenAcTab(IntPtr spellUi, int tab)
+    {
+        if (_openTab == IntPtr.Zero) return false;
+        uint id = SpellBarModel.TabButtonId(tab);
+        if (id == 0 || !ClientObjectHooks.IsReadableSpan(spellUi, SpellTabGroupOffset + 4)) return false;
+        IntPtr group = Marshal.ReadIntPtr(spellUi, SpellTabGroupOffset);
+        if (group == IntPtr.Zero || !ClientObjectHooks.IsReadableSpan(group, OpenTabIdOffset + 8)) return false;
+        try
+        {
+            ((delegate* unmanaged[Thiscall]<IntPtr, uint, byte>)_openTab)(group, id);
+            if (_updateEndowment != IntPtr.Zero) ((delegate* unmanaged[Thiscall]<IntPtr, void>)_updateEndowment)(spellUi);
+            if (_updateCastTooltip != IntPtr.Zero) ((delegate* unmanaged[Thiscall]<IntPtr, void>)_updateCastTooltip)(spellUi);
+        }
+        catch (Exception ex)
+        {
+            if (++_openLogs <= 8) RynthLog.Compat($"RetailSpellbarHooks: opening AC's tab {tab + 1} threw {ex.GetType().Name}: {ex.Message}");
+            return false;
+        }
+        return ReadAcTab(spellUi) == tab;
+    }
+
     public static void TickHide()
     {
         if (!_ready || _logoffInProgress) return;
@@ -309,7 +390,12 @@ internal static unsafe class RetailSpellbarHooks
         FollowSettingFile();
         bool want = _hide && !_editing;
         long now = Environment.TickCount64;
-        bool tabWanted = now < _tabWantedUntilMs;
+        if (_requestTab >= 0 && now > _requestUntilMs)
+        {
+            if (++_openLogs <= 8) RynthLog.Compat($"RetailSpellbarHooks: couldn't open AC's spell tab {_requestTab + 1} within 5 s (AC's bar not found).");
+            _requestTab = -1;
+        }
+        bool tabWanted = now < _tabWantedUntilMs || _requestTab >= 0;
         bool anyHidden = AnyHiddenByUs();
         if (!_earlierChecked && string.IsNullOrEmpty(Environment.GetEnvironmentVariable(HiddenEnv))) _earlierChecked = true;
         bool earlier = !_earlierChecked;
@@ -338,7 +424,23 @@ internal static unsafe class RetailSpellbarHooks
                 w = default;
                 continue;
             }
-            if (tab < 0 && w.Spellcasting != IntPtr.Zero) tab = ReadAcTab(w.Spellcasting);
+            if (tab < 0 && w.Spellcasting != IntPtr.Zero)
+            {
+                tab = ReadAcTab(w.Spellcasting);
+                int asked = _requestTab;
+                if (asked >= 0 && tab >= 0)
+                {
+                    if (tab != asked)
+                    {
+                        bool ok = OpenAcTab(w.Spellcasting, asked);
+                        tab = ReadAcTab(w.Spellcasting);
+                        if (++_openLogs <= 20)
+                            RynthLog.Compat("RetailSpellbarHooks: opened AC's spell tab " + (asked + 1) + " for the Rynth spell bar ("
+                                + (ok ? "done" : "AC's open tab is " + (tab + 1)) + ").");
+                    }
+                    _requestTab = -1;
+                }
+            }
 
             IntPtr current = Marshal.ReadIntPtr(w.Instance, CurrentOffset);
             bool currentShown = current != IntPtr.Zero && IsOwnVisible(current);

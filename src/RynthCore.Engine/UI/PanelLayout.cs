@@ -81,9 +81,41 @@ internal static class PanelLayout
     private static bool? _readOnlyFor;
 
     /// <summary>An /rc layout default or reset waiting for the render thread (one at a time).</summary>
-    private sealed record PendingOp(LayoutCommand Kind, Action<string, bool> Reply);
+    private sealed record PendingOp(LayoutCommand Kind, Action<string, bool> Reply, string Name = "");
     private static PendingOp? _pendingOp;
     private static Action<string, bool>? _resetReply;   // render thread: the reset switch's answer
+    // A load of a named layout: the next reseed copies it instead of the default (render thread / UI writer).
+    private static LayoutFiles? _reseedFrom;
+    private static string _reseedName = string.Empty;
+    private sealed record ReseedBox(LayoutFiles Files);
+    private static ReseedBox? _reseedFromBox;   // taken by the UI writer's reseed (Interlocked)
+
+    /// <summary>Where named layouts are kept (%LOCALAPPDATA%\RynthCore\layouts\_saved).</summary>
+    internal static string NamedFolder => PanelLayoutPolicy.NamedFolder(LocalRoot);
+
+    /// <summary>The named layouts on this PC, sorted. Reads the folder: not for the render thread every frame.</summary>
+    public static System.Collections.Generic.List<string> NamedLayouts()
+    {
+        try { return PanelLayoutFiles.NamedLayouts(NamedFolder); }
+        catch { return new System.Collections.Generic.List<string>(); }
+    }
+
+    /// <summary>/rc layout list, answered from the UI writer. Any thread.</summary>
+    public static void ListNamed(Action<string, bool> reply) =>
+        UiBackgroundWriter.Enqueue("panel layout list", () => reply(PanelLayoutPolicy.ListReply(NamedLayouts()), true));
+
+    /// <summary>/rc layout delete name, from the UI writer: moved aside, never erased. Any thread.</summary>
+    public static void DeleteNamed(string name, Action<string, bool> reply) =>
+        UiBackgroundWriter.Enqueue("panel layout delete", () =>
+        {
+            try
+            {
+                if (PanelLayoutFiles.DeleteNamed(NamedFolder, name))
+                    reply($"Deleted the layout '{name}' (moved to {Path.Combine(NamedFolder, PanelLayoutPolicy.DeletedFolder)}).", true);
+                else reply(PanelLayoutPolicy.NoSuchLayout(name, NamedLayouts()), false);
+            }
+            catch (Exception ex) { reply(PanelLayoutPolicy.FailedReply("delete the layout '" + name + "'", ex.Message), false); }
+        });
 
     /// <summary>True once the engine runs layouts (Initialize). Until then imgui.ini is Dear ImGui's own, as before.</summary>
     public static bool Initialized => _initialized;
@@ -185,6 +217,8 @@ internal static class PanelLayout
             {
                 // The reset asked for this frame didn't become a switch: the layout in use changed first.
                 _resetReply = null;
+                _reseedFrom = null;
+                Volatile.Write(ref _reseedFromBox, null);   // a load that didn't happen leaves nothing behind
                 unanswered(PanelLayoutPolicy.FailedReply("reset the panel layout", "the layout in use changed first; try again"), false);
             }
         }
@@ -203,8 +237,12 @@ internal static class PanelLayout
         if (sw.Reseed && _resetReply is { } reply && sw.To is { } who)
         {
             _resetReply = null;
-            after = error => reply(error == null ? PanelLayoutPolicy.ResetDoneReply(who)
-                : PanelLayoutPolicy.FailedReply("reset " + PanelLayoutPolicy.Describe(who) + "'s panel layout", error), error == null);
+            string name = _reseedFrom != null ? _reseedName : string.Empty;
+            _reseedFrom = null;
+            after = error => reply(error == null
+                    ? (name.Length > 0 ? PanelLayoutPolicy.LoadNamedDoneReply(who, name) : PanelLayoutPolicy.ResetDoneReply(who))
+                    : PanelLayoutPolicy.FailedReply((name.Length > 0 ? "load the layout '" + name + "' for " : "reset ")
+                        + PanelLayoutPolicy.Describe(who) + "'s panel layout", error), error == null);
         }
         UiBackgroundWriter.Enqueue("panel layout switch", () => LoadOnWriter(sw, from, to, after));
     }
@@ -229,8 +267,9 @@ internal static class PanelLayout
                 LayoutFiles defaults = FilesFor(null);
                 if (sw.Reseed)
                 {
-                    PanelLayoutFiles.CopyOver(defaults, to);
-                    seeded = " (reset from the default)";
+                    LayoutFiles? named = Interlocked.Exchange(ref _reseedFromBox, null)?.Files;
+                    PanelLayoutFiles.CopyOver(named ?? defaults, to);
+                    seeded = named != null ? $" (the layout '{_reseedName}')" : " (reset from the default)";
                 }
                 else
                 {
@@ -437,7 +476,13 @@ internal static class PanelLayout
     public static string? Check(LayoutCommand kind, out string ask)
     {
         ask = string.Empty;
-        string verb = kind == LayoutCommand.MakeDefault ? "make a default from this client" : "reset the panel layout";
+        string verb = kind switch
+        {
+            LayoutCommand.MakeDefault => "make a default from this client",
+            LayoutCommand.SaveNamed => "save a layout from this client",
+            LayoutCommand.LoadNamed => "load a layout",
+            _ => "reset the panel layout",
+        };
         LayoutOwner? active = Active;
         string? problem = PanelLayoutPolicy.CharacterLayoutProblem(verb, _initialized, EngineSettings.PanelLayoutPerCharacter,
             InWorld, active, Session.InFlight);
@@ -450,11 +495,13 @@ internal static class PanelLayout
     /// /rc layout default or reset confirm: queued for the render thread; <paramref name="reply"/> gets the
     /// result (text, ok) from the UI writer when it is done. Null when queued, else why not. Any thread.
     /// </summary>
-    public static string? Request(LayoutCommand kind, Action<string, bool> reply)
+    public static string? Request(LayoutCommand kind, Action<string, bool> reply, string name = "")
     {
         string? problem = Check(kind, out _);
         if (problem != null) return problem;
-        if (Interlocked.CompareExchange(ref _pendingOp, new PendingOp(kind, reply), null) != null)
+        if (kind == LayoutCommand.LoadNamed && !File.Exists(PanelLayoutPolicy.NamedFiles(LocalRoot, name).PanelState))
+            return PanelLayoutPolicy.NoSuchLayout(name, NamedLayouts());
+        if (Interlocked.CompareExchange(ref _pendingOp, new PendingOp(kind, reply, name), null) != null)
             return PanelLayoutPolicy.BusyReply;
         return null;
     }
@@ -480,8 +527,21 @@ internal static class PanelLayout
             return;
         }
         LayoutFiles files = applied.Files;
+        if (op.Kind == LayoutCommand.LoadNamed)
+        {
+            // As reset, from the named layout: the next switch (this frame) copies it over this
+            // character's files and places the panels from it.
+            _reseedFrom = PanelLayoutPolicy.NamedFiles(LocalRoot, op.Name);
+            _reseedName = op.Name.Trim();
+            Volatile.Write(ref _reseedFromBox, new ReseedBox(_reseedFrom.Value));
+            _resetReply = op.Reply;
+            Session.WantReseed();
+            return;
+        }
         if (op.Kind == LayoutCommand.ResetConfirm)
         {
+            _reseedFrom = null;
+            Volatile.Write(ref _reseedFromBox, null);   // a reset copies the default, never a named layout
             // The next switch (this frame) copies the default over this character's files and
             // places the panels from it; it answers when its files are done.
             _resetReply = op.Reply;
@@ -496,6 +556,26 @@ internal static class PanelLayout
         {
             _activeIniText = ini;
             IniWrites.Queue(files.ImGuiIni, ini);
+        }
+        if (op.Kind == LayoutCommand.SaveNamed)
+        {
+            LayoutFiles named = PanelLayoutPolicy.NamedFiles(LocalRoot, op.Name);
+            string saveName = op.Name.Trim();
+            UiBackgroundWriter.Enqueue("panel layout save", () =>
+            {
+                try
+                {
+                    IniWrites.Flush(files.ImGuiIni);
+                    PanelLayoutFiles.MakeDefault(files, named, PanelStateStore.Snapshot(), ini);
+                    RynthLog.UI($"PanelLayout: {PanelLayoutPolicy.Describe(who)}'s layout saved as '{saveName}' ({named.Folder}).");
+                    op.Reply(PanelLayoutPolicy.SaveNamedDoneReply(who, saveName), true);
+                }
+                catch (Exception ex)
+                {
+                    op.Reply(PanelLayoutPolicy.FailedReply("save the layout '" + saveName + "'", ex.Message), false);
+                }
+            });
+            return;
         }
         LayoutFiles defaults = FilesFor(null);
         UiBackgroundWriter.Enqueue("panel layout default", () =>

@@ -24,6 +24,8 @@ internal static class Program
             WhatTheyMatch();
             ReadBack();
             OtherPatternsAreRegex();
+            AutoSaves();
+            RuleNumbers();
         }
         catch (Exception ex)
         {
@@ -32,6 +34,37 @@ internal static class Program
         }
         Console.WriteLine(_fails == 0 ? $"PASS ({_asserts} assertions)" : $"FAIL: {_fails} of {_asserts} assertions failed");
         return _fails == 0 ? 0 : 1;
+    }
+
+    // 2026-12-01: a rule's number can be retyped, so rule 478 can move up to 1 or 5 in one step.
+    private static void RuleNumbers()
+    {
+        Check(RynthCore.Engine.UI.LootRuleNumber.MoveTarget(1, 1637) == 0, "number 1 is the top");
+        Check(RynthCore.Engine.UI.LootRuleNumber.MoveTarget(5, 1637) == 4, "number 5 is the 5th place");
+        Check(RynthCore.Engine.UI.LootRuleNumber.MoveTarget(478, 1637) == 477, "number 478 is where 478 is");
+        Check(RynthCore.Engine.UI.LootRuleNumber.MoveTarget(5000, 1637) == 1636, "past the end: the last place");
+        Check(RynthCore.Engine.UI.LootRuleNumber.MoveTarget(0, 1637) == -1 && RynthCore.Engine.UI.LootRuleNumber.MoveTarget(-3, 1637) == -1,
+            "0 or less: no move");
+        Check(RynthCore.Engine.UI.LootRuleNumber.MoveTarget(3, 0) == -1, "no rules: no move");
+    }
+
+    // 2026-12-01 (no Apply, it saves on its own): when the Loot Editor sends a rule edit and writes the file.
+    private static void AutoSaves()
+    {
+        const long A = RynthCore.Engine.UI.LootAutoSave.AutoApplyMs, S = RynthCore.Engine.UI.LootAutoSave.AutoSaveMs;
+        Check(!RynthCore.Engine.UI.LootAutoSave.ApplyNow(true, A - 1, false, false, false), "apply: not while still typing");
+        Check(RynthCore.Engine.UI.LootAutoSave.ApplyNow(true, A, false, false, false), "apply: once the edit stood still");
+        Check(!RynthCore.Engine.UI.LootAutoSave.ApplyNow(false, A * 10, false, false, false), "apply: nothing changed, nothing sent");
+        Check(!RynthCore.Engine.UI.LootAutoSave.ApplyNow(true, A, true, false, false), "apply: not while one is on its way");
+        Check(!RynthCore.Engine.UI.LootAutoSave.ApplyNow(true, A, false, true, false), "apply: never a read-only profile");
+        Check(!RynthCore.Engine.UI.LootAutoSave.ApplyNow(true, A, false, false, true), "apply: an edit the plugin refused isn't sent again");
+        Check(RynthCore.Engine.UI.LootAutoSave.SaveNow(true, S, false, true, false, false, false), "save: changes on disk once settled");
+        Check(!RynthCore.Engine.UI.LootAutoSave.SaveNow(true, S - 1, false, true, false, false, false), "save: not at once");
+        Check(!RynthCore.Engine.UI.LootAutoSave.SaveNow(true, S, false, true, false, false, true), "save: the rule's own edit goes in first");
+        Check(!RynthCore.Engine.UI.LootAutoSave.SaveNow(true, S, false, true, true, false, false), "save: never over a file changed on disk");
+        Check(!RynthCore.Engine.UI.LootAutoSave.SaveNow(true, S, true, true, false, false, false)
+              && !RynthCore.Engine.UI.LootAutoSave.SaveNow(true, S, false, false, false, false, false), "save: not read-only, not without a file");
+        Check(!RynthCore.Engine.UI.LootAutoSave.SaveNow(false, S * 10, false, true, false, false, false), "save: nothing to write");
     }
 
     private static void Writes()

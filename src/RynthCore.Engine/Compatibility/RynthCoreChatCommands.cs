@@ -1940,9 +1940,22 @@ internal static class RynthCoreChatCommands
     /// </summary>
     private static void HandleLayoutCommand(string args)
     {
-        UI.LayoutCommand cmd = UI.PanelLayoutPolicy.ParseCommand(args);
+        UI.LayoutCommand cmd = UI.PanelLayoutPolicy.ParseCommand(args, out string layoutName);
         switch (cmd)
         {
+            case UI.LayoutCommand.ListNamed:
+                UI.PanelLayout.ListNamed(LaterReply());
+                return;
+            case UI.LayoutCommand.DeleteNamed:
+                UI.PanelLayout.DeleteNamed(layoutName, LaterReply());
+                return;
+            case UI.LayoutCommand.SaveNamed:
+            case UI.LayoutCommand.LoadNamed:
+            {
+                string? problem = UI.PanelLayout.Request(cmd, LaterReply(), layoutName);
+                if (problem != null) Fail(problem);
+                return;
+            }
             case UI.LayoutCommand.Status:
                 ReplyLines(UI.PanelLayout.DescribeLines());
                 return;

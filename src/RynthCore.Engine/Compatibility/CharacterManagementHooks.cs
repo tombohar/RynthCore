@@ -107,11 +107,23 @@ internal static class CharacterManagementHooks
     private sealed class LogOnResult
     {
         public bool Ok;
+        public bool Called;
+        public byte Native;
         public string Matched = string.Empty;
         public uint AvatarId;
         public int SlotIndex = -1;
         public string Status = string.Empty;
     }
+
+    /// <summary>
+    /// One LogOnCharacter request. <see cref="Called"/>: AC's LogOnCharacter actually ran.
+    /// <see cref="NativeResult"/> is what it returned, which says nothing about the login:
+    /// it is 0 even when the character goes into the world (GitHub RynthCore PR 5; the PC's
+    /// logs agree), so the auto-login judges an attempt by the screen changes after it.
+    /// <see cref="DrawnRow"/>: the character's row in char-select's list (populated slots
+    /// only, which is how AC draws them), -1 when not found.
+    /// </summary>
+    internal readonly record struct LogOnAttempt(bool Called, byte NativeResult, string Matched, uint AvatarId, int DrawnRow, string Status);
 
     private const int CharSelectSnapshotIntervalMs = 250;
     private const int LogOnRequestWaitMs = 500;     // one frame at char-select is ~16-50 ms
@@ -199,7 +211,7 @@ internal static class CharacterManagementHooks
         try
         {
             string target = Volatile.Read(ref _logOnTarget);
-            result.Ok = TryLogOnCharacterCore(target, out result.Matched, out result.AvatarId, out result.SlotIndex, out result.Status);
+            LogOnCore(target, result);
         }
         catch (Exception ex)
         {
@@ -211,22 +223,15 @@ internal static class CharacterManagementHooks
     }
 
     // Off-thread: arm the slot and wait (bounded) for the main thread's result.
-    private static bool RequestLogOnFromMainThread(string targetCharacter, out string matchedCharacter, out uint avatarId, out int slotIndex, out string status)
+    private static LogOnResult RequestLogOnFromMainThread(string targetCharacter)
     {
-        matchedCharacter = string.Empty;
-        avatarId = 0;
-        slotIndex = -1;
-
         lock (LogOnCallerLock)
         {
             // A result a previous caller gave up on: discard it, the slot is ours.
             if (Volatile.Read(ref _logOnState) == 3)
                 Volatile.Write(ref _logOnState, 0);
             if (Volatile.Read(ref _logOnState) != 0)
-            {
-                status = "Main thread is still running the previous LogOnCharacter request.";
-                return false;
-            }
+                return new LogOnResult { Status = "Main thread is still running the previous LogOnCharacter request." };
 
             Volatile.Write(ref _logOnResult, null);
             Volatile.Write(ref _logOnTarget, targetCharacter);
@@ -240,12 +245,7 @@ internal static class CharacterManagementHooks
                 {
                     LogOnResult? r = Volatile.Read(ref _logOnResult);
                     Volatile.Write(ref _logOnState, 0);
-                    if (r == null) { status = "LogOnCharacter produced no result."; return false; }
-                    matchedCharacter = r.Matched;
-                    avatarId = r.AvatarId;
-                    slotIndex = r.SlotIndex;
-                    status = r.Status;
-                    return r.Ok;
+                    return r ?? new LogOnResult { Status = "LogOnCharacter produced no result." };
                 }
 
                 long waited = Environment.TickCount64 - start;
@@ -256,8 +256,7 @@ internal static class CharacterManagementHooks
                     {
                         if (Interlocked.Exchange(ref _loggedNoMainThreadService, 1) == 0)
                             RynthLog.Compat("CharacterManagement: LogOnCharacter request not serviced by AC's main thread within 500 ms (is the Client::UseTime drain hooked?); retrying on the next poll.");
-                        status = "AC's main thread did not service the LogOnCharacter request in time.";
-                        return false;
+                        return new LogOnResult { Status = "AC's main thread did not service the LogOnCharacter request in time." };
                     }
                     continue; // taken just now; wait for it
                 }
@@ -265,14 +264,14 @@ internal static class CharacterManagementHooks
                 {
                     // Running on the main thread; its result is picked up (and
                     // discarded) by the next caller. Never blocks longer than this.
-                    status = "LogOnCharacter still running on AC's main thread.";
-                    return false;
+                    // The call may well have run: say so, or the caller would call again
+                    // straight away (the pacer waits on a call it knows ran).
+                    return new LogOnResult { Called = true, Status = "LogOnCharacter still running on AC's main thread." };
                 }
                 if (!EngineThreads.Sleep(10))
                 {
                     Interlocked.CompareExchange(ref _logOnState, 0, 1);
-                    status = "Engine shutting down.";
-                    return false;
+                    return new LogOnResult { Status = "Engine shutting down." };
                 }
             }
         }
@@ -314,81 +313,111 @@ internal static class CharacterManagementHooks
 
     /// <summary>
     /// Same as the 4-arg overload, but also reports the matched character's
-    /// slot index in AC's native CharacterSet (-1 when no match was found).
-    /// The slot index is what the click fallback in CharacterCaptureHooks
-    /// needs to compute the y-offset for the character-list double-click.
+    /// drawn row in char-select's list (-1 when no match was found).
+    /// Returns true only when AC's LogOnCharacter returned non-zero, which it
+    /// often doesn't even when the login works: the auto-login uses IssueLogOn.
     /// </summary>
     public static bool TryLogOnCharacter(string targetCharacter, out string matchedCharacter, out uint avatarId, out int slotIndex, out string status)
     {
-        matchedCharacter = string.Empty;
-        avatarId = 0;
-        slotIndex = -1;
+        LogOnAttempt attempt = IssueLogOn(targetCharacter);
+        matchedCharacter = attempt.Matched;
+        avatarId = attempt.AvatarId;
+        slotIndex = attempt.DrawnRow;
+        status = attempt.Status;
+        return attempt.Called && attempt.NativeResult != 0;
+    }
 
+    /// <summary>
+    /// Looks the character up and calls AC's LogOnCharacter for it, on AC's main thread.
+    /// The result says whether the call ran and what it returned (see LogOnAttempt).
+    /// </summary>
+    public static LogOnAttempt IssueLogOn(string targetCharacter)
+    {
         if (string.IsNullOrWhiteSpace(targetCharacter))
-        {
-            status = "No target character requested.";
-            return false;
-        }
+            return new LogOnAttempt(false, 0, string.Empty, 0, -1, "No target character requested.");
 
         // Bind here, on the caller's thread: pattern resolve reads only acclient's
         // .text, and doing it off-thread keeps the scan off AC's main thread.
         if (!EnsureBound())
-        {
-            status = _statusMessage;
-            return false;
-        }
+            return new LogOnAttempt(false, 0, string.Empty, 0, -1, _statusMessage);
 
         // Off AC's main thread (the auto-login poll threads): the CharacterSet reads
         // and CPlayerSystem::LogOnCharacter run on the main thread via the request
         // slot; this thread waits a bounded time for the result.
+        LogOnResult r;
         if (!MainThreadGuard.IsOnMainThread())
-            return RequestLogOnFromMainThread(targetCharacter, out matchedCharacter, out avatarId, out slotIndex, out status);
+        {
+            r = RequestLogOnFromMainThread(targetCharacter);
+        }
+        else
+        {
+            r = new LogOnResult();
+            LogOnCore(targetCharacter, r);
+        }
+        return new LogOnAttempt(r.Called, r.Native, r.Matched, r.AvatarId, r.SlotIndex, r.Status);
+    }
 
-        return TryLogOnCharacterCore(targetCharacter, out matchedCharacter, out avatarId, out slotIndex, out status);
+    /// <summary>
+    /// The character's row in char-select's list from the main-thread snapshot (the
+    /// names AC draws, in order), without logging on. False when not at char-select or
+    /// the name isn't there.
+    /// </summary>
+    public static bool TryFindDrawnRow(string targetCharacter, out int drawnRow, out int drawnCount)
+    {
+        drawnRow = -1;
+        drawnCount = 0;
+        if (!TryReadCharacterNames(out List<string> names))
+            return false;
+        drawnCount = names.Count;
+        for (int i = 0; i < names.Count; i++)
+        {
+            if (CharacterNamesMatch(names[i], targetCharacter))
+            {
+                drawnRow = i;
+                return true;
+            }
+        }
+        return false;
     }
 
     // The real lookup + LogOnCharacter. MAIN THREAD ONLY (MainThreadTick's request
-    // slot, or a caller already on AC's main thread).
-    private static bool TryLogOnCharacterCore(string targetCharacter, out string matchedCharacter, out uint avatarId, out int slotIndex, out string status)
+    // slot, or a caller already on AC's main thread). Fills r.
+    private static void LogOnCore(string targetCharacter, LogOnResult r)
     {
-        matchedCharacter = string.Empty;
-        avatarId = 0;
-        slotIndex = -1;
-
         if (!MainThreadGuard.IsOnMainThread())
         {
-            status = "Off AC's main thread.";
-            return false;
+            r.Status = "Off AC's main thread.";
+            return;
         }
 
         if (string.IsNullOrWhiteSpace(targetCharacter))
         {
-            status = "No target character requested.";
-            return false;
+            r.Status = "No target character requested.";
+            return;
         }
 
         if (!Volatile.Read(ref _bound))
         {
-            status = _statusMessage;
-            return false;
+            r.Status = _statusMessage;
+            return;
         }
 
         bool hasMode = TryGetCurrentMode(out int mode);
         if (hasMode && mode == GamePlayUI)
         {
-            status = "Client is already in GamePlayUI.";
-            return false;
+            r.Status = "Client is already in GamePlayUI.";
+            return;
         }
 
         IntPtr charSetPtr = GetCharacterSetPointer();
         if (charSetPtr == IntPtr.Zero)
         {
-            status = hasMode
+            r.Status = hasMode
                 ? mode == CharacterManagementUI
                     ? "CharacterManagementUI is active, but the character set is not available yet."
                     : $"Current UI mode is 0x{mode:X8}; character set is not available yet."
                 : "UIFlow/character set is not available yet.";
-            return false;
+            return;
         }
 
         var availableCharacters = new List<string>();
@@ -412,34 +441,31 @@ internal static class CharacterManagementHooks
             if (!CharacterNamesMatch(candidateName, targetCharacter))
                 continue;
 
-            slotIndex = index;
+            // The row AC draws it in: the list is compacted (a slot with no usable
+            // name or id isn't drawn), so the raw slot index can be a row too low.
+            r.SlotIndex = availableCharacters.Count - 1;
+            r.Matched = candidateName;
+            r.AvatarId = candidateAvatarId;
 
             IntPtr playerSystemPtr = GetPlayerSystemPointer();
             if (playerSystemPtr == IntPtr.Zero)
             {
-                status = "Player system is not available yet.";
-                return false;
+                r.Status = "Player system is not available yet.";
+                return;
             }
 
             byte result = _logOnCharacter!(playerSystemPtr, candidateAvatarId);
-            if (result == 0)
-            {
-                status = hasMode
-                    ? $"LogOnCharacter rejected avatar 0x{candidateAvatarId:X8} ('{candidateName}') while mode=0x{mode:X8}."
-                    : $"LogOnCharacter rejected avatar 0x{candidateAvatarId:X8} ('{candidateName}').";
-                return false;
-            }
-
-            matchedCharacter = candidateName;
-            avatarId = candidateAvatarId;
-            status = $"Issued LogOnCharacter for avatar 0x{candidateAvatarId:X8}.";
-            return true;
+            r.Called = true;
+            r.Native = result;
+            r.Ok = result != 0;
+            r.Status = $"LogOnCharacter called for avatar 0x{candidateAvatarId:X8} (native slot {index}, drawn row {r.SlotIndex}); AC returned {result}" +
+                       (result == 0 ? " (it does even when the login goes through)." : ".");
+            return;
         }
 
-        status = availableCharacters.Count > 0
+        r.Status = availableCharacters.Count > 0
             ? $"Target '{targetCharacter}' not found in native character set [{string.Join(", ", availableCharacters)}]."
             : "Native character set is empty or not ready yet.";
-        return false;
     }
 
     /// <summary>
@@ -503,10 +529,10 @@ internal static class CharacterManagementHooks
 
     /// <summary>
     /// Returns the count of populated character slots in AC's native
-    /// CharacterSet (slots where GetIdentity returns non-null). Used by the
-    /// click fallback in CharacterCaptureHooks when the 0xF658 packet parser
-    /// produced an empty list — typical on ACE where the packet shape differs
-    /// from retail.
+    /// CharacterSet (slots where GetIdentity returns non-null). Not the number
+    /// of rows char-select draws (a slot with no usable name isn't drawn) and
+    /// not the list's row grid (a fixed 12): the auto-login click no longer
+    /// uses it (AutoLoginPacer.CharacterRowY + TryFindDrawnRow).
     /// </summary>
     public static int GetNativeCharacterSetSlotCount()
     {

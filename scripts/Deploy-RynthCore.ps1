@@ -21,7 +21,10 @@ param(
     # (docs/UNLOADABLE_ENGINE_PLAN.md): native loader + CoreCLR engine + app-local runtime
     # in Runtime\ (scripts\Publish-EngineCoreClr.ps1), and managed plugins, all of which
     # a hot reload frees. Releases (installer\) still ship NativeAOT: players run that engine.
-    [switch]$NativeAot
+    [switch]$NativeAot,
+    # The RynthSuite checkout the plugins are built from. Empty: the RynthSuite
+    # next to this checkout, else C:\Projects\RynthSuite.
+    [string]$RynthSuiteRoot = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -37,13 +40,46 @@ $loaderProject = Join-Path $repoRoot "src\RynthCore.Loader\RynthCore.Loader.cspr
 # the launcher's "Add Plugin DLL" UI; the engine no longer relies on a
 # default Runtime\Plugins\ scan being populated by deploy.
 #
-# RynthAi's live source lives in a separate repo at C:\Projects\RynthSuite -
-# the rynthcore\Plugins\RynthCore.Plugin.RynthAi tree is a stub (~1 MB
+# RynthAi's live source lives in the separate RynthSuite repo - the
+# rynthcore\Plugins\RynthCore.Plugin.RynthAi tree is a stub (~1 MB
 # published) that lacks Combat / Loot / Meta / Raycasting / LegacyUi.
 # Always source from the RynthSuite tree so the real ~8 MB plugin ships.
-$rynthAiSourceRoot     = "C:\Projects\RynthSuite\Plugins\RynthCore.Plugin.RynthAi"
-$rynthChatSourceRoot   = "C:\Projects\RynthSuite\Plugins\RynthCore.Plugin.RynthChat"
-$rynthVisionSourceRoot = "C:\Projects\RynthSuite\Plugins\RynthCore.Plugin.RynthVision"
+#
+# Which RynthSuite: -RynthSuiteRoot, else the checkout next to this one (a
+# worktree folder holding RynthCore + RynthSuite side by side), else
+# C:\Projects\RynthSuite. The plugins compile against the RynthCore next to
+# the RynthSuite they come from (..\..\..\RynthCore\src), so taking the
+# sibling also keeps their SDK this checkout's. No RynthSuite found = stop:
+# falling through to the stub deploys a RynthAi missing most of its features.
+# (From GitHub RynthCore PR 3 by Raajik.)
+if ([string]::IsNullOrWhiteSpace($RynthSuiteRoot)) {
+    $suiteCandidates = @(
+        (Join-Path (Split-Path -Parent $repoRoot) "RynthSuite"),
+        "C:\Projects\RynthSuite"
+    )
+    $RynthSuiteRoot = $suiteCandidates |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_ "Plugins") } |
+        Select-Object -First 1
+    if (-not $RynthSuiteRoot) {
+        throw "No RynthSuite checkout with a Plugins folder in: $($suiteCandidates -join ', '). Put RynthSuite next to this checkout or pass -RynthSuiteRoot <path>."
+    }
+}
+if (-not (Test-Path -LiteralPath (Join-Path $RynthSuiteRoot "Plugins"))) {
+    throw "-RynthSuiteRoot '$RynthSuiteRoot' has no Plugins folder - wrong path?"
+}
+$suiteSdkSibling = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $RynthSuiteRoot).Path) "RynthCore"
+if ((Resolve-Path -LiteralPath $suiteSdkSibling -ErrorAction SilentlyContinue).Path -ne (Resolve-Path -LiteralPath $repoRoot).Path) {
+    Write-Warning "Plugins come from $RynthSuiteRoot and build against $suiteSdkSibling, not this checkout ($repoRoot)."
+}
+Write-Host "RynthSuite source: $RynthSuiteRoot"
+
+$pluginSourceRoot      = Join-Path $RynthSuiteRoot "Plugins"
+$rynthAiSourceRoot     = Join-Path $pluginSourceRoot "RynthCore.Plugin.RynthAi"
+$rynthChatSourceRoot   = Join-Path $pluginSourceRoot "RynthCore.Plugin.RynthChat"
+$rynthVisionSourceRoot = Join-Path $pluginSourceRoot "RynthCore.Plugin.RynthVision"
+$rynthTrackerSourceRoot = Join-Path $pluginSourceRoot "RynthCore.Plugin.RynthTracker"
+$rynthNavSourceRoot    = Join-Path $pluginSourceRoot "RynthCore.Plugin.RynthNav"
+$rynthLuaSourceRoot    = Join-Path $pluginSourceRoot "RynthCore.Plugin.RynthLua"
 $pluginProjects = @(
     @{
         Project    = Join-Path $rynthAiSourceRoot "RynthCore.Plugin.RynthAi.csproj"
@@ -67,23 +103,23 @@ $pluginProjects = @(
         DestSubdir = "RynthVision"
     },
     @{
-        Project    = "C:\Projects\RynthSuite\Plugins\RynthCore.Plugin.RynthTracker\RynthCore.Plugin.RynthTracker.csproj"
-        Publish    = "C:\Projects\RynthSuite\Plugins\RynthCore.Plugin.RynthTracker\bin\Release\net10.0-windows\win-x86\publish"
+        Project    = Join-Path $rynthTrackerSourceRoot "RynthCore.Plugin.RynthTracker.csproj"
+        Publish    = Join-Path $rynthTrackerSourceRoot "bin\Release\net10.0-windows\win-x86\publish"
         DllName    = "RynthCore.Plugin.RynthTracker.dll"
         DestSubdir = "RynthTracker"
     },
     # RynthNav also publishes straight to its deploy home via <PublishDir>.
     # It was missing from this list entirely, so full deploys never refreshed it.
     @{
-        Project    = "C:\Projects\RynthSuite\Plugins\RynthCore.Plugin.RynthNav\RynthCore.Plugin.RynthNav.csproj"
+        Project    = Join-Path $rynthNavSourceRoot "RynthCore.Plugin.RynthNav.csproj"
         Publish    = Join-Path $PluginsDestination "RynthNav"
         DllName    = "RynthCore.Plugin.RynthNav.dll"
         DestSubdir = "RynthNav"
     },
     # RynthLua: Lua scripting, split out of RynthAi on 2026-09-29.
     @{
-        Project    = "C:\Projects\RynthSuite\Plugins\RynthCore.Plugin.RynthLua\RynthCore.Plugin.RynthLua.csproj"
-        Publish    = "C:\Projects\RynthSuite\Plugins\RynthCore.Plugin.RynthLua\bin\Release\net10.0-windows\win-x86\publish"
+        Project    = Join-Path $rynthLuaSourceRoot "RynthCore.Plugin.RynthLua.csproj"
+        Publish    = Join-Path $rynthLuaSourceRoot "bin\Release\net10.0-windows\win-x86\publish"
         DllName    = "RynthCore.Plugin.RynthLua.dll"
         DestSubdir = "RynthLua"
     }

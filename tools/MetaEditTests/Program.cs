@@ -31,10 +31,35 @@ internal static class Program
         RowTextLists();
         RowTextActions();
         SaveIndicator();
+        EmbedLoadedMarker();
 
         Console.WriteLine();
         Console.WriteLine(_failed == 0 ? $"PASS ({_checks} checks)" : $"FAIL: {_failed} of {_checks} checks");
         return _failed == 0 ? 0 : 1;
+    }
+
+    // ── "Embed loaded" (2026-11-30): the marker goes to RynthAi once ───────
+
+    private static void EmbedLoadedMarker()
+    {
+        Case("embed loaded marker");
+        Eq(MetaRuleEdit.RouteName("Hunt" + MetaRuleEdit.LoadedMarker), "Hunt", "the route name without the marker");
+        Eq(MetaRuleEdit.RouteName("Hunt"), "Hunt", "a plain name is left alone");
+        Eq(MetaRuleEdit.RouteName("Route 2;LOADED"), "Route 2", "any case");
+
+        var rule = new MetaRuleDto { Action = MetaRuleEdit.DoAll };
+        rule.ActionChildren.Add(new MetaRuleDto { Action = 1, ActionData = "/say a;loaded" });   // a chat command is not touched
+        rule.ActionChildren.Add(new MetaRuleDto { Action = MetaRuleEdit.EmbedNav, ActionData = "Hunt" + MetaRuleEdit.LoadedMarker });
+        MetaRuleDto sent = rule.Clone();
+        Eq(MetaRuleEdit.StripLoadedMarker(rule), true, "a marker was there");
+        Eq(rule.ActionChildren[1].ActionData, "Hunt", "stripped from the DoAll step");
+        Eq(rule.ActionChildren[0].ActionData, "/say a;loaded", "other actions keep their text");
+        Eq(sent.ActionChildren[1].ActionData, "Hunt;loaded", "the copy sent to RynthAi keeps it");
+        Eq(MetaRuleEdit.StripLoadedMarker(rule), false, "nothing left to strip");
+
+        // The rule RynthAi keeps is the plain one: Locate finds it again by content.
+        var list = new List<MetaRuleDto> { new() { Action = 1, ActionData = "/say x" }, rule.Clone() };
+        Eq(MetaRuleEdit.Locate(list, rule, 0), 1, "found by content after the strip");
     }
 
     // ── The "Saved" indicator waits for RynthAi's answer (2026-11-01) ───────

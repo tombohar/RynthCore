@@ -66,6 +66,7 @@ namespace PanelLayoutTests
                 Run(HotReloadWithTheNameNotKnownYet);
                 Run(TheDefaultIsOnlyReadInUse);
                 Run(CommandReplies);
+                Run(NamedLayouts);
                 Run(PulledOnScreenNeverMovesTheSavedSpot);
                 Run(TheBarKeepsItsHome);
                 Run(HomeSurvivesAReloadThroughTheStore);
@@ -906,6 +907,62 @@ namespace PanelLayoutTests
                 PanelStateStore.ReadOnlyPath = null;
             }
             NoTempFiles(root);
+        }
+
+        // R-20261127-150927-7938 "save your screen layout and load it on others via chat commands" (2026-12-01:
+        // named layouts). /rc layout save|load|list|delete <name>.
+        private static void NamedLayouts()
+        {
+            Case("/rc layout save|load|list|delete: parsing");
+            Eq(PanelLayoutPolicy.ParseCommand("save Raid Setup", out string n), LayoutCommand.SaveNamed, "save <name>");
+            Eq(n, "Raid Setup", "the name as typed, spaces and case kept");
+            Eq(PanelLayoutPolicy.ParseCommand("LOAD  Raid  Setup", out n), LayoutCommand.LoadNamed, "load, any case");
+            Eq(n, "Raid Setup", "the name's spacing made single");
+            Eq(PanelLayoutPolicy.ParseCommand("delete Old", out n), LayoutCommand.DeleteNamed, "delete <name>");
+            Eq(PanelLayoutPolicy.ParseCommand(" list "), LayoutCommand.ListNamed, "list");
+            foreach (string bad in new[] { "save", "load", "delete", "save a/b", "load _x", "save " + new string('x', 41), "save dots." })
+                Eq(PanelLayoutPolicy.ParseCommand(bad, out _), LayoutCommand.Invalid, $"'{bad}' is not a form");
+            Check(PanelLayoutPolicy.LayoutNameProblem("Main (2) - Mule's") == null, "letters, digits, spaces, - ( ) ' are fine");
+            Check(PanelLayoutPolicy.LayoutNameProblem("a:b") != null, "':' isn't");
+            foreach (string ok in new[] { "layout save Main", "layout load Main", "layout list", "layout delete Main" })
+            {
+                ChatVerbCheck c = ChatCommandReplies.Check(ok);
+                Check(c.Problem == null && c.Verb?.Name == "layout", $"'/rc {ok}' runs");
+            }
+            Check(ChatCommandReplies.Check("layout save").Problem == PanelLayoutPolicy.Usage, "'/rc layout save' alone answers with the usage");
+            Check(PanelLayoutPolicy.Usage.Contains("save <name>") && PanelLayoutPolicy.Usage.Contains("load <name>"), "the usage names them");
+
+            Case("named layouts: where, list, load's copy, delete");
+            string root = Path.Combine(_root, "named");
+            LayoutFiles main = PanelLayoutPolicy.NamedFiles(root, " Main ");
+            Eq(main.PanelState, Path.Combine(root, "layouts", "_saved", "Main", "panel_state.txt"), "kept under layouts\\_saved\\<name>");
+            Eq(PanelLayoutFiles.NamedLayouts(PanelLayoutPolicy.NamedFolder(root)).Count, 0, "none yet");
+            var who = new LayoutOwner("Server One", "Character A");
+            LayoutFiles character = PanelLayoutPolicy.CharacterFiles(root, who);
+            PanelLayoutFiles.WriteText(character.PanelState, "panel=chat 10 20\n");
+            PanelLayoutFiles.WriteText(character.ImGuiIni, "[Window][A]\nPos=1,2\n");
+            // save: the character's windows as they are now go into the named pair (MakeDefault's copy).
+            PanelLayoutFiles.MakeDefault(character, main, "panel=chat 30 40\n", null);
+            Eq(File.ReadAllText(main.PanelState), "panel=chat 30 40\n", "save: the store's text now");
+            Eq(File.ReadAllText(main.ImGuiIni), "[Window][A]\nPos=1,2\n", "save: the character's imgui.ini");
+            PanelLayoutFiles.MakeDefault(character, PanelLayoutPolicy.NamedFiles(root, "Alt"), "x\n", "[ini]\n");
+            Directory.CreateDirectory(Path.Combine(PanelLayoutPolicy.NamedFolder(root), "_deleted"));
+            var names = PanelLayoutFiles.NamedLayouts(PanelLayoutPolicy.NamedFolder(root));
+            Check(names.SequenceEqual(new[] { "Alt", "Main" }), "list: sorted, _deleted left out: " + string.Join(",", names));
+            // load: another character's files become the named pair's (CopyOver from it).
+            LayoutFiles other = PanelLayoutPolicy.CharacterFiles(root, new LayoutOwner("Server One", "Character B"));
+            PanelLayoutFiles.CopyOver(main, other);
+            Eq(File.ReadAllText(other.PanelState), "panel=chat 30 40\n", "load: the panel places copied over");
+            Eq(File.ReadAllText(other.ImGuiIni), "[Window][A]\nPos=1,2\n", "load: the ImGui windows copied over");
+            // delete: moved aside, never erased.
+            Check(PanelLayoutFiles.DeleteNamed(PanelLayoutPolicy.NamedFolder(root), "Main"), "delete: done");
+            Check(!File.Exists(main.PanelState), "gone from the list's folder");
+            Check(Directory.GetDirectories(Path.Combine(PanelLayoutPolicy.NamedFolder(root), "_deleted")).Any(d => Path.GetFileName(d).StartsWith("Main ")),
+                "kept in _deleted");
+            Check(!PanelLayoutFiles.DeleteNamed(PanelLayoutPolicy.NamedFolder(root), "Main"), "delete again: nothing there");
+            Check(PanelLayoutPolicy.ListReply(new[] { "Alt" }).Contains("Alt") && PanelLayoutPolicy.ListReply(Array.Empty<string>()).StartsWith("No saved layouts"),
+                "the list's words");
+            Check(PanelLayoutPolicy.NoSuchLayout("Main", new[] { "Alt" }).Contains("No saved layout 'Main'"), "load of one that isn't there says so");
         }
 
         private static void CommandReplies()

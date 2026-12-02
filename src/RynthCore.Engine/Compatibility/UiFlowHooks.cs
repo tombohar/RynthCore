@@ -88,6 +88,8 @@ internal static unsafe class UiFlowHooks
     private static int _mode;           // current UIFlow mode as last observed (0 = not known yet)
     private static int _previousMode;
     private static int _changes;
+    private static int _worldEntries;
+    private static long _lastChangeMs;
     private static string _lastSource = "none";
     private static int _cleanupStarted;
     private static int _useNewModeDepth;
@@ -102,6 +104,14 @@ internal static unsafe class UiFlowHooks
     /// <summary>The UIFlow mode as last observed; 0 until the first observation.</summary>
     public static int CurrentMode => Volatile.Read(ref _mode);
     public static int PreviousMode => Volatile.Read(ref _previousMode);
+
+    /// <summary>How many times the World screen has been entered (a seeded mode doesn't count).
+    /// The auto-login poll compares it across a LogOnCharacter call: a login the server turns
+    /// down shows World for ~100 ms and drops back to char-select, too short for a 600 ms poll.</summary>
+    public static int WorldEntries => Volatile.Read(ref _worldEntries);
+
+    /// <summary>Environment.TickCount64 of the last observed screen change; 0 before the first.</summary>
+    public static long LastChangeMs => Volatile.Read(ref _lastChangeMs);
 
     /// <summary>True while AC shows the world, or while the mode isn't known yet (no change
     /// from the old behaviour then). Gate cached-AC-UI-pointer use on this.</summary>
@@ -293,6 +303,9 @@ internal static unsafe class UiFlowHooks
         Volatile.Write(ref _previousMode, oldMode);
         Volatile.Write(ref _mode, newMode);
         Interlocked.Increment(ref _changes);
+        if (newMode == ModeGamePlay)
+            Interlocked.Increment(ref _worldEntries);
+        Volatile.Write(ref _lastChangeMs, Environment.TickCount64);
         _lastSource = source;
         string note = $"{ModeName(oldMode)} -> {ModeName(newMode)} ({source})";
         UseNewModeSlot.LastNote = note;

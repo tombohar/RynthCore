@@ -4,6 +4,7 @@
 //
 //    What went wrong?          required, 2,500 bytes of UTF-8 at most
 //    What were you doing?      optional, 1,500 bytes
+//    Your Discord name         optional but preferred (contact), 40 characters; kept for the PC
 //    [x] Attach my recent RynthCore log      ticked each time the panel opens
 //        its size, View (opens exactly what will be sent) and Refresh
 //    what else is sent, the Send button and the result
@@ -29,7 +30,7 @@ internal sealed class ReportFace : IImGuiPanel
     public const string Title = ProblemReport.PanelTitle;
 
     public static void Register() => ImGuiPanelHost.Register(Title,
-        new PanelSpec(new Vector2(390, 490), new Vector2(300, 440), EdgeToEdge: true, GripInBody: true),
+        new PanelSpec(new Vector2(390, 545), new Vector2(300, 495), EdgeToEdge: true, GripInBody: true),
         () => new ReportFace());
 
     private const string DescId = "##report_desc", DoingId = "##report_doing";
@@ -38,6 +39,7 @@ internal sealed class ReportFace : IImGuiPanel
 
     private readonly byte[] _desc = new byte[ProblemReportCore.MaxDescriptionBytes + 1];
     private readonly byte[] _doing = new byte[ProblemReportCore.MaxDoingBytes + 1];
+    private readonly byte[] _discord = new byte[ProblemReportCore.MaxDiscordChars * 4 + 1];   // UTF-8
     private bool _attachLog = true;
     private long _messageSeqAtOpen;
     private long _resultSeqAtSend = -1;   // >= 0 while a send this panel started is out
@@ -53,6 +55,7 @@ internal sealed class ReportFace : IImGuiPanel
         _attachLog = true;                     // ticked by default, every time
         _localError = "";
         _messageSeqAtOpen = ProblemReport.MessageSeq;
+        if (_discord[0] == 0) WriteUtf8(_discord, ProblemReport.SavedDiscordName());   // filled in from last time
         ProblemReport.RefreshTail();
     }
 
@@ -75,6 +78,10 @@ internal sealed class ReportFace : IImGuiPanel
         MultiLine(DescId, DescLabel, _desc, w, 92, "What happened, and what did you expect?");
         Label("What were you doing? (optional)", Mute);
         MultiLine(DoingId, DoingLabel, _doing, w, 56, "e.g. hunting in a dungeon with the bot on");
+        Label("Your Discord name (optional, but please add it)", Text);
+        if (TextBox("##report_discord", _discord, ImGuiNET.ImGui.GetCursorScreenPos(), w, "e.g. yourname", out _))
+            _localError = "";
+        Note("Important: it's how we can contact you about this report.", w);
         ImGuiNET.ImGui.Dummy(new Vector2(0, 2));
         Separator(w);
 
@@ -185,10 +192,11 @@ internal sealed class ReportFace : IImGuiPanel
 
     private void StartSend()
     {
-        string description = Utf8(_desc), doing = Utf8(_doing);
+        string description = Utf8(_desc), doing = Utf8(_doing), discord = Utf8(_discord);
+        ProblemReport.SaveDiscordName(discord);
         LogTail? tail = _attachLog ? ProblemReport.Tail : null;
         long seq = ProblemReport.ResultSeq;
-        if (ProblemReport.Send(description, doing, tail, readTailIfNull: false, announceInChat: false, out string error))
+        if (ProblemReport.Send(description, doing, discord, tail, readTailIfNull: false, announceInChat: false, out string error))
         {
             _localError = "";
             _resultSeqAtSend = seq;

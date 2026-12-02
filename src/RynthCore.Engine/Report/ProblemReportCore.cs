@@ -10,6 +10,8 @@
 //  other shape):
 //    { "schema": 1,
 //      "description": "...", "doing": "...",            the player's text
+//      "discord": "...",                                optional (2026-12-01): the player's Discord
+//                                                       name, for contact; left out when not given
 //      "character": "...", "world": "...", "connect": "host:port", "aelrynth": true,
 //      "rynthcore": "2026.10.9.3 (194ea47)", "api": 81, "generation": 1,
 //      "rynthai": "2026.10.9.3 (e6fffb0)" | "",
@@ -81,6 +83,8 @@ internal static class ProblemReportCore
     // Short strings the server checks the same way.
     public const int MaxShortField = 64;
     public const int MaxConnectField = 100;
+    /// <summary>The player's Discord name (optional; app.py MAX_DISCORD).</summary>
+    public const int MaxDiscordChars = 40;
     public const int MaxPlugins = 32;
 
     /// <summary>One report per minute per client; a send that never reached the server waits only this.</summary>
@@ -309,8 +313,11 @@ internal static class ProblemReportCore
 
     // ── The request body ─────────────────────────────────────────────────
 
-    /// <summary>The JSON body (see the file header). <paramref name="log"/> null = not attached.</summary>
-    public static byte[] BuildPayload(string description, string doing, ReportContext ctx, LogTail? log, DateTime utcNow)
+    /// <summary>The JSON body (see the file header). <paramref name="log"/> null = not attached.
+    /// <paramref name="discord"/>: the player's Discord name; "discord" is left out when it is empty, so a
+    /// report without one has exactly the shape an older server takes.</summary>
+    public static byte[] BuildPayload(string description, string doing, ReportContext ctx, LogTail? log, DateTime utcNow,
+        string? discord = null)
     {
         using var ms = new MemoryStream(1024 + (log == null ? 0 : log.Gzip.Length * 4 / 3 + 256));
         using (var w = new Utf8JsonWriter(ms))
@@ -319,6 +326,8 @@ internal static class ProblemReportCore
             w.WriteNumber("schema", 1);
             w.WriteString("description", CleanText(description, MaxDescriptionBytes));
             w.WriteString("doing", CleanText(doing, MaxDoingBytes));
+            string discordName = CleanShort(discord, MaxDiscordChars);
+            if (discordName.Length > 0) w.WriteString("discord", discordName);
             w.WriteString("character", CleanShort(ctx.Character, MaxShortField));
             w.WriteString("world", CleanShort(ctx.World, MaxShortField));
             w.WriteString("connect", CleanShort(ctx.Connect, MaxConnectField));

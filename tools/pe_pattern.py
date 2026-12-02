@@ -320,12 +320,17 @@ def parse_engine_patterns():
             # comment (e.g. `0x84, 0xC0  // MOV AL,[ESP+4]; TEST AL,AL`) can't corrupt
             # the byte?[] split or truncate the array match at a `]` inside the comment.
             srcs[f] = re.sub(r'//[^\n]*', '', fh.read())
-    consts = {}
-    for s in srcs.values():
+    # Names are private to their class, so two files can each have their own PatXrefX or XFallbackVa
+    # (2026-12-01: ChatCallbackHooks' and ClientHelperHooks' PatXrefCommunicationSystem point at different
+    # globals; one shared table checked the chat pattern with the other file's bytes). A Resolve site
+    # uses its own file's definition first, then any file's (a pattern kept in a shared file).
+    consts, file_consts = {}, {}
+    for f, s in srcs.items():
         for m in re.finditer(r'const\s+u?int\s+(\w+)\s*=\s*[^;]*?0x([0-9A-Fa-f]+)', s):
             consts[m.group(1)] = int(m.group(2), 16)
-    patterns = {}
-    for s in srcs.values():
+            file_consts.setdefault(f, {})[m.group(1)] = int(m.group(2), 16)
+    patterns, file_patterns = {}, {}
+    for f, s in srcs.items():
         for m in re.finditer(r'byte\?\[\]\s+(\w+)\s*=\s*\[(.*?)\]\s*;', s, re.DOTALL):
             pat, ok = [], True
             for t in m.group(2).split(','):
@@ -340,27 +345,30 @@ def parse_engine_patterns():
                     ok = False; break
             if ok and pat:
                 patterns[m.group(1)] = pat
-    def resolve_va(tail):
-        for name, val in consts.items():
-            if re.search(r'\b' + re.escape(name) + r'\b', tail):
-                return val
+                file_patterns.setdefault(f, {})[m.group(1)] = pat
+    def resolve_va(tail, f=None):
+        for table in (file_consts.get(f, {}), consts):
+            for name, val in table.items():
+                if re.search(r'\b' + re.escape(name) + r'\b', tail):
+                    return val
         m = re.search(r'0x([0-9A-Fa-f]+)', tail)
         return int(m.group(1), 16) if m else None
     items = []
     seen = set()
-    def add(kind, name, patvar, va, off, fn):
+    def add(kind, name, patvar, va, off, fn, f):
         key = (name, patvar, fn)
-        if patvar in patterns and va is not None and key not in seen:
+        pat = file_patterns.get(f, {}).get(patvar) or patterns.get(patvar)
+        if pat is not None and va is not None and key not in seen:
             seen.add(key)
-            items.append({'kind': kind, 'name': name, 'pattern': patterns[patvar], 'va': va, 'off': off, 'file': fn})
+            items.append({'kind': kind, 'name': name, 'pattern': pat, 'va': va, 'off': off, 'file': fn})
     for f, s in srcs.items():
         fn = os.path.basename(f)
         for m in re.finditer(r'ResolveData(?:Va)?\(\s*(?:\w+,\s*)?"([^"]+)",\s*(\w+)\s*,\s*(\d+)\s*,\s*([^;]+?)[;\n]', s):
-            add('data', m.group(1), m.group(2), resolve_va(m.group(4)), int(m.group(3)), fn)
+            add('data', m.group(1), m.group(2), resolve_va(m.group(4), f), int(m.group(3)), fn, f)
         for m in re.finditer(r'(?:HookResolver\.Resolve|Bind(?:Resolved)?<[^>]+>|ResolveAddr)\(\s*\w+,\s*"([^"]+)",\s*(\w+)\s*,\s*([^;]+?)[;\n]', s):
-            add('fn', m.group(1), m.group(2), resolve_va(m.group(3)), 0, fn)
+            add('fn', m.group(1), m.group(2), resolve_va(m.group(3), f), 0, fn, f)
         for m in re.finditer(r'Resolve(?:Va|FnVa)\(\s*"([^"]+)",\s*(\w+)\s*,\s*([^;]+?)[;\n]', s):
-            add('fn', m.group(1), m.group(2), resolve_va(m.group(3)), 0, fn)
+            add('fn', m.group(1), m.group(2), resolve_va(m.group(3), f), 0, fn, f)
     return items
 
 # Fail CLOSED: if the source-parsing regexes in parse_engine_patterns() ever
