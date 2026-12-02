@@ -1169,7 +1169,7 @@ internal static class SettingsSchema
                 "What you have selected, as the retail toolbar showed it: its name, how far and which way it is, a creature's health, and Use.\nAlso: /rdef selection."),
             WindowSize("Selection size", SelectionWindow),
             WindowShown("Day/Night timer", DayNightWindow,
-                "A small timer: day or night in Dereth now, and the real time until the next dawn or dusk (a Dereth day is 2 h 7 min).\nAlso: /rdef daynight."),
+                "A small timer: day or night in Dereth now, and the real time until the next dawn or dusk (a Dereth day is 2 h 7 min).\nAlso: /ra daynight (show, hide, clear, box)."),
             WindowSize("Day/Night timer size", DayNightWindow),
             // RynthCore's own (ImGui/Panels/SpellBarFace): AC's spell favourites, click to cast.
             WindowShown("Spell bar", ImGuiBackend.Panels.SpellBarFace.Title,
