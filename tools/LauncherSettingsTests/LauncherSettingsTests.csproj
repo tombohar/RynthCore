@@ -11,6 +11,9 @@
     WerFault.exe command line names, and how long the launcher's kills wait for it.
     Headless accounts (headless-accounts.json, HeadlessAccountModes.cs) under the same rules, the
     Headless settings, and the run config / arguments the launcher hands rynth-headless (HeadlessLaunch.cs).
+    The opt-in DXVK toggle (DxvkPackageService.cs, DxvkTests.cs): the pin, the size / SHA-256 /
+    path-traversal checks on synthetic tiny tar.gz archives served by a fake HTTP handler (nothing is
+    downloaded), the verified cache, apply / remove / park / restore, locked files, concurrent launches.
     Works in a temp folder, never in %APPDATA%\RynthCore. Windows only (DPAPI).
     Run: dotnet run -c Release   (exit 0 = pass, 1 = fail)
   -->
@@ -42,6 +45,8 @@
     <Compile Include="..\..\src\RynthCore.App\UserPrefsSwapRecovery.cs" Link="App\UserPrefsSwapRecovery.cs" />
     <Compile Include="..\..\src\RynthCore.App\CrashDumpWriterRule.cs" Link="App\CrashDumpWriterRule.cs" />
     <Compile Include="..\..\src\RynthCore.App\AcWindowPlacementRule.cs" Link="App\AcWindowPlacementRule.cs" />
+    <Compile Include="..\..\src\RynthCore.App\DxvkPackageService.cs" Link="App\DxvkPackageService.cs" />
+    <Compile Include="..\..\src\Shared\RynthInstallPaths.cs" Link="Shared\RynthInstallPaths.cs" />
   </ItemGroup>
 
 </Project>

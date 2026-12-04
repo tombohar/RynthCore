@@ -62,6 +62,51 @@ internal static partial class Program
 
     private const int ServerChannelType = 27;
 
+    // 2026-12-02: AC links a tell's name only for a player (HearDirectSpeech, sender id
+    // 0x50000001-0x6FFFFFFF); an NPC's tell comes plain, with the same chat type (0x03).
+    private const string PlayerTellRaw = "<Tell:IIDString:1342177281:Bob>Bob<\\Tell> tells you, \"hi\"";
+    private const string NpcTellRaw = "Town Crier tells you, \"Hear ye, hear ye\"";
+
+    private static void NpcTells()
+    {
+        Case("NPC tells: told from players' by AC's name link; own colour kind; not player chat");
+        Check(!ChatPlayerText.IsNpcTell(3, PlayerTellRaw), "a player's tell (name link)");
+        Check(ChatPlayerText.IsNpcTell(3, NpcTellRaw), "an NPC's tell (no link)");
+        Check(ChatPlayerText.IsNpcTell(3, "  Agent of the Arcanum tells you, \"Well met.\""), "leading space, a name with spaces");
+        Check(!ChatPlayerText.IsNpcTell(4, "You tell Town Crier, \"hi\""), "a tell you send (0x04)");
+        Check(!ChatPlayerText.IsNpcTell(2, "Town Crier says, \"Hear ye\""), "local speech (0x02)");
+        Check(!ChatPlayerText.IsNpcTell(0x1F, "Admin tells you, \"restart in 5\""), "an admin tell (0x1F) stays player chat");
+        Check(!ChatPlayerText.IsNpcTell(3, "You think, \"hmm\""), "a tell to yourself");
+        Check(!ChatPlayerText.IsNpcTell(3, "tells you, \"x\"") && !ChatPlayerText.IsNpcTell(3, "Bob tells you hi"), "no name / no quote");
+        Check(!ChatPlayerText.IsNpcTell(3, "Bob says \"x\" tells you, \"y\""), "a quote before 'tells you': not a name");
+        Check(!ChatPlayerText.IsNpcTell(3, null) && !ChatPlayerText.IsNpcTell(3, ""), "null and empty");
+
+        // As ChatSource makes them: the flag from the raw text, the text with the links out.
+        string Strip(string raw) => System.Text.RegularExpressions.Regex.Replace(raw, @"<Tell:IIDString:\d+:([^>]*)>(.*?)<\\Tell>", "$2");
+        ChatLine Line(long id, string raw) =>
+            new(id, "12:00:00", "Chat", 3, null, Strip(raw), ChatPlayerText.IsNpcTell(3, raw));
+        ChatLine player = Line(1, PlayerTellRaw), npc = Line(2, NpcTellRaw);
+        Check(player.Text == "Bob tells you, \"hi\"", "the test strips links like ChatSource");
+        Check(!player.IsNpcTell && player.ColorKind == ChatLineColors.Tell && player.IsPlayerChat, "player tell: Tell kind, player chat");
+        Check(npc.IsNpcTell && npc.ColorKind == ChatLineColors.NpcTell && !npc.IsPlayerChat, "NPC tell: NpcTell kind, not player chat");
+        Check(PlayerTestLine(3, "Bob tells you, \"hi\"", 3).ColorKind == ChatLineColors.Tell, "no flag (older callers): a tell as before");
+
+        var router = new ChatRouter(Array.Empty<ChatFilterRule>(), null, "", countHits: false);
+        ChatRoute rp = router.Evaluate(player, null), rn = router.Evaluate(npc, null);
+        Check(rp.ShowsIn("Channels", player.Channel, player.IsPlayerChat), "player tell under Channels (all player chat on)");
+        Check(!rn.ShowsIn("Channels", npc.Channel, npc.IsPlayerChat), "NPC tell not under Channels");
+        Check(rn.ShowsIn("Chat", npc.Channel, npc.IsPlayerChat) && rn.ShowsIn("All", npc.Channel, npc.IsPlayerChat), "NPC tell still under Chat and All");
+
+        ChatLineColors.ResetAll();
+        ChatLineColors.RetailColors = true;
+        uint Colour(ChatLine l) => ChatLineColors.ResolveLine(null, null, l.ColorKind, l.Channel, l.ChatType);
+        Check(Colour(player) == 0xFFFFFF3F && Colour(npc) == 0xFFD2D2C8, "Retail colours: player tell yellow, NPC tell grey");
+        ChatLineColors.Set(ChatLineColors.Tell, 0xFFF1450A);
+        ChatLineColors.Set(ChatLineColors.NpcTell, 0xFF808080);
+        Check(Colour(player) == 0xFFF1450A && Colour(npc) == 0xFF808080, "each takes the colour set for it");
+        ChatLineColors.ResetAll();
+    }
+
     private static void PlayerChatInChannels()
     {
         Case("player chat: shown under Channels (setting on) as well as its own tab; Move rules still take it away");

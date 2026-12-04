@@ -102,9 +102,11 @@ internal sealed class InventoryFilterFacts : IInventoryFilterFacts
         int shown = Math.Min(n, _spellBuf.Length);
         for (int k = 0; k < shown; k++)
         {
+            // A buff cast on the item (ACE flags it) isn't one of its spells (2026-12-01).
+            if (RynthCore.Engine.UI.Data.ItemSpellText.IsCastOnItem(_spellBuf[k])) continue;
             // Spell ids in an appraisal can carry the layer in the high word.
             uint sid = _spellBuf[k] & 0xFFFF;
-            if (k > 0) _sb.Append('\n');
+            if (_sb.Length > 0) _sb.Append('\n');
             _sb.Append(PortalSpellTable.TryGetName(sid, out string name) ? name : "spell " + sid);
         }
         return _sb.ToString();

@@ -78,6 +78,15 @@ internal sealed class ChatView
     private static uint FlashBg => RynthTheme.WithAlpha(RynthTheme.AccentFill, 0xE0);
     private const float StickThreshold = 24f;
 
+    // "N newer" (2026-12-01: "a button that takes it directly to the bottom. Annoying to scroll
+    // all the way down through thousands of lines"): bottom-right of the list while it is
+    // scrolled up. A click goes to the newest line and follows it again (as scrolling back to
+    // the bottom does). Its rect this frame, so a click on it neither starts a selection nor
+    // opens the line menu; the jump itself lands in the next frame's Begin.
+    private bool _jumpPending;
+    private int _jumpLabelFor = -1;
+    private string _jumpLabel = "";
+
     // ── Tabs on screen in any view (AC thread) ──────────────────────────────
 
     /// <summary>The tab each shown chat view shows, by its owner's key.</summary>
@@ -525,7 +534,16 @@ internal sealed class ChatView
             && ImGuiNET.ImGui.IsMouseHoveringRect(listPos, listPos + size, false);
         ImGuiNET.ImGui.SetNextWindowContentSize(new Vector2(0f, total));
         bool compensated = false;
-        if (Following)
+        if (_jumpPending)
+        {
+            // The jump button: the bottom, in this frame's Begin, and follow again.
+            _jumpPending = false;
+            _stick = true;
+            _droppedAbove = 0f;
+            _scrollCarry = 0f;
+            ImGuiNET.ImGui.SetNextWindowScroll(new Vector2(-1f, total));
+        }
+        else if (Following)
         {
             _droppedAbove = 0f;
             _scrollCarry = 0f;
@@ -580,6 +598,29 @@ internal sealed class ChatView
         Vector2 basePos = ImGuiNET.ImGui.GetCursorScreenPos();
         float viewH = ImGuiNET.ImGui.GetWindowHeight();
         var dl = ImGuiNET.ImGui.GetWindowDrawList();
+
+        // The jump button's place and hover, before the lines' own mouse handling.
+        bool showJump = n > 0 && maxY > 0f && scrollY < maxY - StickThreshold && !_selDragging;
+        Vector2 jumpMin = default, jumpMax = default, jumpText = default;
+        bool overJump = false;
+        if (showJump)
+        {
+            int below = n - 1 - FirstAtOrBelow(scrollY + viewH - 1, n);   // whole lines under the view
+            if (below != _jumpLabelFor)
+            {
+                _jumpLabelFor = below;
+                _jumpLabel = below > 0 ? $"{below:N0} newer" : "Newest";
+            }
+            ImGuiNET.ImGui.PushFont(ImGuiFonts.Get(UiFont.Ui9));
+            Vector2 ts = ImGuiNET.ImGui.CalcTextSize(_jumpLabel);
+            ImGuiNET.ImGui.PopFont();
+            Vector2 wp = ImGuiNET.ImGui.GetWindowPos();
+            jumpMax = new Vector2(wp.X + wrapW + 2, wp.Y + viewH - 4);
+            jumpMin = jumpMax - new Vector2(ts.X + 26, ts.Y + 6);
+            jumpText = jumpMin + new Vector2(8, 3);
+            overJump = ImGuiNET.ImGui.IsWindowHovered() && ImGuiNET.ImGui.IsMouseHoveringRect(jumpMin, jumpMax, false);
+        }
+
         int first = FirstAtOrBelow(scrollY, n);
         OrderedSelection(out int lo, out int loChar, out int hi, out int hiChar);
         for (int i = first; i < n && _tops[i] < scrollY + viewH; i++)
@@ -613,9 +654,12 @@ internal sealed class ChatView
                 }
         }
         ImGuiNET.ImGui.Dummy(new Vector2(wrapW, Math.Max(1, total)));
-        HoverLink(basePos, tsW, n, out ChatCoord? hoveredLink);
-        HandleSelection(font, basePos, tsW, textW, wrapW, scrollY, viewH, n, hoveredLink);
-        HandleLineMenu(basePos, wrapW, n);
+        if (!overJump)   // over the jump button: the click is the button's
+        {
+            HoverLink(basePos, tsW, n, out ChatCoord? hoveredLink);
+            HandleSelection(font, basePos, tsW, textW, wrapW, scrollY, viewH, n, hoveredLink);
+            HandleLineMenu(basePos, wrapW, n);
+        }
 
         _lastScrollY = scrollY;
 
@@ -634,6 +678,22 @@ internal sealed class ChatView
                 dl.AddRectFilled(fp, fp + ts + new Vector2(12, 4), FlashBg, 3);
                 dl.AddText(fp + new Vector2(6, 2), Text, _flash);
                 ImGuiNET.ImGui.PopFont();
+            }
+        }
+
+        if (showJump)
+        {
+            // Over the lines (drawn after them): a filled pill, the count, a down arrow.
+            dl.AddRectFilled(jumpMin, jumpMax, overJump ? RynthTheme.AccentFill : FlashBg, 4);
+            ImGuiNET.ImGui.PushFont(ImGuiFonts.Get(UiFont.Ui9));
+            dl.AddText(jumpText, Text, _jumpLabel);
+            ImGuiNET.ImGui.PopFont();
+            float ax = jumpMax.X - 12, ay = (jumpMin.Y + jumpMax.Y) * 0.5f;
+            dl.AddTriangleFilled(new Vector2(ax - 4, ay - 2), new Vector2(ax + 4, ay - 2), new Vector2(ax, ay + 3), Text);
+            if (overJump)
+            {
+                ImGuiNET.ImGui.SetTooltip("Jump to the newest line");
+                if (ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Left)) _jumpPending = true;
             }
         }
 

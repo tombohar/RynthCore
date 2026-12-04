@@ -432,6 +432,19 @@
                     <CheckBox x:Name="AllowMultipleClientsCheckBox" Content="Allow multiple clients" />
                     <CheckBox x:Name="SkipIntroVideosCheckBox" Content="Skip intro videos" />
                     <CheckBox x:Name="SkipLoginLogosCheckBox" Content="Skip login logos" />
+                    <CheckBox x:Name="EnableDxvkCheckBox"
+                              Content="Enable DXVK (Vulkan D3D9)"
+                              ToolTip.Tip="Opt-in. Puts DXVK 3.1.1's 32-bit d3d9.dll next to acclient.exe so AC renders through Vulkan; turning it off removes only that copy (a d3d9.dll you already had is parked and restored). Only the one pinned release is ever installed, after its size and SHA-256 are checked. Takes effect on the next AC launch. Off by default." />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button x:Name="FetchDxvkButton"
+                              Content="Fetch DXVK 3.1.1"
+                              ToolTip.Tip="Downloads the pinned DXVK 3.1.1 release (about 17 MB) from github.com, checks its size and SHA-256 before extracting anything, and keeps only x32/d3d9.dll in Runtime\dxvk. Nothing is downloaded unless you press this (or tick Enable with no cached copy)." />
+                      <TextBlock x:Name="DxvkCacheStatusText"
+                                 VerticalAlignment="Center"
+                                 TextWrapping="Wrap"
+                                 Foreground="#9AA8B3"
+                                 Text="DXVK: not downloaded" />
+                    </StackPanel>
                     <CheckBox x:Name="AutoInjectAfterLaunchCheckBox" Content="Auto inject after launch" />
                     <CheckBox x:Name="WatchForAcStartCheckBox"
                               Content="Auto-inject into externally-launched AC"

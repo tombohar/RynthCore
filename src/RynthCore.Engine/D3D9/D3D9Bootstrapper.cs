@@ -67,6 +67,7 @@ internal static class D3D9Bootstrapper
                 while (GetModuleHandleA("d3d9.dll") == IntPtr.Zero)
                     if (!EngineThreads.Sleep(PollIntervalMs))
                         return;
+                DxvkDetection.ApplyOverlayPolicy();
                 RynthLog.D3D9("D3D9Bootstrapper: Decal in the process - discovering EndScene without creating a device.");
                 EndSceneHook.InstallWithoutDevice("decal-live-device");
                 return;
@@ -79,6 +80,8 @@ internal static class D3D9Bootstrapper
             IntPtr earlyModule = GetModuleHandleA("d3d9.dll");
             if (earlyModule != IntPtr.Zero)
             {
+                // Log DXVK / non-system d3d9 early so the smoke greps see it before EndScene.
+                DxvkDetection.ApplyOverlayPolicy();
                 InstallFromAcDeviceOrThrowaway("post-login");
                 Compatibility.MemoryUse.Mark("EndScene hook installed");
                 return;

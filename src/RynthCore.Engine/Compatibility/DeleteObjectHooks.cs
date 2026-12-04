@@ -77,6 +77,7 @@ internal static class DeleteObjectHooks
             ClientObjectHooks.ForgetCreateSeed(objectId);
             PluginManager.QueueDeleteObject(objectId);
             AutoIdService.OnClientRelease(objectId);
+            ClientHelperHooks.NotifyObjectGone(objectId);
         }
 
         return _originalDeleteObject!(thisPtr, objectId);

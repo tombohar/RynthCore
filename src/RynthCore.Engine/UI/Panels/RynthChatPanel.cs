@@ -617,6 +617,8 @@ internal static class RynthChatPanel
             string text = ChatModel.InputText;
             chatInputBox.Text = text;
             chatInputBox.CaretIndex = Math.Min(ChatModel.InputCursor, text.Length);
+            if (ChatModel.InputAllSelected) { chatInputBox.SelectionStart = 0; chatInputBox.SelectionEnd = text.Length; }
+            else chatInputBox.ClearSelection();
             chatInputBox.Watermark = ChatModel.InputHint ?? defaultWatermark;
             chatInputBox.BorderBrush = Win32Backend.ChatCaptureActive ? activeBorderBrush : defaultBorderBrush;
         }

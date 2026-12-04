@@ -32,6 +32,9 @@ internal static class EngineSettings
     private static bool _enableHangMinidump = true;
     private static bool _preventIdleLogoff = true;
     private static bool _closeOnServerDisconnect = true;
+    // "FitGameViewToWindow": AC's 3D view put back to the full frame when a saved layout keeps it
+    // smaller (D3D9/GameViewFit; default on, hand-set false only).
+    private static bool _fitGameViewToWindow = true;
     private static string _loggingLevel = "Info";
     private static DecalBridgeMode _decalBridgeMode = DecalBridgeMode.Auto;
     private static bool _decalInGameImGui = true;
@@ -304,6 +307,19 @@ internal static class EngineSettings
             if (_closeOnServerDisconnect == value) return;
             _closeOnServerDisconnect = value;
             Save("CloseOnServerDisconnect");
+        }
+    }
+
+    /// <summary>"FitGameViewToWindow" in engine.json (default true, 2026-12-04): when a character's
+    /// saved screen layout keeps AC's 3D view smaller than the game window (the 800x600 corner after
+    /// another client went exclusive full screen), D3D9/GameViewFit loads a one-line layout at the
+    /// window's size with AC's own @loadui. Set false by hand to leave AC's view alone.</summary>
+    public static bool FitGameViewToWindow
+    {
+        get
+        {
+            EnsureLoaded();
+            return _fitGameViewToWindow;
         }
     }
 
@@ -978,6 +994,10 @@ internal static class EngineSettings
                 _preventIdleLogoff = pilEl.GetBoolean();
             }
 
+            if (doc.RootElement.TryGetProperty("FitGameViewToWindow", out var fgvEl) &&
+                (fgvEl.ValueKind == JsonValueKind.True || fgvEl.ValueKind == JsonValueKind.False))
+                _fitGameViewToWindow = fgvEl.GetBoolean();
+
             if (doc.RootElement.TryGetProperty("CloseOnServerDisconnect", out var cosdEl) &&
                 (cosdEl.ValueKind == JsonValueKind.True || cosdEl.ValueKind == JsonValueKind.False))
                 _closeOnServerDisconnect = cosdEl.GetBoolean();
@@ -1045,7 +1065,7 @@ internal static class EngineSettings
         "LoadAllServerPlugins", "TransitionGate", "WebPanel",
         "HoldReloadInWorld", "HoldReloadInWorldMaxMinutes",
         "PanelLayoutPerCharacter", "PopOutReturnsToLastSpot",
-        "UiCostLog", "UiCostThresholdMs",
+        "UiCostLog", "UiCostThresholdMs", "FitGameViewToWindow",
     };
 
     // The engine.json keys this client changed this session. Every client keeps the whole settings
@@ -1123,6 +1143,8 @@ internal static class EngineSettings
                     w.WriteBoolean("RememberAcWindowPosition", true);
                 if (!_closeOnServerDisconnect)   // default true: leave the file as it was
                     w.WriteBoolean("CloseOnServerDisconnect", false);
+                if (!_fitGameViewToWindow)       // default true: only a hand-set false is written
+                    w.WriteBoolean("FitGameViewToWindow", false);
                 if (!_transitionGate)      // default true: only a hand-set false is written
                     w.WriteBoolean("TransitionGate", false);
                 if (!_webPanel)            // default true: only a hand-set false is written

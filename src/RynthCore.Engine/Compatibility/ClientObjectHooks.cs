@@ -2200,13 +2200,16 @@ internal static class ClientObjectHooks
         public uint Wcid, Icon, Container, Wielder, ValidLocations, Location, Type, Value, Useability,
             StackSize, MaxStackSize, Bitfield, SpellId;
         public int ItemsCapacity, Burden, MaterialType;
+        /// <summary>Uses left / most uses (_structure / _maxStructure): kits, lockpicks, essences; salvage units. 0 = none.</summary>
+        public int Structure, MaxStructure;
         public float Workmanship;
     }
 
     // PublicWeenieDesc offsets (Chorizite Weenie.cs:1734; the same base as TryReadPwdInt32).
     private const int PwdItemsCapacityOffset = 48, PwdTypeOffset = 56, PwdValueOffset = 60, PwdUseabilityOffset = 64,
         PwdValidLocationsOffset = 40, PwdStackSizeOffset = 96, PwdMaxStackSizeOffset = 100, PwdBurdenOffset = 116,
-        PwdSpellIdOffset = 120, PwdMaterialTypeOffset = 148, PwdWorkmanshipOffset = 152;
+        PwdSpellIdOffset = 120, PwdMaterialTypeOffset = 148, PwdWorkmanshipOffset = 152,
+        PwdStructureOffset = 88, PwdMaxStructureOffset = 92;
 
     /// <summary>
     /// Reads every field the Inventory panel needs from an object's PublicWeenieDesc in one
@@ -2253,6 +2256,11 @@ internal static class ClientObjectHooks
             f.MaterialType = Marshal.ReadInt32(pwd + PwdMaterialTypeOffset);
             f.Workmanship = BitConverter.Int32BitsToSingle(Marshal.ReadInt32(pwd + PwdWorkmanshipOffset));
             if (float.IsNaN(f.Workmanship) || f.Workmanship < 0 || f.Workmanship > 100) f.Workmanship = 0;
+            // Uses left on a kit (report: the Inventory showed none, AC's own does). Only with a most-uses.
+            f.MaxStructure = Marshal.ReadInt32(pwd + PwdMaxStructureOffset);
+            f.Structure = Marshal.ReadInt32(pwd + PwdStructureOffset);
+            if (f.MaxStructure <= 0 || f.MaxStructure > 1_000_000 || f.Structure < 0 || f.Structure > 1_000_000)
+                f.Structure = f.MaxStructure = 0;
             return true;
         }
         catch

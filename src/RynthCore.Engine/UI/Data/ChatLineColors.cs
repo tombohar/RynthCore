@@ -14,7 +14,9 @@
 //    3. the colour the user set for its tab,
 //    4. with Retail colours on (2026-10-28, the default), AC's own colour for
 //       the line's ChatMessageType: magic blue, combat red, tells yellow...;
-//       not for the Rynth and Items tabs (RynthCore's own lines),
+//       not for the Rynth and Items tabs (RynthCore's own lines). A tell from
+//       an NPC (its own kind, "Tells from NPCs", 2026-12-02) takes the grey of
+//       NPC speech instead of the tell yellow, so it stands apart from players',
 //    5. the tab's built-in colour (what every line looked like before).
 //  With nothing set and Retail colours off, every line looks exactly as before.
 //
@@ -38,7 +40,16 @@ internal readonly record struct ChatColorKind(string Key, string Label, string H
 internal static class ChatLineColors
 {
     public const string Say = "say", Tell = "tell", TellOut = "tellOut",
-        Allegiance = "allegiance", Fellowship = "fellowship", Emote = "emote";
+        Allegiance = "allegiance", Fellowship = "fellowship", Emote = "emote",
+        NpcTell = "npcTell";
+
+    /// <summary>
+    /// The ChatMessageType whose retail colour an NPC's tell takes (2026-12-02): AC sends NPC and
+    /// player tells as the same type (0x03, yellow) and colours them alike. RynthChat gives an NPC's
+    /// tell the colour of NPC speech instead, which the server sends as an emote (0x0C, grey), so
+    /// the two can be told apart at a glance.
+    /// </summary>
+    private const int NpcTellRetailType = 0x0C;
     public const string ChanPrefix = "chan:", TabPrefix = "tab:";
     /// <summary>Longest "[Tag]" taken as a channel; the same bound as ChatClassifier's sender regex.</summary>
     public const int MaxTagLength = 40;
@@ -50,7 +61,9 @@ internal static class ChatLineColors
     public static readonly ChatColorKind[] ChatKinds =
     {
         new(Say,        "Say",              "Local speech (0x02)",                          "Chat"),
-        new(Tell,       "Tells to you",     "Tells you receive (0x03)",                     "Chat"),
+        new(Tell,       "Tells to you",     "Tells players send you (0x03)",                "Chat"),
+        new(NpcTell,    "Tells from NPCs",  "Tells an NPC sends you (0x03 with no name link).\n" +
+                                            "With Retail colours they take the grey of NPC speech, not the tell yellow.", "Chat"),
         new(TellOut,    "Tells you send",   "\"You tell ...\" (0x04)",                      "Chat"),
         new(Allegiance, "Allegiance",       "/a, and [Allegiance] channel lines (0x12)",    "Chat"),
         new(Fellowship, "Fellowship",       "/f (0x13)",                                    "Chat"),
@@ -116,6 +129,7 @@ internal static class ChatLineColors
     private static int TypeOfKind(string key) => key switch
     {
         Say => 0x02, Tell => 0x03, TellOut => 0x04, Allegiance => 0x12, Fellowship => 0x13, Emote => 0x0C,
+        NpcTell => NpcTellRetailType,
         _ => key.StartsWith(ChanPrefix, StringComparison.Ordinal) ? 0x08 : -1,
     };
 
@@ -153,13 +167,14 @@ internal static class ChatLineColors
     /// The colour key of a line (one of the ChatKinds keys or "chan:Tag"), or
     /// null when it has no kind of its own and takes its tab's colour.
     /// <paramref name="chatType"/> is AC's ChatMessageType, -1 from RynthChat before 0.2.0.
+    /// <paramref name="npcTell"/>: the line is a tell from an NPC (ChatPlayerText.IsNpcTell).
     /// </summary>
-    public static string? KindOf(int chatType, string channel, string text)
+    public static string? KindOf(int chatType, string channel, string text, bool npcTell = false)
     {
         switch (chatType)
         {
             case 0x02: return Say;
-            case 0x03: return Tell;
+            case 0x03: return npcTell ? NpcTell : Tell;
             case 0x04: return TellOut;
             case 0x0A or 0x0B or 0x0C: return Emote;
             case 0x13: return Fellowship;
@@ -272,7 +287,9 @@ internal static class ChatLineColors
     /// <summary>A line's colour; see the header for the order. <paramref name="chatType"/> is AC's
     /// ChatMessageType (-1 unknown: no retail colour).</summary>
     public static uint Resolve(uint? ruleArgb, string? kind, string channel, int chatType = -1) =>
-        ruleArgb ?? Get(kind) ?? Get(TabPrefix + channel) ?? RetailFor(chatType, channel) ?? BuiltInTabArgb(channel);
+        ruleArgb ?? Get(kind) ?? Get(TabPrefix + channel)
+        ?? RetailFor(string.Equals(kind, NpcTell, StringComparison.Ordinal) ? NpcTellRetailType : chatType, channel)
+        ?? BuiltInTabArgb(channel);
 
     /// <summary>A scrollback line's colour: <see cref="Resolve"/> with the plugin's own colour for
     /// it (<paramref name="ownArgb"/>, null = none) just below the rule's.</summary>

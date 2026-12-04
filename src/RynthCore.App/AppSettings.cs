@@ -18,6 +18,14 @@ internal sealed class AppSettings
     public bool AllowMultipleClients { get; set; } = true;
     public bool SkipIntroVideos { get; set; } = true;
     public bool SkipLoginLogos { get; set; } = true;
+
+    /// <summary>
+    /// Opt-in (Silentkelpie's launcher toggle). When true, each launch puts the PINNED, hash-verified
+    /// DXVK x86 <c>d3d9.dll</c> next to <see cref="AcClientPath"/> and takes it out again when false.
+    /// Off by default. The package is downloaded only on the user's request
+    /// (<see cref="DxvkPackageService"/>), into &lt;RynthCore&gt;\Runtime\dxvk\.
+    /// </summary>
+    public bool EnableDxvk { get; set; }
     public bool AutoLaunch { get; set; }
     public bool AutoInjectAfterLaunch { get; set; } = true;
     public bool WatchForAcStart { get; set; }

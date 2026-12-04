@@ -412,6 +412,10 @@ internal partial class MainWindow : Window
         AllowMultipleClientsCheckBox.IsChecked = _settings.AllowMultipleClients;
         SkipIntroVideosCheckBox.IsChecked = _settings.SkipIntroVideos;
         SkipLoginLogosCheckBox.IsChecked = _settings.SkipLoginLogos;
+        EnableDxvkCheckBox.IsChecked = _settings.EnableDxvk;
+        RefreshDxvkCacheStatus();
+        EnableDxvkCheckBox.IsCheckedChanged += OnEnableDxvkChanged;
+        FetchDxvkButton.Click += async (_, _) => await FetchDxvkAsync();
         AutoLaunchHeaderCheckBox.IsChecked = _settings.AutoLaunch;
         AutoInjectAfterLaunchCheckBox.IsChecked = _settings.AutoInjectAfterLaunch;
         WatchForAcStartCheckBox.IsChecked = _settings.WatchForAcStart;
@@ -1661,11 +1665,95 @@ internal partial class MainWindow : Window
         }
     }
 
+    private bool _dxvkUiUpdating;
+
+    private void RefreshDxvkCacheStatus()
+    {
+        if (DxvkCacheStatusText == null)
+            return;
+        DxvkCacheStatusText.Text = DxvkPackageService.Default.DescribeCache().Text;
+    }
+
+    /// <summary>Enable ticked or cleared. Ticking with no verified cached copy is the one place besides the
+    /// Fetch button that downloads (an explicit user action, pinned release only); a launch never does.</summary>
+    private async void OnEnableDxvkChanged(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_dxvkUiUpdating)
+            return;
+        bool enable = EnableDxvkCheckBox.IsChecked == true;
+        string acPath = AcClientPathTextBox.Text?.Trim() ?? _settings.AcClientPath;
+        try
+        {
+            if (enable && !DxvkPackageService.Default.IsCacheValid)
+            {
+                AppendActivity($"DXVK enabled - no verified copy yet, fetching the pinned DXVK {DxvkPackageService.Pinned.Version} from github.com...");
+                DxvkFetchResult fetched = await RunDxvkFetchAsync();
+                if (!fetched.Success)
+                {
+                    // Nothing was installed: don't leave the box ticked on a setting that cannot work.
+                    _dxvkUiUpdating = true;
+                    EnableDxvkCheckBox.IsChecked = false;
+                    _dxvkUiUpdating = false;
+                    _settings.EnableDxvk = false;
+                    SaveSettings();
+                    return;
+                }
+            }
+
+            _settings.EnableDxvk = enable;
+            SaveSettings();
+            DxvkPackageService.Default.ApplyToClient(acPath, enable, AppendActivity);
+            RefreshDxvkCacheStatus();
+            AppendActivity(enable
+                ? "DXVK on - relaunch AC clients to load the drop-in d3d9.dll."
+                : "DXVK off - relaunch AC clients to return to the system d3d9.");
+        }
+        catch (Exception ex)
+        {
+            AppendActivity($"DXVK: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private async Task FetchDxvkAsync()
+    {
+        try
+        {
+            AppendActivity($"Fetching the pinned DXVK {DxvkPackageService.Pinned.Version} from github.com...");
+            DxvkFetchResult result = await RunDxvkFetchAsync();
+            if (result.Success && EnableDxvkCheckBox.IsChecked == true)
+            {
+                string acPath = AcClientPathTextBox.Text?.Trim() ?? _settings.AcClientPath;
+                DxvkPackageService.Default.ApplyToClient(acPath, enable: true, AppendActivity);
+                AppendActivity("DXVK applied to the current AC client path (relaunch clients).");
+            }
+        }
+        catch (Exception ex)
+        {
+            AppendActivity($"DXVK fetch failed: {ex.Message}");
+        }
+    }
+
+    private async Task<DxvkFetchResult> RunDxvkFetchAsync()
+    {
+        FetchDxvkButton.IsEnabled = false;
+        try
+        {
+            DxvkFetchResult result = await DxvkPackageService.Default.FetchAsync(new Progress<string>(AppendActivity));
+            RefreshDxvkCacheStatus();
+            return result;
+        }
+        finally
+        {
+            FetchDxvkButton.IsEnabled = true;
+        }
+    }
+
     private void SaveLaunchBehavior(bool appendActivity = true)
     {
         _settings.AllowMultipleClients = AllowMultipleClientsCheckBox.IsChecked == true;
         _settings.SkipIntroVideos = SkipIntroVideosCheckBox.IsChecked == true;
         _settings.SkipLoginLogos = SkipLoginLogosCheckBox.IsChecked == true;
+        _settings.EnableDxvk = EnableDxvkCheckBox.IsChecked == true;
         _settings.AutoLaunch = AutoLaunchHeaderCheckBox.IsChecked == true;
         _settings.AutoInjectAfterLaunch = AutoInjectAfterLaunchCheckBox.IsChecked == true;
         _settings.WatchForAcStart = WatchForAcStartCheckBox.IsChecked == true;
@@ -1907,9 +1995,11 @@ internal partial class MainWindow : Window
         try
         {
             SetOperationState(true);
-            // acclient's own settings (multiple clients, intro videos); nothing a Headless launch reads.
+            // acclient's own settings (multiple clients, intro videos, the opt-in DXVK d3d9.dll);
+            // nothing a Headless launch reads.
             if (accountsToLaunch.Any(a => a.InjectionMode != InjectionMode.Headless))
-                _launchSettings.Apply(acPath, _settings.AllowMultipleClients, _settings.SkipIntroVideos, AppendActivity);
+                _launchSettings.Apply(acPath, _settings.AllowMultipleClients, _settings.SkipIntroVideos,
+                    _settings.EnableDxvk, AppendActivity);
             AppendActivity($"Preparing {launchLabel}.");
             HashSet<string> activeAccountKeys = GetActiveAccountKeys();
 

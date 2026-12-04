@@ -667,7 +667,8 @@ internal sealed class DamageFace : IImGuiPanel
         bool enter = HintInput("##newrule", _newRuleName, p.X, p.Y, nameW, "Name part, e.g. Olthoi…");
         ImGuiNET.ImGui.SetItemTooltip("Every monster whose name contains this. Enter to add.");
         enter |= HintInput("##newexpr", _newRuleExpr, p.X + nameW + 4, p.Y, exprW, "Match expression (optional)…");
-        ImGuiNET.ImGui.SetItemTooltip("Only when this is true as well. Variables: name, range, typeid, maxhp, metastate\nExamples: range>5, maxhp>1000");
+        ImGuiNET.ImGui.SetItemTooltip("Only when this is true as well: it narrows the rule, it never stops attacks (Priority 0 does).\n" +
+            "Variables: name, range, typeid, maxhp, metastate\nExamples: range>5, maxhp>1000, name==\"Olthoi Larvae\"");
         float x = p.X + nameW + exprW + 8;
         if (Button("##ruletarget", PhosphorIcons.Crosshair + " Target", new Vector2(x, p.Y), new Vector2(tgtW, 22), White, EntryBg, EntryBorder))
         {
@@ -1218,7 +1219,7 @@ internal sealed class DamageFace : IImGuiPanel
         {
             t.Prio = own.Priority;
             t.PrioGold = true;
-            t.PrioTip = "This monster's own priority: higher is attacked first (1 = normal). While a higher-priority monster is in range, lower ones wait.";
+            t.PrioTip = "This monster's own priority: higher is attacked first (1 = normal). While a higher-priority monster is in range, lower ones wait.\n0 = never attacked or tracked, even when it attacks you.";
             return;
         }
         Rule? cover = DamageCommands.CoveringRule(_rules.Parsed.Rules, monster);
@@ -1232,7 +1233,7 @@ internal sealed class DamageFace : IImGuiPanel
             return;
         }
         t.Prio = _rules.DefaultRule().Priority;
-        t.PrioTip = "Following Default. A change here gives this monster its own rule (a copy of Default).\nHigher is attacked first (1 = normal).";
+        t.PrioTip = "Following Default. A change here gives this monster its own rule (a copy of Default).\nHigher is attacked first (1 = normal); 0 = never attacked or tracked.";
     }
 
     /// <summary>

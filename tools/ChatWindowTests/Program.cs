@@ -45,6 +45,7 @@ namespace ChatWindowTests
             MinimalParser();
             MinimalSaved();
             MinimalSources();
+            JumpToNewest();
             Console.WriteLine(_fails == 0 ? $"PASS ({_checks} checks)" : $"FAIL: {_fails} of {_checks} checks");
             return _fails == 0 ? 0 : 1;
         }
@@ -257,6 +258,32 @@ namespace ChatWindowTests
             if (view != null)
                 Eq(Regex.Matches(File.ReadAllText(view), @"_selectTab\(").Count, 2,
                     "a view picks a tab in two places only: a click in the tab list, and a tab it created");
+        }
+
+        // ── "N newer": jump to the newest line (ChatView.DrawLines, 2026-12-01) ──
+        // Source scans: the view is ImGui, not compiled here.
+        private static void JumpToNewest()
+        {
+            Case("jump to the newest line");
+            string? path = FindRepoFile(Path.Combine("src", "RynthCore.Engine", "ImGui", "Panels", "ChatView.cs"));
+            Check(path != null, "found ChatView.cs");
+            if (path == null) return;
+            string src = File.ReadAllText(path);
+            int draw = src.IndexOf("public void DrawLines(", StringComparison.Ordinal);
+            Check(draw >= 0, "found DrawLines");
+            if (draw < 0) return;
+            string body = src.Substring(draw);
+            int pending = body.IndexOf("if (_jumpPending)", StringComparison.Ordinal);
+            int begin = body.IndexOf("BeginChild(\"##chat_lines\"", StringComparison.Ordinal);
+            Check(pending >= 0 && begin > pending, "the jump is applied before the list's BeginChild (this frame's scroll, no bounce)");
+            Check(pending >= 0 && body.IndexOf("_stick = true;", pending, StringComparison.Ordinal) is int st && st > pending && st < begin,
+                "a jump follows the newest line again");
+            Check(body.Contains("scrollY < maxY - StickThreshold && !_selDragging", StringComparison.Ordinal),
+                "shown only while scrolled up, never during a drag-select");
+            int guard = body.IndexOf("if (!overJump)", StringComparison.Ordinal);
+            int sel = body.IndexOf("HandleSelection(font,", StringComparison.Ordinal);
+            int menu = body.IndexOf("HandleLineMenu(basePos", StringComparison.Ordinal);
+            Check(guard >= 0 && sel > guard && menu > guard, "a click on the button starts no selection and opens no line menu");
         }
 
         // ── Minimal mode (UI/Data/ChatMinimal.cs, 2026-11-28) ─────────────────

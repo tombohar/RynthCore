@@ -169,12 +169,14 @@ internal sealed unsafe class ChatSource : UiSource<ChatLine[]>
         {
             if (dto.Seq <= _sinceSeq) continue;
             _sinceSeq = dto.Seq;
+            // An NPC's tell is told from a player's by AC's name link, so before the links go.
+            bool npcTell = ChatPlayerText.IsNpcTell(dto.Type, dto.Text);
             string text = StripAcLinks(dto.Text ?? "", out string? linkedName);
             // A plugin's own colour for it (ChatOwnColors), matched by the text as AC printed it,
             // and its own colour runs (offsets into that text: kept only while it's unchanged).
             uint? ownArgb = ChatOwnColors.Lines.Take(dto.Text, dto.Type, Environment.TickCount64, out ChatSpan[]? ownSpans);
             var line = new ChatLine(_nextId++, dto.Ts ?? "", dto.Chan ?? "Other", dto.Type,
-                                    dto.Sender is { Length: > 0 } s ? StripAcLinks(s, out _) : linkedName, text)
+                                    dto.Sender is { Length: > 0 } s ? StripAcLinks(s, out _) : linkedName, text, npcTell)
             {
                 Seq = dto.Seq,
                 OwnArgb = ownArgb,
@@ -1047,7 +1049,7 @@ internal static class ChatModel
 
     // ── Input line (AC's main thread: the WndProc hook) ──────────────────
 
-    private sealed record InputState(string Text, int Cursor, string? Hint);
+    private sealed record InputState(string Text, int Cursor, string? Hint, bool AllSelected = false);
     private static InputState _input = new("", 0, null);
     private static readonly List<string> History = new();
     private static int _historyIndex = -1;
@@ -1058,18 +1060,28 @@ internal static class ChatModel
     public static int InputCursor => Volatile.Read(ref _input).Cursor;
     /// <summary>Shown in the empty input box instead of the usual hint (e.g. "select an NPC first").</summary>
     public static string? InputHint => Volatile.Read(ref _input).Hint;
+    /// <summary>Ctrl+A selected the whole line: the next key typed replaces it.</summary>
+    public static bool InputAllSelected => Volatile.Read(ref _input) is { AllSelected: true, Text.Length: > 0 };
     public static long InputVersion => Interlocked.Read(ref _inputVersion);
 
     /// <summary>Raised on AC's main thread after the input line changes.</summary>
     public static event Action? InputChanged;
 
-    private static void SetInput(string text, int cursor, string? hint)
+    private static void SetInput(string text, int cursor, string? hint, bool allSelected = false)
     {
-        Volatile.Write(ref _input, new InputState(text, Math.Clamp(cursor, 0, text.Length), hint));
+        Volatile.Write(ref _input, new InputState(text, Math.Clamp(cursor, 0, text.Length), hint, allSelected));
         Interlocked.Increment(ref _inputVersion);
         try { InputChanged?.Invoke(); }
         catch (Exception ex) { RynthLog.UI($"ChatModel: InputChanged handler threw {ex.GetType().Name}: {ex.Message}"); }
     }
+
+    /// <summary>The line as ChatInputLine edits it (Ctrl+A's selection included).</summary>
+    private static ChatInputLine Line
+    {
+        get { InputState s = _input; return new ChatInputLine(s.Text, s.Cursor, s.AllSelected); }
+    }
+
+    private static void SetLine(ChatInputLine line) => SetInput(line.Text, line.Cursor, null, line.AllSelected);
 
     /// <summary>Clicking the input box starts typing, like Enter. AC's main thread.</summary>
     public static void BeginTyping()
@@ -1091,24 +1103,18 @@ internal static class ChatModel
             // Ctrl+Backspace arrives as WM_CHAR 0x7F (DEL): it used to go into the line
             // as an invisible character and be sent with it.
             if (c == (char)0x7F) return;
-            InputState s = _input;
             _historyIndex = -1;
-            SetInput(s.Text[..s.Cursor] + c + s.Text[s.Cursor..], s.Cursor + 1, null);
+            SetLine(Line.Type(c));
         };
-        Win32Backend.OnChatBackspace = () =>
-        {
-            InputState s = _input;
-            if (s.Cursor > 0) SetInput(s.Text[..(s.Cursor - 1)] + s.Text[s.Cursor..], s.Cursor - 1, null);
-        };
-        Win32Backend.OnChatDelete = () =>
-        {
-            InputState s = _input;
-            if (s.Cursor < s.Text.Length) SetInput(s.Text[..s.Cursor] + s.Text[(s.Cursor + 1)..], s.Cursor, null);
-        };
-        Win32Backend.OnChatLeft = () => { InputState s = _input; SetInput(s.Text, s.Cursor - 1, null); };
-        Win32Backend.OnChatRight = () => { InputState s = _input; SetInput(s.Text, s.Cursor + 1, null); };
-        Win32Backend.OnChatHome = () => SetInput(_input.Text, 0, null);
-        Win32Backend.OnChatEnd = () => SetInput(_input.Text, _input.Text.Length, null);
+        // After Ctrl+A these replace the whole line (ChatInputLine); a caret key drops the selection.
+        Win32Backend.OnChatBackspace = () => SetLine(Line.Backspace());
+        Win32Backend.OnChatDelete = () => SetLine(Line.Delete());
+        Win32Backend.OnChatLeft = () => SetLine(Line.Left());
+        Win32Backend.OnChatRight = () => SetLine(Line.Right());
+        Win32Backend.OnChatHome = () => SetLine(Line.Home());
+        Win32Backend.OnChatEnd = () => SetLine(Line.End());
+        // Ctrl+A selects the whole line, as AC's own chat box does (report R-20261127-191107-edb8).
+        Win32Backend.OnChatSelectAll = () => SetLine(Line.SelectAll());
         Win32Backend.OnChatUp = () =>
         {
             if (History.Count == 0) return;
@@ -1124,15 +1130,14 @@ internal static class ChatModel
             else { _historyIndex = -1; text = ""; }
             SetInput(text, text.Length, null);
         };
-        // The line has no selection: copy and cut take all of it, paste goes in at the caret.
-        // (Ctrl+C copies the chat's selected text instead when there is some.)
+        // Copy and cut take all of the line; paste goes in at the caret, or replaces the line
+        // after Ctrl+A. (Ctrl+C copies the chat's selected text instead when there is some.)
         Win32Backend.OnChatPaste = () =>
         {
-            InputState s = _input;
-            string text = ChatInputPaste.Insert(s.Text, s.Cursor, GetClipboardText(), out int cursor);
-            if (ReferenceEquals(text, s.Text)) return;
+            ChatInputLine before = Line, after = before.Paste(GetClipboardText());
+            if (after == before) return;
             _historyIndex = -1;
-            SetInput(text, cursor, null);
+            SetLine(after);
         };
         // Text selected in a chat window wins over the input line (ChatView.CopyActiveSelection).
         Win32Backend.OnChatSelectionCopy = RynthCore.Engine.ImGuiBackend.Panels.ChatView.CopyActiveSelection;

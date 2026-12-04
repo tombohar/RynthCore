@@ -483,6 +483,7 @@ internal static class PropertyUpdateHooks
                         // A client release keeps the identify data a while (a server delete,
                         // 0xF747, evicts it): see ReleasedObjectRetention.
                         AppraisalHooks.OnClientRelease(objectId, Environment.TickCount64);
+                        ClientHelperHooks.NotifyObjectGone(objectId);
                     }
                 }
             }

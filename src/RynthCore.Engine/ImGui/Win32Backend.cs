@@ -508,6 +508,8 @@ internal static unsafe class Win32Backend
     public static Action? OnChatCopy;
     /// <summary>Fired on Ctrl+X while capture is active.</summary>
     public static Action? OnChatCut;
+    /// <summary>Fired on Ctrl+A while capture is active: selects the whole input line.</summary>
+    public static Action? OnChatSelectAll;
     /// <summary>
     /// Ctrl+C / Ctrl+Insert, typing in RynthChat or not: copies the text selected in a chat
     /// window and returns true, or returns false when none is selected (then the key does what
@@ -936,6 +938,7 @@ internal static unsafe class Win32Backend
                     if      ((ctrl && vk == 'V') || (shift && !ctrl && vk == VK_INSERT)) { OnChatPaste?.Invoke(); }
                     else if (ctrl && (vk == 'C' || vk == VK_INSERT))                     { if (OnChatSelectionCopy?.Invoke() != true) OnChatCopy?.Invoke(); }
                     else if (ctrl && vk == 'X')                                          { OnChatCut?.Invoke(); }
+                    else if (ctrl && vk == 'A')                                          { OnChatSelectAll?.Invoke(); }
                     else if (vk == VK_RETURN && !IsExtendedKey(lParam))  { ChatCaptureActive = false; _swallowEnterTail = true; PostMessage(_gameHwnd, WM_RYNTHCORE_CHAT, IntPtr.Zero, IntPtr.Zero); }
                     else if (vk == VK_ESCAPE)  { ChatCaptureActive = false; _swallowEnterTail = true; OnChatCancel?.Invoke(); }
                     else if (vk == VK_BACK)    { OnChatBackspace?.Invoke(); }

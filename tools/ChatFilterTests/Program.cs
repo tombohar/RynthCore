@@ -81,6 +81,7 @@ internal static partial class Program
         PlayerChatFeedSimulated();
         PlayerChatViewDrops();
         PlayerChatSettings();
+        NpcTells();
 
         Console.WriteLine();
         Console.WriteLine($"{_checks - _failed}/{_checks} checks passed.");
@@ -356,6 +357,10 @@ internal static partial class Program
         static string? K(int type, string text, string chan = "Chat") => ChatLineColors.KindOf(type, chan, text);
         Check(K(0x02, "Bob says, \"hi\"") == ChatLineColors.Say, "say (0x02)");
         Check(K(0x03, "Bob tells you, \"hi\"") == ChatLineColors.Tell, "tell to you (0x03)");
+        Check(ChatLineColors.KindOf(0x03, "Chat", "Town Crier tells you, \"Hear ye\"", npcTell: true) == ChatLineColors.NpcTell,
+            "a tell from an NPC: its own kind");
+        Check(ChatLineColors.KindOf(0x02, "Chat", "Bob says, \"hi\"", npcTell: true) == ChatLineColors.Say,
+            "the NPC flag only splits tells");
         Check(K(0x04, "You tell Bob, \"hi\"") == ChatLineColors.TellOut, "tell you send (0x04)");
         Check(K(0x12, "Bob says to your allegiance, \"hi\"") == ChatLineColors.Allegiance, "allegiance (0x12)");
         Check(K(0x12, "[Allegiance] Bob says, \"hi\"") == ChatLineColors.Allegiance, "[Allegiance] typed 0x12");
@@ -436,6 +441,11 @@ internal static partial class Program
         Check(ChatLineColors.Resolve(null, null, "Combat", 0x15) == Combat, "combat enemy (0x15): red");
         Check(ChatLineColors.Resolve(null, null, "Combat", 0x16) == 0xFFF57572, "combat self (0x16): light red");
         Check(ChatLineColors.Resolve(null, "tell", "Chat", 0x03) == TellIn, "a tell: yellow");
+        const uint NpcGrey = 0xFFD2D2C8;
+        Check(ChatLineColors.Resolve(null, ChatLineColors.NpcTell, "Chat", 0x03) == NpcGrey,
+            "an NPC's tell: the grey of NPC speech, not the tell yellow");
+        Check(ChatLineColors.EffectiveArgb(ChatLineColors.ChatKinds.First(k => k.Key == ChatLineColors.NpcTell)) == NpcGrey,
+            "the settings show an unset Tells from NPCs as that grey");
         Check(ChatLineColors.Resolve(null, "say", "Chat", 0x02) == White, "speech: white");
         Check(ChatLineColors.Resolve(null, null, "System", 0x05) == Purple, "system: purple");
         Check(ChatLineColors.Resolve(null, "allegiance", "Chat", 0x12) == 0xFFEE921E, "allegiance: orange");
@@ -458,6 +468,18 @@ internal static partial class Program
         Check(ChatLineColors.Resolve(null, null, "Combat", 0x07) == TabMine, "a tab colour the user set wins over AC's");
         Check(ChatLineColors.EffectiveArgb(ChatLineColors.ChatKinds.First(k => k.Key == "emote")) == 0xFFD2D2C8, "other tabs' kinds still AC's (emote grey)");
         Check(ChatLineColors.Resolve(Rule, "tell", "Chat", 0x03) == Rule, "a rule's colour wins over everything");
+        const uint NpcMine = 0xFF203040;
+        ChatLineColors.Set(ChatLineColors.NpcTell, NpcMine);
+        Check(ChatLineColors.Resolve(null, ChatLineColors.NpcTell, "Chat", 0x03) == NpcMine
+            && ChatLineColors.Resolve(null, "tell", "Chat", 0x03) == Mine, "NPC and player tells each take their own colour");
+        Dictionary<string, string>? saved = ChatLineColors.ToJson();
+        ChatLineColors.ResetAll();
+        ChatLineColors.Load(saved);
+        Check(ChatLineColors.Get(ChatLineColors.NpcTell) == NpcMine && saved!.ContainsKey("npcTell"),
+            "Tells from NPCs is saved as \"npcTell\" and loaded back");
+        ChatLineColors.Load(new Dictionary<string, string> { ["NPCTELL"] = "#112233" });
+        Check(ChatLineColors.SetKeys.Contains("npcTell") && ChatLineColors.Get("npcTell") == 0xFF112233,
+            "any case in the file: the listed spelling");
         ChatLineColors.ResetAll();
     }
 

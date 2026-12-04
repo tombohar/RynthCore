@@ -1321,6 +1321,16 @@ internal static unsafe class DX9Backend
         }
     }
 
+    /// <summary>AC's 3D view viewport from the last EndScene (D3D9/GameViewFit). AC's render thread.</summary>
+    public static bool TryGetSceneViewport(out int x, out int y, out int width, out int height)
+    {
+        x = (int)_sceneViewport.X;
+        y = (int)_sceneViewport.Y;
+        width = (int)_sceneViewport.Width;
+        height = (int)_sceneViewport.Height;
+        return _hasSceneViewport;
+    }
+
     /// <summary>
     /// <see cref="RenderNav3D(IntPtr)"/>; with <paramref name="sceneViewport"/> (AC's UI
     /// pass) the markers draw in AC's 3D view viewport (from the last EndScene) when the

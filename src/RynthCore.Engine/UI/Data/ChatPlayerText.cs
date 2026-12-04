@@ -5,6 +5,9 @@
 //  Roleplay / Society channels, and a server's network rooms. Not combat,
 //  spell words, system, loot or plugin output.
 //
+//  A tell from an NPC is not player chat (2026-12-02, IsNpcTell): ChatLine
+//  is told so by ChatSource, which still has AC's name links to go by.
+//
 //  Two things use it:
 //    • the Channels tab shows every player line, not only the channel ones
 //      ("Channels shows all player chat" in the chat settings, on by default);
@@ -47,6 +50,25 @@ internal static class ChatPlayerText
         // A room line that arrived as another type: "[Room] Name@world says, \"...\"" (a server's
         // network rooms), "[Patron] Bob says, \"...\"", "You say to ..., \"...\"".
         return LooksLikeSpeech(text);
+    }
+
+    /// <summary>
+    /// True for a tell an NPC sent you (2026-12-02). The server sends NPC and player tells alike
+    /// (ChatMessageType Tell, 0x03); the client tells them apart by the sender's id and links the
+    /// name only for a player (0x50000001-0x6FFFFFFF; ClientCommunicationSystem::Handle_Communication::
+    /// HearDirectSpeech at 0x00572370): "&lt;Tell:IIDString:id:Bob&gt;Bob&lt;\Tell&gt; tells you, \"...\""
+    /// against "Town Crier tells you, \"...\"". So it needs the text as AC printed it, before
+    /// ChatSource takes the links out. An NPC's tell is not player chat, and has its own colour.
+    /// The RynthChat plugin has the same rule (ChatClassifier.IsNpcTell); keep the two the same.
+    /// </summary>
+    public static bool IsNpcTell(int chatType, string? rawText)
+    {
+        if (chatType != 0x03 || string.IsNullOrEmpty(rawText)) return false;
+        string text = rawText.TrimStart();
+        if (text.StartsWith("<Tell:", StringComparison.Ordinal)) return false;
+        int at = text.IndexOf(" tells you, \"", StringComparison.Ordinal);
+        // "Name tells you, \"": a name before it, with no quote in it (not words quoted in a message).
+        return at > 0 && text.IndexOf('"', 0, at) < 0;
     }
 
     /// <summary>

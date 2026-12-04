@@ -19,6 +19,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\RynthCore.Engine\UI\Data\SpellBarModel.cs" Link="Engine\SpellBarModel.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\SpellbarHidePolicy.cs" Link="Engine\SpellbarHidePolicy.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\ItemSpellText.cs" Link="Engine\ItemSpellText.cs" />
   </ItemGroup>
 
 </Project>

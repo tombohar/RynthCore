@@ -397,7 +397,8 @@ internal sealed class DamageDetailFace : IImGuiPanel
             }
             else _prioSeen = int.MinValue;   // not a number: show the saved value again
         }
-        ImGuiNET.ImGui.SetItemTooltip("Target priority: while a higher-priority monster is in range it is attacked first, always (1 = normal). Enter to save.");
+        ImGuiNET.ImGui.SetItemTooltip("Target priority: while a higher-priority monster is in range it is attacked first, always (1 = normal).\n" +
+            "0 = never attacked or tracked, even when it attacks you. Enter to save.");
 
         // Damage type and Extra vuln
         ImGuiNET.ImGui.SameLine(0, 14);
@@ -460,8 +461,10 @@ internal sealed class DamageDetailFace : IImGuiPanel
                 string typed = Utf8(_exprBuf).Trim();
                 if (typed != expr) DamageCommands.EditRule(name, r => r.MatchExpression = typed);
             }
-            ImGuiNET.ImGui.SetItemTooltip("Only when this is true as well (empty = by name only). Enter to save.\n" +
-                "Variables: name, range, typeid, maxhp, metastate, true, false\nExamples: range>5, maxhp>1000");
+            ImGuiNET.ImGui.SetItemTooltip("Only when this is true as well (empty = by name only). It narrows which monsters the rule covers;\n" +
+                "it never stops attacks by itself (Priority 0 does). Enter to save.\n" +
+                "Variables: name, range, typeid, maxhp, metastate, true, false\n" +
+                "Examples: range>5, maxhp>1000, name==\"Olthoi Larvae\" (quote a name with spaces)");
         }
 
         ToggleRow("Shapes", DamageCommands.ShapeDefs, view, name);

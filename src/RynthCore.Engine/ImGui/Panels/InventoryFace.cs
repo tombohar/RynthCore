@@ -1318,6 +1318,8 @@ internal sealed partial class InventoryFace : IImGuiPanel
         var lines = new List<string>(6);
         if (it.Stack > 1)
             lines.Add(it.MaxStack > 1 ? $"Stack {it.Stack:N0} of {it.MaxStack:N0}" : $"Stack {it.Stack:N0}");
+        if (it.MaxUses > 0)
+            lines.Add(it.IsSalvage ? $"{it.Uses:N0} units" : $"{it.Uses:N0} of {it.MaxUses:N0} uses left");
         lines.Add($"Value {it.Value:N0}    Burden {it.Burden:N0}");
         if (it.Workmanship > 0)
             lines.Add("Workmanship " + it.Workmanship.ToString("0.##", CultureInfo.InvariantCulture));

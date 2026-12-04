@@ -131,6 +131,9 @@ internal sealed class RynthAiSettings
     public int StaminaToHealthAt { get; set; } = 30;
     public int StaminaToHealthMinStamina { get; set; } = 20;
     public bool StopMacroOnDeath { get; set; }
+    // RynthAi Leave Game On Death (2026-12-02): 0 off, 1 log out, 2 exit the game. Null until RynthAi sends it;
+    // a save sends null back, which RynthAi leaves alone.
+    public int? LeaveGameOnDeath { get; set; }
     // RynthAi Recall On Death: 0 off, 1 cast DeathRecallSpellId, 2 use the item named DeathRecallItem.
     // An older RynthAi ignores them.
     public int DeathRecallMode { get; set; }
@@ -756,6 +759,7 @@ internal static class SettingsSchema
     // RynthAi OutdoorHuntPick: 0 = nearest monster, 1 = biggest pack, 2 = most XP.
     public static readonly string[] OutdoorHuntPicks = { "Nearest monster", "Biggest pack", "Most XP" };
     public static readonly string[] DeathRecallModes = { "Off", "Cast a recall spell", "Use a recall item" };
+    public static readonly string[] LeaveGameOnDeathModes = { "Off", "Log out", "Exit the game" };
 
     // The nav editor's recall spells. Filled with "Spell N (N)" and named from the client's spell
     // table as it loads: the combo reads this array every frame, and RecallSpellIndex refreshes it.
@@ -1337,6 +1341,10 @@ internal static class SettingsSchema
                 "When acid or lava hurts you, stop everything (combat, buffs, healing, looting)\nand walk back out the way you came. The spot is remembered so the patrol avoids it.\nTurn off for a character that walks through acid on purpose."),
             Bool("Stop Macro On Death", s => s.StopMacroOnDeath, (s, v) => s.StopMacroOnDeath = v,
                 "Stop the macro when you die. Off by default: most metas run back on their own."),
+            Combo("Leave Game On Death", LeaveGameOnDeathModes, s => Math.Clamp(s.LeaveGameOnDeath ?? 0, 0, LeaveGameOnDeathModes.Length - 1), (s, v) => s.LeaveGameOnDeath = v,
+                "After a death while the macro runs, once you are back at the lifestone: stop the macro and\n" +
+                "log out, or close the game. For a character left running on its own. Off by default.")
+                with { VisibleWhen = s => s.LeaveGameOnDeath.HasValue },
             Bool("Stop Macro On No Components", s => s.StopMacroOnNoComponents, (s, v) => s.StopMacroOnNoComponents = v,
                 "Stop the macro after 3 \"missing components\" failures within a minute."),
             Bool("Show No Components Warning", s => s.ShowNoComponentsWarning ?? true, (s, v) => s.ShowNoComponentsWarning = v,

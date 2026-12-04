@@ -24,6 +24,7 @@ internal static class Program
         RewriteCases();
         PasteClean();
         PasteInsert();
+        SelectAll();
         EmoteLines();
         MeAndAtCommands();
         SlashEmotes();
@@ -171,6 +172,36 @@ internal static class Program
         string pair = new string('a', ChatInputPaste.MaxLineChars - 2);
         r = ChatInputPaste.Insert(pair, pair.Length, "b\U0001F600c", out c);   // room for "b" + half the pair
         Check(r == pair + "b" && c == pair.Length + 1, "never splits a surrogate pair");
+    }
+
+    // ── Ctrl+A (report R-20261127-191107-edb8) ─────────────────────────────
+
+    private static void SelectAll()
+    {
+        Case("input line: Ctrl+A selects it all; the next key replaces it");
+        var line = new ChatInputLine("/a hello all", 5, false);
+        var all = line.SelectAll();
+        Check(all.HasSelection && all.Text == line.Text && all.Cursor == line.Text.Length, "selected, caret at the end");
+        Check(all.Type('x') == new ChatInputLine("x", 1, false), "typing replaces the whole line");
+        Check(all.Backspace() == ChatInputLine.Empty && all.Delete() == ChatInputLine.Empty, "Backspace / Delete clear it");
+        Check(all.Paste("hi\r\nthere") == new ChatInputLine("hi there", 8, false), "a paste replaces it");
+        Check(all.Paste("\r\n") == all && all.Paste(null) == all, "nothing to paste: still selected");
+        Check(all.Left() == new ChatInputLine(line.Text, 0, false), "Left: caret to the start, selection gone");
+        Check(all.Right() == new ChatInputLine(line.Text, line.Text.Length, false), "Right: caret to the end");
+        Check(!all.Home().AllSelected && all.Home().Cursor == 0 && !all.End().AllSelected, "Home / End drop it too");
+        Check(!ChatInputLine.Empty.SelectAll().HasSelection, "an empty line: nothing selected");
+        Check(ChatInputLine.Empty.SelectAll().Type('a') == new ChatInputLine("a", 1, false), "then typing is typing");
+
+        Case("input line: edits without a selection are as before");
+        Check(line.Type('X') == new ChatInputLine("/a heXllo all", 6, false), "type at the caret");
+        Check(line.Backspace() == new ChatInputLine("/a hllo all", 4, false), "Backspace before the caret");
+        Check(line.Delete() == new ChatInputLine("/a helo all", 5, false), "Delete after the caret");
+        Check(new ChatInputLine("ab", 0, false).Backspace() == new ChatInputLine("ab", 0, false), "Backspace at the start: no change");
+        Check(new ChatInputLine("ab", 2, false).Delete() == new ChatInputLine("ab", 2, false), "Delete at the end: no change");
+        Check(line.Left().Cursor == 4 && line.Right().Cursor == 6, "Left / Right move one");
+        Check(new ChatInputLine("ab", 0, false).Left().Cursor == 0 && new ChatInputLine("ab", 2, false).Right().Cursor == 2, "and stop at the ends");
+        Check(line.Paste("XY") == new ChatInputLine("/a heXYllo all", 7, false), "paste at the caret");
+        Check(new ChatInputLine("ab", 99, false).Type('c') == new ChatInputLine("abc", 3, false), "a caret past the end is clamped");
     }
 
     // ── emotes (ChatLineRoute.cs) ───────────────────────────────────────────

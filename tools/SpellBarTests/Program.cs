@@ -18,8 +18,26 @@ internal static class Program
         Grid();
         PolicyAlone();
         WindowModel();
+        ItemSpells();
         Console.WriteLine($"{_checks} check(s), {_failed} failed.");
         return _failed == 0 ? 0 : 1;
+    }
+
+    // ── An item's spells vs the buffs cast on it (#rynth-issues 2026-12-01) ──
+
+    private static void ItemSpells()
+    {
+        string Name(uint id) => id switch { 2149 => "Blessing of the Blade Turner", 4407 => "Acid Bane VI", 1 => "Strength", _ => "spell " + id };
+        const uint Cast = ItemSpellText.CastOnItemFlag;
+        var l = ItemSpellText.Lines(new uint[] { 2149, 4407 | Cast, 1 | Cast }, 3, Name);
+        Check(l.Count == 2 && l[0] == "Spells: Blessing of the Blade Turner" && l[1] == "Buffs on it: Acid Bane VI, Strength",
+            "a worn shirt: its own spell, then the banes cast on it, on their own line");
+        l = ItemSpellText.Lines(new uint[] { 4407 | Cast }, 1, Name);
+        Check(l.Count == 1 && l[0] == "Buffs on it: Acid Bane VI", "only buffs: no empty Spells line");
+        l = ItemSpellText.Lines(new uint[] { 2149, 0x00010000 | 2149 }, 2, Name);
+        Check(l.Count == 1 && l[0] == "Spells: Blessing of the Blade Turner", "the layer in the high word is ignored; a spell is listed once");
+        Check(ItemSpellText.Lines(new uint[] { 2149 }, 0, Name).Count == 0, "count 0: no lines");
+        Check(ItemSpellText.IsCastOnItem(4407 | Cast) && !ItemSpellText.IsCastOnItem(4407), "the flag is ACE's 0x80000000");
     }
 
     private static void Check(bool ok, string what)

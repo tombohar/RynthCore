@@ -753,7 +753,16 @@ internal static class AvaloniaOverlay
                 StringComparison.Ordinal);
             UseCustomSkiaBridge = customBridgeRequested || (UseAnglePreferredBridge && !customBridgeDisabled);
 
-            if (UseAnglePreferredBridge)
+            // DXVK / a drop-in d3d9: shared D3D9Ex HANDLEs are unreliable there - stay on the software
+            // (CreateTexture + LockRect) bridge. If d3d9.dll is not loaded yet the probe says no and
+            // D3D9Bootstrapper applies the same policy as soon as it is.
+            if (D3D9.DxvkDetection.EnsureProbed() || D3D9.DxvkDetection.IsNonSystemD3d9)
+            {
+                UseAnglePreferredBridge = false;
+                UseCustomSkiaBridge = false;
+                D3D9.DxvkDetection.ApplyOverlayPolicy();
+            }
+            else if (UseAnglePreferredBridge)
                 OverlaySurfaceBridge.UseAngleStub();
             else
                 OverlaySurfaceBridge.UseSoftwareFallback();

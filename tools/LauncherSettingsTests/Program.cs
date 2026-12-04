@@ -11,7 +11,7 @@ namespace LauncherSettingsTests;
 /// RynthCore and Decal, read with JsonStringEnumConverter, so "DecalBridge" makes the whole
 /// appsettings.json unreadable for it.
 /// </summary>
-internal static class Program
+internal static partial class Program
 {
     private static int _checks, _failed;
     private static string _dir = "";
@@ -20,8 +20,12 @@ internal static class Program
     private static string Bak => Main_ + ".bak";
     private static string Sidecar => Path.Combine(_dir, DecalAccountModes.FileName);
 
-    private static int Main()
+    private static int Main(string[] args)
     {
+        // Copies of this program started by the cross-process DXVK scenario.
+        if (args.Length == 4 && args[0] == "--dxvk-child")
+            return DxvkChild(args[1], args[2], args[3]);
+
         string root = Path.Combine(Path.GetTempPath(), "rc-launcher-settings-tests-" + Guid.NewGuid().ToString("N"));
         try
         {
@@ -698,6 +702,8 @@ internal static class Program
                 UserPrefsSwapRecovery.Recover(swap, true, true, null, DateTime.Now);
                 Check(!File.Exists(swap.LivePath), "live file removed so the game writes its defaults");
             });
+
+            RunDxvkScenarios(root);
 
             // A kill while createdump.exe / WerFault.exe writes a client's crash dump cuts the dump
             // short; the launcher's kills wait for the writer, then Grace more, at most MaxHold.
