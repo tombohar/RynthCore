@@ -872,6 +872,13 @@ public static class EntryPoint
                 }
                 RunInitStep(name, action);
             }
+            // The device Reset hook goes in as soon as AC's device exists (login screens), so its
+            // full screen fallback is there for the world-entry Reset (2026-12-04, DeviceResetHook).
+            Step("device Reset hook (full screen fallback)", () =>
+            {
+                if (Plugins.EngineSettings.EnableD3D9Hook)
+                    D3D9.DeviceResetHook.StartEarlyWatch();
+            });
             Step("RynthAi action hooks", ClientActionHooks.Initialize);
             Step("client helper hooks", () => ClientHelperHooks.Probe());
             Step("login lifecycle hooks", LoginLifecycleHooks.Initialize);

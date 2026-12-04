@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Offline checks for the full screen fallback's rules (2026-12-04):
+    src\RynthCore.Engine\D3D9\FullscreenFallbackPolicy.cs, compiled in. When a refused exclusive
+    Reset is retried borderless, when a later one goes borderless at once, and how the borderless
+    presentation parameters are made from AC's (AC's own copy untouched). No AC, no D3D.
+    Run: dotnet run -c Release   (exit 0 = pass, 1 = fail)
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RootNamespace>FullscreenFallbackTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\RynthCore.Engine\D3D9\FullscreenFallbackPolicy.cs" Link="Engine\FullscreenFallbackPolicy.cs" />
+  </ItemGroup>
+
+</Project>
