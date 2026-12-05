@@ -23,6 +23,7 @@ internal static unsafe class Program
         BrowserGate();
         Redact();
         Visibility();
+        FullScreen();
         Layout();
         Profile();
         ApiRules();
@@ -170,6 +171,26 @@ internal static unsafe class Program
         Eq(WebPanelWindowPolicy.Visible(true, false, false, true), false, "dead game hides");
         Eq(WebPanelWindowPolicy.Visible(true, true, false, false), false, "invisible game hides");
         Eq(WebPanelWindowPolicy.Visible(false, false, true, false), false, "closed beats everything");
+    }
+
+    private static void FullScreen()
+    {
+        Case("FullScreen (R-20261205-041513-c60e)");
+        Eq(WebPanelWindowPolicy.CanShowOverGame(false), true, "windowed or borderless: the panel shows over the game");
+        Eq(WebPanelWindowPolicy.CanShowOverGame(true), false, "exclusive full screen: never over the game (it would minimise it)");
+        Eq(WebPanelWindowPolicy.BrowserFallbackFor(WebPanelCode.FullScreen), true, "full screen may fall back to the browser");
+        Eq(WebPanelWindowPolicy.BrowserFallbackFor(WebPanelCode.RuntimeMissing), true, "runtime missing still falls back");
+        Eq(WebPanelWindowPolicy.BrowserFallbackFor(WebPanelCode.CreateFailed), true, "create failed still falls back");
+        Eq(WebPanelWindowPolicy.BrowserFallbackFor(WebPanelCode.ProcessFailed), false, "a crash after loading never re-opens a spent link");
+        Eq(WebPanelWindowPolicy.BrowserFallbackFor(WebPanelCode.UrlNotAllowed), false, "a refused URL never goes to the browser");
+        Eq((int)WebPanelCode.FullScreen, -10, "append only: FullScreen is -10");
+        string opened = WebPanelWindowPolicy.FallbackChat(WebPanelCode.FullScreen, true);
+        Check(opened.Contains("full screen") && opened.Contains("web browser") && opened.Contains("Borderless Windowed"), "the full screen line says why and what to do: " + opened);
+        Check(!WebPanelWindowPolicy.FallbackChat(WebPanelCode.FullScreen, false).Contains("opened in your web browser"), "no browser: never claims it opened");
+        Eq(WebPanelWindowPolicy.FallbackChat(WebPanelCode.RuntimeMissing, true),
+            "[RynthCore] The in-game browser could not start (WebView2 runtime not installed); opened the page in your web browser.", "the old lines are unchanged");
+        Eq(WebPanelWindowPolicy.FallbackChat(WebPanelCode.CreateFailed, false),
+            "[RynthCore] The in-game browser could not start (it failed to start), and your web browser did not open.", "the old lines are unchanged (2)");
     }
 
     private static void Layout()

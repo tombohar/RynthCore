@@ -27,6 +27,7 @@ public static unsafe class PayloadEntry
     public static void SetBrowserFails(bool fails) => _env!.BrowserFails = fails;
     public static void SetBrowserDelay(int ms) => _env!.BrowserDelayMs = ms;
     public static void SetWorld(string world) => _env!.World = world;
+    public static void SetExclusiveFullscreen(bool on) => _env!.ExclusiveFullscreen = on;
 
     /// <summary>The engine's WebPanelApi.Open path: read the caller's struct, then the host.</summary>
     public static int Open(IntPtr nativeArgs)
@@ -114,11 +115,13 @@ public static unsafe class PayloadEntry
         public volatile bool BrowserFails; // OpenInBrowser returns false without recording a call
         public volatile int BrowserDelayMs; // OpenInBrowser sleeps first (a slow ShellExecute)
         public volatile string World = "Harness World";
+        public volatile bool ExclusiveFullscreen;
 
         public IntPtr GameHwnd { get; }
         public string RuntimeDir { get; }
         public string LocalAppData { get; }
         public string WorldName => World;
+        public bool GameExclusiveFullscreen => ExclusiveFullscreen;
         public void Log(string line) => _log(line);
         public void Chat(string line) => _chat(line);
         public bool OpenInBrowser(string url)

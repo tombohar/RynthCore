@@ -1160,6 +1160,9 @@ internal enum WebPanelCode
 {
     Queued = 1, AlreadyClosed = 0, BadArgs = -1, UrlNotAllowed = -2, NoGameWindow = -3,
     Unavailable = -4, ShuttingDown = -5, StaleHandle = -6, RuntimeMissing = -7, CreateFailed = -8, ProcessFailed = -9,
+    // 2026-12-05: the game is in exclusive full screen, where a window over it minimises the game. With
+    // FallbackToBrowser the engine opened the page in the system browser instead (OpenedInBrowser says so).
+    FullScreen = -10,
 }
 
 /// <summary>v94 WebPanelStateNative.Status values. Append only.</summary>

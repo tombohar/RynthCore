@@ -30,6 +30,8 @@ internal sealed class EngineWebPanelEnvironment : IWebPanelEnvironment
 
     public string WorldName => Compatibility.AccountHooks.TryGetWorldName(out string name) ? name : "";
 
+    public bool GameExclusiveFullscreen => D3D9.DeviceResetHook.ExclusiveFullscreen;
+
     public void Log(string line) => RynthLog.Info("WebPanel: " + line);
 
     public void Chat(string line) => Compatibility.ClientHelperHooks.WriteToChat(line, 1);

@@ -17,6 +17,7 @@ internal static class SmartBoxHooks
     private const uint VectorUpdateOpcode = 0x0000F74E;
     private const uint UpdateObjectOpcode = 0x0000F7DB;
     private const uint ServerObjectDeleteOpcode = 0x0000F747;
+    private const uint InventoryRemoveObjectOpcode = 0x00000024;   // [opcode][objectId]: it left the inventory
     private const uint PlayerTeleportOpcode = 0x0000F751;
 
     // ACSmartBox::DispatchSmartBoxEvent
@@ -145,8 +146,15 @@ internal static class SmartBoxHooks
             //  0xF751 PlayerTeleport: a teleport starts, so queued game actions hold for the
             //   settle window from this moment (WorldTransitionState), whatever the per-tick
             //   teleport_in_progress sample catches.
+            //  Both 0xF747 and 0x0024 InventoryRemoveObject: an item that was on is gone (an arrow
+            //   stack shot to nothing), so the wield record drops it (R-20261203-043816-51ab).
             if (info.Opcode == ServerObjectDeleteOpcode && info.RawObjectId != 0)
+            {
                 AutoIdService.OnServerDelete(info.RawObjectId);
+                EquipmentTracker.OnGone(info.RawObjectId, "deleted");
+            }
+            else if (info.Opcode == InventoryRemoveObjectOpcode && info.RawObjectId != 0)
+                EquipmentTracker.OnGone(info.RawObjectId, "removed from the inventory");
             else if (info.Opcode == PlayerTeleportOpcode)
                 PlayerLifecycleLog.OnTeleportMessage();
 

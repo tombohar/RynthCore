@@ -47,6 +47,16 @@ internal static unsafe class DeviceResetHook
 
     // d3d9 refused an exclusive full screen Reset in this process: later ones go borderless at once.
     private static volatile bool _exclusiveRefused;
+    // AC's last good Reset left the device in exclusive full screen (not the borderless fallback).
+    private static volatile bool _exclusiveNow;
+
+    /// <summary>
+    /// True while AC's device is in exclusive full screen, as its last successful Reset left it (the
+    /// world-entry Reset, and again after each alt-tab back). False for windowed or borderless, and before
+    /// the first Reset this hook saw. Any thread. The web panel reads it: a window over an exclusive full
+    /// screen game takes the foreground, and Windows minimises the game (report R-20261205-041513-c60e).
+    /// </summary>
+    public static bool ExclusiveFullscreen => _exclusiveNow;
     private static int _borderlessResets;
 
     /// <summary>
@@ -151,15 +161,16 @@ internal static unsafe class DeviceResetHook
             {
                 try { RynthLog.D3D9($"DeviceResetHook: Reset #{n}: full screen {Size(presentationParameters)} as a borderless window (d3d9 refused exclusive earlier){howAtOnce} = 0x{hrAtOnce:X8}."); } catch { }
             }
-            if (hrAtOnce >= 0) return hrAtOnce;
+            if (hrAtOnce >= 0) { _exclusiveNow = false; return hrAtOnce; }
             // Borderless failed too: AC's own request, as before the fallback.
         }
 
         int hr = _original!(device, presentationParameters);
         if (n <= 20 || hr < 0)
         {
-            try { RynthLog.D3D9($"DeviceResetHook: Reset #{n} returned 0x{hr:X8}."); } catch { }
+            try { RynthLog.D3D9($"DeviceResetHook: Reset #{n} returned 0x{hr:X8}{(hr >= 0 && exclusive ? " (exclusive full screen)" : "")}."); } catch { }
         }
+        if (hr >= 0) _exclusiveNow = exclusive;
 
         if (FullscreenFallbackPolicy.ShouldRetryBorderless(hr, exclusive))
         {
@@ -173,7 +184,7 @@ internal static unsafe class DeviceResetHook
                     : $"DeviceResetHook: d3d9 refused exclusive full screen {Size(presentationParameters)} (0x{hr:X8}), and the borderless window too{how} (0x{hrB:X8}); AC gets its own error.");
             }
             catch { }
-            if (hrB >= 0) return hrB;
+            if (hrB >= 0) { _exclusiveNow = false; return hrB; }
         }
         return hr;
     }

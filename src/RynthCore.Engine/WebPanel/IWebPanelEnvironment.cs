@@ -16,6 +16,8 @@ internal interface IWebPanelEnvironment
     string LocalAppData { get; }
     /// <summary>"" when unknown.</summary>
     string WorldName { get; }
+    /// <summary>The game's device is in exclusive full screen (the engine: DeviceResetHook). Any thread.</summary>
+    bool GameExclusiveFullscreen { get; }
     /// <summary>Only ever given WebPanelUrlPolicy.Redact()ed URLs or hosts.</summary>
     void Log(string line);
     /// <summary>Any thread.</summary>

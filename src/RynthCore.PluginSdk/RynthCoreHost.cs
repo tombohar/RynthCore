@@ -1188,19 +1188,33 @@ public readonly unsafe struct RynthCoreHost
     /// from the server's wield / contain / drop messages. False when the engine doesn't have it or
     /// can't start yet (no player). Any thread.
     /// </summary>
+    // A guard on the re-reads only: a character has about 25 equip slots.
+    private const int MaxWieldedRead = 1 << 16;
+
     public bool TryGetWieldedItems(out (uint Id, uint Location)[] items)
     {
         items = Array.Empty<(uint, uint)>();
         if (!HasGetWieldedItems) return false;
-        const int Max = 64;
-        uint* ids = stackalloc uint[Max];
-        uint* locs = stackalloc uint[Max];
-        int n = ((delegate* unmanaged[Cdecl]<uint*, uint*, int, int>)_api.GetWieldedItemsFn)(ids, locs, Max);
-        if (n < 0) return false;
-        var list = new (uint, uint)[n];
-        for (int i = 0; i < n; i++) list[i] = (ids[i], locs[i]);
-        items = list;
-        return true;
+        // No fixed cap: the engine writes at most the room given and drops the rest, so a full buffer is
+        // read again with more room. With a fixed 64, an engine that kept used-up arrow stacks had 64+
+        // entries after 38 h of archery and the stack really on was cut off (R-20261203-043816-51ab), and
+        // a weapon in hand read as not wielded and was taken off at each macro start (R-20261205-201024-4d2a).
+        var fn = (delegate* unmanaged[Cdecl]<uint*, uint*, int, int>)_api.GetWieldedItemsFn;
+        for (int room = 64; ; room *= 4)
+        {
+            var ids = new uint[room];
+            var locs = new uint[room];
+            int n;
+            fixed (uint* pi = ids)
+            fixed (uint* pl = locs)
+                n = fn(pi, pl, room);
+            if (n < 0) return false;
+            if (n >= room && room < MaxWieldedRead) continue;
+            var list = new (uint, uint)[n];
+            for (int i = 0; i < n; i++) list[i] = (ids[i], locs[i]);
+            items = list;
+            return true;
+        }
     }
 
     public bool TryGetServerStateJson(out string json)

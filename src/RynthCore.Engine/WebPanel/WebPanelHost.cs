@@ -491,6 +491,13 @@ internal sealed unsafe class WebPanelHost
             : WebPanelWindowPolicy.Default(r.WidthPercent, r.HeightPercent);
         _pendingUrl = r.Url;
         if (_windowFailed) { Fail(handle, WebPanelCode.CreateFailed, "no panel window", allowFallback: true); return; }
+        // Exclusive full screen: showing the panel would minimise the game (and the panel with it). Before
+        // anything is created or navigated, so a one-time link is still unspent for the browser.
+        if (!WebPanelWindowPolicy.CanShowOverGame(_env.GameExclusiveFullscreen))
+        {
+            Fail(handle, WebPanelCode.FullScreen, "the game is in exclusive full screen", allowFallback: true);
+            return;
+        }
 
         if (_needsRecreate || (_profileFolder != null && !string.Equals(_profileFolder, r.ProfileFolder, StringComparison.OrdinalIgnoreCase)))
             TearDownWebView();
@@ -869,7 +876,7 @@ internal sealed unsafe class WebPanelHost
             else
             {
                 WebPanelRequest? r = _req;
-                if (allowFallback && r != null && (code == WebPanelCode.RuntimeMissing || code == WebPanelCode.CreateFailed)
+                if (allowFallback && r != null && WebPanelWindowPolicy.BrowserFallbackFor(code)
                     && (r.Flags & FlagFallback) != 0 && _navCount == 0 && WebPanelUrlPolicy.IsBrowserSafe(r.Url))
                 {
                     // Failed is published only together with the fallback's outcome (below): a plugin polling in
@@ -887,7 +894,11 @@ internal sealed unsafe class WebPanelHost
         if (ignored) { SafeLog($"panel failure after close or supersede, panel left as it is: {code} ({reason})"); return; }
         HidePanel();
         SafeLog($"panel failed: {code} ({reason})");
-        if (!fallback) return;
+        if (!fallback)
+        {
+            if (code == WebPanelCode.FullScreen) SafeChat(WebPanelWindowPolicy.FullScreenNoFallbackChat);
+            return;
+        }
         bool ok = false;
         try { ok = _env.OpenInBrowser(url); } catch { }
         // One lock: Failed, the error and (only when the browser opened) the flag become visible together, and only
@@ -902,10 +913,7 @@ internal sealed unsafe class WebPanelHost
             }
         }
         SafeLog((ok ? "fallback: opened in the system browser: " : "fallback: the system browser did not open: ") + WebPanelUrlPolicy.Redact(url));
-        string why = code == WebPanelCode.RuntimeMissing ? "WebView2 runtime not installed" : "it failed to start";
-        SafeChat(ok
-            ? "[RynthCore] The in-game browser could not start (" + why + "); opened the page in your web browser."
-            : "[RynthCore] The in-game browser could not start (" + why + "), and your web browser did not open.");
+        SafeChat(WebPanelWindowPolicy.FallbackChat(code, ok));
     }
 
     private void Show()

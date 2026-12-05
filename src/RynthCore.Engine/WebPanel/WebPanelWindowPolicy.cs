@@ -23,6 +23,36 @@ internal static class WebPanelWindowPolicy
     public static bool Visible(bool open, bool gameAlive, bool gameIconic, bool gameVisible)
         => open && gameAlive && !gameIconic && gameVisible;
 
+    /// <summary>
+    /// Whether the panel may open over the game. Not over exclusive full screen: the panel takes the
+    /// foreground, Windows minimises the game, and the panel (shown only over a shown game) hides with it,
+    /// so the player is left on the desktop with nothing (report R-20261205-041513-c60e).
+    /// </summary>
+    public static bool CanShowOverGame(bool gameExclusiveFullscreen) => !gameExclusiveFullscreen;
+
+    /// <summary>The failures a FallbackToBrowser open may send to the system browser (before any navigation).</summary>
+    public static bool BrowserFallbackFor(Plugins.WebPanelCode code)
+        => code is Plugins.WebPanelCode.RuntimeMissing or Plugins.WebPanelCode.CreateFailed or Plugins.WebPanelCode.FullScreen;
+
+    /// <summary>The chat line after a failure that fell back to the browser (<paramref name="opened"/>: it opened).</summary>
+    public static string FallbackChat(Plugins.WebPanelCode code, bool opened)
+    {
+        if (code == Plugins.WebPanelCode.FullScreen)
+            return opened
+                ? "[RynthCore] Asheron's Call is in full screen, where the in-game browser can't show, so the page opened in your web browser. "
+                  + "To keep pages inside the game, play windowed: turn full screen off in AC's options, then Settings > Game Client > Borderless Windowed fills the screen."
+                : "[RynthCore] Asheron's Call is in full screen, where the in-game browser can't show, and your web browser did not open. "
+                  + "Play windowed (turn full screen off in AC's options) to use it.";
+        string why = code == Plugins.WebPanelCode.RuntimeMissing ? "WebView2 runtime not installed" : "it failed to start";
+        return opened
+            ? "[RynthCore] The in-game browser could not start (" + why + "); opened the page in your web browser."
+            : "[RynthCore] The in-game browser could not start (" + why + "), and your web browser did not open.";
+    }
+
+    /// <summary>The chat line when a full screen open has no browser fallback to take.</summary>
+    public const string FullScreenNoFallbackChat =
+        "[RynthCore] Asheron's Call is in full screen, where the in-game browser can't show. Play windowed (turn full screen off in AC's options) to use it.";
+
     /// <summary>Centered fractions for a size in percent of the client; 0 means the default (88).</summary>
     public static PanelFractions Default(int widthPercent, int heightPercent)
     {

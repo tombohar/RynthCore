@@ -9,7 +9,9 @@ namespace RynthCore.Engine.Compatibility;
 /// database knows it, and why VTank never guesses):
 ///   * GameEvent 0x0023 WieldObject [item][EquipMask]: the item is wielded in that slot;
 ///   * GameEvent 0x0022 InventoryPutObjInContainer [item][container]..: it is in a container;
-///   * GameEvent 0x019A InventoryPutObjectIn3D [item]: it was dropped.
+///   * GameEvent 0x019A InventoryPutObjectIn3D [item]: it was dropped;
+///   * 0xF747 ObjectDelete / 0x0024 InventoryRemoveObject [item]: it is gone (an arrow stack shot to
+///     nothing). A wield also drops anything else recorded in its slots (<see cref="WieldedRecord"/>).
 /// (ACE: GameEventWieldItem, GameEventItemServerSaysContainId, GameEventItemServerSaysMoveItem.)
 ///
 /// The client's own copy of these fields goes stale on this client: CurrentWieldedLocation reads 0
@@ -90,14 +92,35 @@ internal static class EquipmentTracker
     public static void OnWield(uint item, uint location)
     {
         if (item == 0) return;
+        List<uint>? displaced;
         lock (Gate)
         {
             if (!_seeded) { _pending[item] = location; return; }
-            if (location == 0) _wielded.Remove(item); else _wielded[item] = location;
+            displaced = WieldedRecord.Wield(_wielded, item, location);
             _changes++;
             SaveLocked();
         }
         RynthLog.Compat($"Equipment: 0x{item:X8} wielded at 0x{location:X8} (server)");
+        if (displaced != null)
+            RynthLog.Compat($"Equipment: {displaced.Count} item(s) no longer in those slots dropped from the record (gone without a message): "
+                + string.Join(", ", displaced.ConvertAll(id => $"0x{id:X8}")));
+    }
+
+    /// <summary>
+    /// The server deleted <paramref name="item"/> (0xF747) or took it out of the inventory (0x0024)
+    /// (main thread): not wielded. Most of these are other objects; only one on the record logs.
+    /// </summary>
+    public static void OnGone(uint item, string why)
+    {
+        if (item == 0) return;
+        bool was;
+        lock (Gate)
+        {
+            if (!_seeded) { if (_pending.ContainsKey(item)) _pending[item] = 0; return; }
+            was = WieldedRecord.Gone(_wielded, item);
+            if (was) { _changes++; SaveLocked(); }
+        }
+        if (was) RynthLog.Compat($"Equipment: 0x{item:X8} {why} (server)");
     }
 
     /// <summary>An InventoryPutObjInContainer for <paramref name="item"/> (main thread): not wielded.</summary>
@@ -108,7 +131,7 @@ internal static class EquipmentTracker
         lock (Gate)
         {
             if (!_seeded) { _pending[item] = 0; return; }
-            was = _wielded.Remove(item);
+            was = WieldedRecord.Gone(_wielded, item);
             if (was) { _changes++; SaveLocked(); }
         }
         if (was) RynthLog.Compat($"Equipment: 0x{item:X8} into container 0x{container:X8} (server)");
@@ -122,7 +145,7 @@ internal static class EquipmentTracker
         lock (Gate)
         {
             if (!_seeded) { _pending[item] = 0; return; }
-            was = _wielded.Remove(item);
+            was = WieldedRecord.Gone(_wielded, item);
             if (was) { _changes++; SaveLocked(); }
         }
         if (was) RynthLog.Compat($"Equipment: 0x{item:X8} dropped (server)");

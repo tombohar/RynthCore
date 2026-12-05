@@ -64,6 +64,9 @@ public enum WebPanelResult : int
 {
     Queued = 1, AlreadyClosed = 0, BadArgs = -1, UrlNotAllowed = -2, NoGameWindow = -3,
     Unavailable = -4, ShuttingDown = -5, StaleHandle = -6, RuntimeMissing = -7, CreateFailed = -8, ProcessFailed = -9,
+    /// <summary>The game is in exclusive full screen, where a window over it minimises the game. With
+    /// FallbackToBrowser the engine opened the page in the system browser instead (OpenedInBrowser says so).</summary>
+    FullScreen = -10,
 }
 
 /// <summary>Where the web panel is in its life.</summary>
