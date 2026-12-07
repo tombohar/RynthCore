@@ -732,7 +732,7 @@ internal static class ImGuiPanelHost
             PanelTextScale.SetForWindow(entry.Title, step);
             pct = (int)MathF.Round(PanelTextScale.Factor(step) * 100f);
         }
-        _sizeNote = $"{entry.Title}: {pct.ToString(System.Globalization.CultureInfo.InvariantCulture)}%";
+        _sizeNote = $"{entry.DisplayTitle}: {pct.ToString(System.Globalization.CultureInfo.InvariantCulture)}%";
         _sizeNoteUntilMs = Environment.TickCount64 + 1200;
     }
 

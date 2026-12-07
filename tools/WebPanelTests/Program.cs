@@ -15,6 +15,7 @@ internal static unsafe class Program
     private static int Main()
     {
         Allowlist_ExactAndWildcard();
+        Allowlist_HttpsUpgrade();
         Allowlist_LookalikesRejected();
         Allowlist_CaseIdnTrailingDot();
         Allowlist_BadEntries();
@@ -79,6 +80,22 @@ internal static unsafe class Program
         Check(!WebPanelUrlPolicy.IsAllowed(null, Dw), "null rejected");
         Check(!WebPanelUrlPolicy.IsAllowed("", Dw), "empty rejected");
         Check(!WebPanelUrlPolicy.IsAllowed("https://www.acdreamweave.com/", Array.Empty<string>()), "empty allowlist rejects all");
+    }
+
+    private static void Allowlist_HttpsUpgrade()
+    {
+        Case("Allowlist_HttpsUpgrade");
+        string[] list = { "example.org", "*.example.net" };
+        Check(WebPanelUrlPolicy.TryHttpsUpgrade("http://example.org/Some_Page_(Low)?a=1", list, out string https)
+              && https == "https://example.org/Some_Page_(Low)?a=1", "http on an allowlisted host becomes https, path and query kept");
+        Check(WebPanelUrlPolicy.IsAllowed(https, list), "the upgraded address passes the allowlist");
+        Check(WebPanelUrlPolicy.TryHttpsUpgrade("http://www.example.net/", list, out _), "wildcard entry upgrades too");
+        Check(WebPanelUrlPolicy.TryHttpsUpgrade("http://example.org:8080/", list, out string port) && port == "https://example.org/", "an http port is dropped, not carried to https");
+        Check(!WebPanelUrlPolicy.TryHttpsUpgrade("http://evil.example/", list, out _), "off-list http does not upgrade");
+        Check(!WebPanelUrlPolicy.TryHttpsUpgrade("http://user:pw@example.org/", list, out _), "a link carrying a login never upgrades");
+        Check(!WebPanelUrlPolicy.TryHttpsUpgrade("https://example.org/", list, out _), "already https: nothing to upgrade");
+        Check(!WebPanelUrlPolicy.TryHttpsUpgrade("ftp://example.org/", list, out _), "other schemes: no upgrade");
+        Check(!WebPanelUrlPolicy.TryHttpsUpgrade("http://example.org/", System.Array.Empty<string>(), out _), "empty allowlist: no upgrade");
     }
 
     private static void Allowlist_LookalikesRejected()

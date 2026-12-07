@@ -119,7 +119,7 @@ internal sealed class RangesSlideOut : RynthAiDrawer
     private string _facts1 = "", _facts2 = "", _factsTip = "";
     private string _editTip = NoEditTip, _damageTip = NoDamageTip;
     private const string NoEditTip = "Select a monster to edit its rule.";
-    private const string NoDamageTip = "Select a monster to see it on the Damage panel.";
+    private const string NoDamageTip = "Select a monster to see it on the Monsters panel.";
     private bool _factsGold;
 
     private const uint TypeCreature = 0x10;   // ITEM_TYPE TYPE_CREATURE
@@ -395,7 +395,7 @@ internal sealed class RangesSlideOut : RynthAiDrawer
             ClientObjectHooks.TryGetObjectWcid(sel, out _selWcid);   // 0: the rule alone (by name)
             _editTip = "Edit " + _selName + ": its Monster Detail page (priority, damage type, shapes).\n" +
                        "On Default, a change there gives it a rule of its own.";
-            _damageTip = "Damage panel: " + _selName + "'s row (weapon, off hand, pet, debuffs).\n" +
+            _damageTip = "Monsters panel: " + _selName + "'s row (weapon, off hand, pet, debuffs).\n" +
                          "The selected monster is highlighted (and listed first with Nearby first on).";
         }
         _kind = kind;
@@ -466,8 +466,8 @@ internal sealed class RangesSlideOut : RynthAiDrawer
 
         if (row == null)
         {
-            _facts2 = dmg == null ? "Loading…" : "Not on the Damage panel yet";
-            tip.Append(dmg == null ? "" : "Nothing learned about it yet: it joins the Damage panel once fought.\n");
+            _facts2 = dmg == null ? "Loading…" : "Not on the Monsters panel yet";
+            tip.Append(dmg == null ? "" : "Nothing learned about it yet: it joins the Monsters panel once fought.\n");
         }
         else if (row.AssignedWid != 0)
         {
@@ -480,7 +480,7 @@ internal sealed class RangesSlideOut : RynthAiDrawer
             _facts2 = row.BestWid != 0 ? "Weapon Auto: " + row.BestWeapon : "Weapon Auto";
             tip.Append("Weapon: Auto").Append(row.BestWid != 0 ? " (learned best: " + row.BestWeapon + ")" : "").Append(".\n");
         }
-        tip.Append("Gold = its own rule. Edit opens Monster Detail; the skull, the Damage panel.");
+        tip.Append("Gold = its own rule. Edit opens Monster Detail; the skull, the Monsters panel.");
         _factsTip = tip.ToString();
     }
 

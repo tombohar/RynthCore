@@ -40,7 +40,7 @@ Name: desktopicon; Description: "Create a &desktop shortcut"; GroupDescription: 
 
 ; Program files
 [Files]
-; Launcher + engine runtime + Loot Editor go to {app} (default C:\Games\RynthCore\)
+; Launcher + engine runtime + Loot Editor + Route Editor (beta) go to {app} (default C:\Games\RynthCore\)
 ; overwritereadonly: a file left read-only on the player's PC is replaced without a question
 ; (a /SILENT update can't answer one); the build clears ReadOnly on everything staged, and Setup
 ; doesn't give installed files any attributes, so nothing lands read-only.
@@ -84,6 +84,7 @@ Name: "C:\Games\RynthSuite\RynthAi\ItemGiver";                   Permissions: us
 ; Start Menu
 Name: "{group}\RynthCore"; Filename: "{app}\RynthCore.exe"; WorkingDir: "{app}"; Comment: "Launch RynthCore and inject into Asheron's Call"
 Name: "{group}\Loot Editor"; Filename: "{app}\Tools\LootEditor\RynthCore.LootEditor.exe"; WorkingDir: "{app}\Tools\LootEditor"; Comment: "Edit VTank-style loot profiles"
+Name: "{group}\Route Editor (beta)"; Filename: "{app}\Tools\RouteEditor\RynthNav.RouteEditor.exe"; WorkingDir: "{app}\Tools\RouteEditor"; Comment: "Beta: draw nav routes on a map built from the AC data files"
 Name: "{group}\Uninstall RynthCore"; Filename: "{uninstallexe}"
 
 ; Optional Desktop shortcut (created only when the desktopicon task is checked)

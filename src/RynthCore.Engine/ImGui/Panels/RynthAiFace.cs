@@ -774,7 +774,7 @@ internal sealed partial class RynthAiFace : IImGuiPanel
         x += bw + gap;
         // Monsters opens the Damage panel (the basic Monsters panel and its
         // Simple/Advanced chip were retired 2026-10-01).
-        Launcher("##l_mon", PhosphorIcons.Skull, "Monsters", "Monsters: weapons, spells and rules per monster (the Damage panel)",
+        Launcher("##l_mon", PhosphorIcons.Skull, "Monsters", "Monsters: weapons, spells and rules per monster",
             x, y, bw, labels, PanelRouter.ToggleMonsters, ImGuiPanelHost.IsOpen(PanelRouter.Canonical("Monsters")));
         x += bw + gap;
         Launcher("##l_set", PhosphorIcons.Gear, "Settings", "Settings", x, y, bw, labels, () => PanelRouter.Toggle("Settings"),

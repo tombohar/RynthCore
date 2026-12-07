@@ -75,6 +75,11 @@ internal static class QuickSettings
     private static readonly Dictionary<string, string> Replaced = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Misc//Auto Cram"] = "Inventory/Packs/Enable Autocram",   // Misc's copy of Looting's Enable Autocram
+        // 2026-12-04 (report R-20261201-172835-d875): the Damage panel's text size row says Monsters, like the
+        // panel; Inventory's copy of Use AC's bags went (Interface > Hide The Game's Own keeps it).
+        ["Display/Text Size (in-game panels)/Damage"] = "Interface/Text Size (in-game panels)/Monsters",
+        ["Interface/Text Size (in-game panels)/Damage"] = "Interface/Text Size (in-game panels)/Monsters",
+        ["Inventory/AC's Own Bags/AC's own bags"] = "Interface/Hide The Game's Own/AC's own bags",
     };
 
     /// <summary>

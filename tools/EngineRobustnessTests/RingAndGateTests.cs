@@ -414,9 +414,9 @@ internal static partial class Program
         // No portal flag, no landblock change, alive: only the message.
         s.Sample(2016, false, false, 0xA9B4);
         Check(s.InTransition(2000 + WorldTransitionState.SettleMs - 1), "held for the full settle on the message alone");
-        Check(s.Decide(3000, 2500, false) == WorldTransitionState.Verdict.Hold, "queued work held");
-        Check(!s.InTransition(2000 + WorldTransitionState.SettleMs), "window ends 5 s after it");
-        Check(s.Decide(2000 + WorldTransitionState.SettleMs, 2500, false) == WorldTransitionState.Verdict.Drop, "then stale work is dropped");
+        Check(s.Decide(2000 + WorldTransitionState.SettleMs / 2, 2000 + WorldTransitionState.SettleMs / 4, false) == WorldTransitionState.Verdict.Hold, "queued work held");
+        Check(!s.InTransition(2000 + WorldTransitionState.SettleMs), "window ends SettleMs after it");
+        Check(s.Decide(2000 + WorldTransitionState.SettleMs, 2000 + WorldTransitionState.SettleMs / 4, false) == WorldTransitionState.Verdict.Drop, "then stale work is dropped");
         Check(!s.OnTeleportMessage(1500), "an older message never shortens a running window");
     }
 

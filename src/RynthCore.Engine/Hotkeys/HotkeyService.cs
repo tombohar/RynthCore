@@ -390,7 +390,7 @@ internal static class HotkeyService
 
         if (a.Chat != null)
         {
-            // VTank-style actions that are RynthAi /ra commands (the same as typing them).
+            // The VTank group's actions ("More bot actions") are RynthAi /ra commands (the same as typing them).
             if (a.HasParam && b.Command.Trim().Length == 0)
             {
                 Reply($"Hotkey {b.Combo}: '{a.Name}' has no {a.Param!.ToLowerInvariant()} (edit it in Settings > Hotkeys).");

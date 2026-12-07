@@ -58,11 +58,11 @@ internal static class DefaultSpellShapes
 
     public const string SectionTip =
         "War and Void Magic shapes for every monster without an entry of its own.\n" +
-        "The same switches as the DEFAULT line's Shapes in the Damage panel (Monsters > DEFAULT).\n" +
+        "The same switches as the DEFAULT line's Shapes in the Monsters panel (Monsters > DEFAULT).\n" +
         "A monster with its own entry keeps its own shapes: Monsters, click its name.";
 
     public const string OpenMonstersTip =
-        "Opens the Damage panel (the dashboard's Monsters button): click a monster's name for its own shapes,\n" +
+        "Opens the Monsters panel (the dashboard's Monsters button): click a monster's name for its own shapes,\n" +
         "or DEFAULT for these.";
 
     public static bool IsShapeField(string field) =>

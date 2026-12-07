@@ -2,7 +2,7 @@
 //  RynthCore.Engine - Compatibility/WorldTransitionState.cs
 //
 //  Is the player in a world transition: dead, in portal space (teleporting), or
-//  within SettleMs after either, or after a landblock JUMP (a teleport, not walking
+//  within SettleMs (1 s) after either, or after a landblock JUMP (a teleport, not walking
 //  into the next landblock)? AC is then tearing objects down and loading new ones,
 //  and nothing the engine queued for the main thread may run against it.
 //
@@ -46,7 +46,14 @@ namespace RynthCore.Engine.Compatibility;
 
 internal sealed class WorldTransitionState
 {
-    public const long SettleMs = 5_000;
+    /// <summary>
+    /// The hold after a death, a portal or a landblock jump ends. 1 s since 2026-12-05 (was 5 s, from the 10-13
+    /// robustness PR, set from one crash): every plugin's use, give, cast, attack and walk was turned away for the
+    /// first 5 s after each landing, with no word of it. RynthAi couldn't fight or heal where a Thread drops you,
+    /// and a script's item use 3 s after a portal was refused (14 s lost to every death in a script that
+    /// re-enters after dying). Tom asked for 1 s. Dead and in portal space still hold the whole time.
+    /// </summary>
+    public const long SettleMs = 1_000;
 
     /// <summary>
     /// A transition held this long without a break opens the gate. A real death + portal +

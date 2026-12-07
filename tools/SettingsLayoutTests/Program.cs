@@ -54,6 +54,7 @@ namespace SettingsLayoutTests
             HuntAndDirtyFighting();
             LootProfileRow();
             NavmeshViewRows();
+            ComboSearch();
             return Finish();
         }
 
@@ -278,6 +279,7 @@ namespace SettingsLayoutTests
             var gone = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "Misc//Auto Cram",                                              // the same switch as Inventory > Packs > Enable Autocram
+                "Display/Text Size (in-game panels)/Damage",                    // the Damage panel's row, labelled Monsters since 2026-12-04
                 "Recharge/Helper Settings (%) — NOT WIRED YET/Heal Others",    // inert sliders: hidden until they do something
                 "Recharge/Helper Settings (%) — NOT WIRED YET/Re-stam Others",
                 "Recharge/Helper Settings (%) — NOT WIRED YET/Infuse Others",
@@ -290,6 +292,8 @@ namespace SettingsLayoutTests
                 {
                     // Auto Cram's pin goes to the one Autocram switch left; the inert sliders' pins go nowhere.
                     if (key == "Misc//Auto Cram") Check(now != null && RowOf(now) is { } r && Label(r) == "Enable Autocram", $"{key} -> Enable Autocram (got {now})");
+                    else if (key == "Display/Text Size (in-game panels)/Damage")
+                        Check(now == "Interface/Text Size (in-game panels)/Monsters", $"{key} -> the Monsters (Damage panel) text size row (got {now})");
                     else Check(now == null, $"{key}: its row is gone, so the pin leads nowhere (got {now})");
                     continue;
                 }
@@ -305,6 +309,9 @@ namespace SettingsLayoutTests
             Check(Migrate("Misc//Video patch") == "Game Client/Performance/Video patch", "Misc//Video patch -> Game Client/Performance/Video patch");
             Check(Migrate("Spell Combat/Ring Spell Override/Min Ring Targets") == "Spell Combat/Ring Spell Override/Min Ring Targets", "a pin that didn't move stays as it is");
             Check(Migrate("Nowhere/At All/Nothing") == null, "a key no layout ever had leads nowhere (kept in the file, not drawn)");
+            // 2026-12-04: one Use AC's bags (Interface), and its old Inventory pin follows it; the Damage text size row says Monsters.
+            Check(Migrate("Inventory/AC's Own Bags/AC's own bags") == "Interface/Hide The Game's Own/AC's own bags", "the Inventory bags pin -> Interface");
+            Check(Migrate("Interface/Text Size (in-game panels)/Damage") == "Interface/Text Size (in-game panels)/Monsters", "the Damage text size pin -> Monsters");
         }
 
         // ── /rc settings <old name> still opens the tab ───────────────────────────────
@@ -364,6 +371,24 @@ namespace SettingsLayoutTests
                 Check(Where(label) == key, $"{label} is at {key} (got {Where(label) ?? "nothing"})");
             Check(Where("Auto Cram") == null, "the duplicate Auto Cram row is gone (Inventory > Packs > Enable Autocram stays)");
             Check(Where("Heal Others") == null, "the inert Helper sliders are hidden");
+        }
+
+        // The Settings dropdown search (SettingsRows.ComboMatch / FirstComboMatch).
+        private static void ComboSearch()
+        {
+            Type rows = _engine.GetType("RynthCore.Engine.ImGuiBackend.Panels.SettingsRows", throwOnError: true)!;
+            bool Match(string item, string q) => (bool)rows.GetMethod("ComboMatch", All)!.Invoke(null, new object[] { item, q })!;
+            int First(string[] items, string q) => (int)rows.GetMethod("FirstComboMatch", All)!.Invoke(null, new object[] { items, q })!;
+            int min = (int)rows.GetField("ComboSearchMinItems", All)!.GetValue(null)!;
+            Check(min == 8, $"a dropdown of 8 or more gets the search box (got {min})");
+            Check(Match("Portal Recall Gem", ""), "an empty search shows everything");
+            Check(Match("Portal Recall Gem", "recall"), "the search ignores case");
+            Check(Match("Portal Recall Gem", "  Gem "), "spaces around the search are ignored");
+            Check(!Match("Lifestone Recall", "gem"), "a non-match is hidden");
+            string[] gems = { "Aerlinthe Recall Gem", "Lifestone Recall", "Portal Recall Gem", "Sanctuary Gem" };
+            Check(First(gems, "lifestone") == 1, "Enter picks the first match");
+            Check(First(gems, "gem") == 0, "Enter picks the first of several matches, in list order");
+            Check(First(gems, "nothing like it") == -1, "no match: Enter picks nothing");
         }
 
         private static int Finish()

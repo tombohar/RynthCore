@@ -13,7 +13,10 @@
     4. Publishes RynthCore.Plugin.RynthAi (NativeAOT, x86: the release plugins stay NativeAOT
        - the CoreCLR engine loads them - until the update feed can carry a managed plugin's
        dependency DLLs)
-    5. Publishes the Loot Editor
+    5. Publishes the Loot Editor and the Route Editor (beta). The Route Editor goes into
+       {app}\Tools\RouteEditor, and also becomes installer\Output\RynthRouteEditor-beta.exe, one
+       file with nothing to install, which the website offers on its own. Both carry the Atlas
+       (-NavDataDir\locations.json) so search by name works without a Rynth install.
     5b. The headless client (docs/HEADLESS.md, experimental): rynth-headless.exe, a self-contained
        win-x64 publish of src\RynthCore.Headless.Cli, into {app}\Headless, and the 64-bit managed
        RynthAi it runs into {app}\Headless\plugins\RynthAi (with its dependencies beside it). The
@@ -61,7 +64,9 @@ param(
     # used instead of the NativeAOT RynthAi build. NativeAOT plugins can never be unloaded, so each
     # reload kept a copy of every one (220-450 MB of address space per reload, 2026-10-19).
     [string]$PluginSharedDir = "",
-    [string]$RynthAiDll = ""
+    [string]$RynthAiDll = "",
+    # The folder holding locations.json (the Atlas), which is built into the Route Editor.
+    [string]$NavDataDir = "C:\Games\RynthCore\NavData"
 )
 
 $ErrorActionPreference = "Stop"
@@ -99,7 +104,8 @@ $EngineProject     = "$RepoRoot\src\RynthCore.Engine\RynthCore.Engine.csproj"
 $LoaderProject     = "$RepoRoot\src\RynthCore.Loader\RynthCore.Loader.csproj"
 $PluginProject    = "$RynthSuiteRoot\Plugins\RynthCore.Plugin.RynthAi\RynthCore.Plugin.RynthAi.csproj"
 $LootEditorProject = "$RynthSuiteRoot\Tools\RynthCore.LootEditor\RynthCore.LootEditor.csproj"
-$HeadlessProject   = "$RepoRoot\src\RynthCore.Headless.Cli\RynthCore.Headless.Cli.csproj"
+$RouteEditorProject = "$RynthSuiteRoot\Tools\RynthNav.RouteEditor\RynthNav.RouteEditor.csproj"
+$HeadlessProject  = "$RepoRoot\src\RynthCore.Headless.Cli\RynthCore.Headless.Cli.csproj"
 
 $LauncherPublish   = "$RepoRoot\src\RynthCore.App.Avalonia\bin\$Configuration\net10.0-windows7.0\win-x86\publish"
 $EnginePublish     = "$RepoRoot\src\RynthCore.Engine\bin\$Configuration\net10.0-windows\win-x86\publish"
@@ -113,14 +119,23 @@ $HeadlessPublish   = "$HeadlessBuildRoot\rynth-headless"
 $HeadlessPluginsPublish = "$HeadlessBuildRoot\plugins"
 # The 64-bit plugins the headless client gets: <Name> -> project. Only RynthAi for now.
 $HeadlessPlugins = [ordered]@{ RynthAi = $PluginProject }
+# The Route Editor's two shapes: a folder for the installer, one file for the website.
+$RouteEditorBuildRoot = "$RepoRoot\artifacts\route-editor"
+$RouteEditorPublish   = "$RouteEditorBuildRoot\app"
+$RouteEditorSingle    = "$RouteEditorBuildRoot\single"
+$RouteEditorDownload  = "$ScriptDir\Output\RynthRouteEditor-beta.exe"
+$AtlasFile            = Join-Path $NavDataDir "locations.json"
 
 $StagingDir  = "$ScriptDir\staging\app"
 
 # ── Validate projects ───────────────────────────────────────────────────────
-foreach ($p in @($LauncherProject, $EngineProject, $PluginProject, $LootEditorProject, $HeadlessProject) + @(if ($NativeAot) { $LoaderProject })) {
+foreach ($p in @($LauncherProject, $EngineProject, $PluginProject, $LootEditorProject, $RouteEditorProject, $HeadlessProject) + @(if ($NativeAot) { $LoaderProject })) {
     if (-not (Test-Path $p)) {
         throw "Project not found: $p`nUpdate paths in Build-Installer.ps1 if your repo layout differs."
     }
+}
+if (-not $SkipBuild -and -not (Test-Path $AtlasFile)) {
+    throw "The Atlas was not found: $AtlasFile`nThe Route Editor builds it in. Pass -NavDataDir a folder that holds locations.json."
 }
 
 if (-not $SkipBuild) {
@@ -158,6 +173,17 @@ if (-not $SkipBuild) {
     Write-Host "[5/5] Publishing Loot Editor (self-contained, x86)..." -ForegroundColor Cyan
     dotnet publish $LootEditorProject -c $Configuration -r win-x86 --self-contained true @VersionArgs
     if ($LASTEXITCODE -ne 0) { throw "Loot Editor publish failed (exit $LASTEXITCODE)" }
+
+    Write-Host ""
+    Write-Host "[5/5] Publishing Route Editor, beta (self-contained, x86: installer folder + one-file download)..." -ForegroundColor Cyan
+    if (Test-Path $RouteEditorBuildRoot) { Remove-Item $RouteEditorBuildRoot -Recurse -Force }
+    $routeArgs = @("-c", $Configuration, "-r", "win-x86", "--self-contained", "true", "--artifacts-path", "$RouteEditorBuildRoot\art",
+                   "-p:DebugType=none", "-p:AtlasFile=$AtlasFile", "-nologo", "-v", "q") + $VersionArgs
+    dotnet publish $RouteEditorProject @routeArgs -o $RouteEditorPublish
+    if ($LASTEXITCODE -ne 0) { throw "Route Editor publish failed (exit $LASTEXITCODE)" }
+    dotnet publish $RouteEditorProject @routeArgs -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+        -p:EnableCompressionInSingleFile=true -o $RouteEditorSingle
+    if ($LASTEXITCODE -ne 0) { throw "Route Editor one-file publish failed (exit $LASTEXITCODE)" }
 
     # ── 5b. Headless client (self-contained x64) + its 64-bit plugins ─────────
     # rynth-headless is a 64-bit process with its own .NET runtime (Runtime\dotnet is x86). The
@@ -275,6 +301,19 @@ foreach ($dir in (Get-ChildItem "$LootEditorPublish" -Directory)) {
     Get-ChildItem "$StagingDir\Tools\LootEditor\$($dir.Name)" -Recurse -File -Filter '*.pdb' | Remove-Item -Force
 }
 
+# Route Editor (beta): the folder publish into {app}\Tools\RouteEditor, and the one-file build as
+# the website's download (Publish-Update.ps1 uploads it).
+if (-not (Test-Path "$RouteEditorPublish\RynthNav.RouteEditor.exe")) { throw "Route Editor publish not found at: $RouteEditorPublish" }
+New-Item -ItemType Directory -Path "$StagingDir\Tools\RouteEditor" -Force | Out-Null
+Copy-Item "$RouteEditorPublish\*" "$StagingDir\Tools\RouteEditor\" -Recurse -Force
+Get-ChildItem "$StagingDir\Tools\RouteEditor" -Recurse -File -Filter '*.pdb' | Remove-Item -Force
+# A download left over from an earlier build must never be published in place of this one.
+Remove-Item $RouteEditorDownload -Force -ErrorAction SilentlyContinue
+if (-not (Test-Path "$RouteEditorSingle\RynthNav.RouteEditor.exe")) { throw "Route Editor one-file publish not found at: $RouteEditorSingle" }
+New-Item -ItemType Directory -Path "$ScriptDir\Output" -Force | Out-Null
+Copy-Item "$RouteEditorSingle\RynthNav.RouteEditor.exe" $RouteEditorDownload -Force
+Write-Host "  Route Editor (beta) download: $([math]::Round((Get-Item $RouteEditorDownload).Length / 1MB, 1)) MB, $RouteEditorDownload"
+
 # Headless client (experimental, docs/HEADLESS.md): {app}\Headless\rynth-headless.exe with its own
 # x64 runtime, and {app}\Headless\plugins\<Name>\ (RynthCore.Plugin.<Name>.dll and its dependencies),
 # which the launcher's HeadlessLaunch.DefaultPluginPaths finds. The publish folders are copied whole
@@ -360,6 +399,8 @@ $required = @(
     "$StagingDir\Runtime\minhook.x86.dll",
     "$StagingDir\Runtime\cimgui.dll",
     "$pluginStagingDir\RynthAi\RynthCore.Plugin.RynthAi.dll",
+    "$StagingDir\Tools\RouteEditor\RynthNav.RouteEditor.exe",
+    $RouteEditorDownload,
     "$StagingDir\Headless\rynth-headless.exe",
     "$StagingDir\Headless\rynth-headless.dll",
     "$StagingDir\Headless\coreclr.dll",

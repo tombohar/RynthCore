@@ -147,7 +147,7 @@ internal sealed class ClassicMonstersTab : IClassicTab
             var plate = new Vector2(o.X + w - Px(46), y + Px(7.5f));
             if (Plate("##cmo_damage", "More", plate))
                 PanelRouter.ToggleMonsters();
-            SafeImGui.SetItemTooltip("The Damage panel: off hand, pet, kite, attack power, match expressions, learned damage");
+            SafeImGui.SetItemTooltip("The Monsters panel: off hand, pet, kite, attack power, match expressions, learned damage");
             TextClip(dl, o.X + addW + remW + Px(18), y, Px(32), plate.X - Px(6),
                 target.Length > 0 ? "Target: " + target : "No target", target.Length > 0 ? Gold : Faint, 10);
             y += Px(32);

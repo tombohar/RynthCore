@@ -189,7 +189,11 @@ internal static class HotkeyActions
     public const string Command = "command";
     public const string PanelPrefix = "panel:";
     public const string VTankPrefix = "vt:";
-    public const string VTankGroup = "VTank-style";
+    /// <summary>
+    /// The dropdown group of VirindiTank's hotkey actions, by VTank's names. Shown as "More bot actions" since
+    /// 2026-12-04 (report R-20261201-172835-d875: "VTank-style" named another product, not what they do).
+    /// </summary>
+    public const string VTankGroup = "More bot actions";
     /// <summary>The one-touch heal / stamina / mana actions (RynthAi's /ra heal, /ra stam, /ra mana).</summary>
     public const string HealId = "heal", StaminaId = "stamina", ManaId = "mana";
     /// <summary>The parameterized "Meta: set state" action (its binding's Command is the state name).</summary>
@@ -253,7 +257,7 @@ internal static class HotkeyActions
         P("Meta", "the Meta editor"),
         P("Nav", "the Nav editor"),
         P("Lua"),
-        P("Damage"),
+        P("Damage", "Monsters"),   // the Damage panel's header says Monsters; the id stays panel:Damage
         P("Mini Remote"),
         P("Skills"),
         P("Vision"),
@@ -265,18 +269,13 @@ internal static class HotkeyActions
         PIlt("Bounties", "RynthILT's bounty tracker (/rc bounties)."),
         PIlt("Guardian", "RynthILT's Temple guardian tools (/rc guardian)."),
 
-        // VTank's hotkey actions, by VTank's names. Those RynthCore already had run the same code
-        // as the built-ins above; the rest run a RynthAi /ra command (also usable as a chat command).
+        // VTank's hotkey actions, by VTank's names: each runs a RynthAi /ra command (also usable as a chat
+        // command). Those RynthCore already had (Start/Stop, Navigation, Looting, Combat, Buffing, Force buff)
+        // are the built-ins above since 2026-12-04; Folded keeps their old ids and names working.
         V("metastate", "Meta: set state...", "Switches the meta to the state you pick (/ra setmetastate <state>).",
             "/ra setmetastate {0}", param: "State"),
-        V("startstop", "Start/Stop", "Starts or stops the macro."),
         V("targetlock", "Target lock", "Makes the macro attack the monster you have selected, ahead of everything else. " +
             "Press it again on the same monster to let go (/ra targetlock).", "/ra targetlock"),
-        V("navigation", "Navigation", "Turns Navigation on or off."),
-        V("looting", "Looting", "Turns Looting on or off."),
-        V("combat", "Combat", "Turns Combat on or off."),
-        V("buffing", "Buffing", "Turns Buffing on or off."),
-        V("forcebuff", "Force buff", "Recasts every buff now, whatever time is left."),
         V("cancelforcebuff", "Cancel force buff", "Stops a force buff in progress."),
         V("meleelow", "MeleeLow", "Melee attacks go low (/ra meleelow).", "/ra meleelow"),
         V("meleemid", "MeleeMid", "Melee attacks go to the middle (/ra meleemid).", "/ra meleemid"),
@@ -292,6 +291,33 @@ internal static class HotkeyActions
             "when both are on (/ra navlootprio).", "/ra navlootprio"),
         V("lootthiscont", "LootThisCont", "Loots the corpse or chest you have open now, even one the macro would skip. " +
             "Never house storage or your own packs (/ra lootthis).", "/ra lootthis"),
+    };
+
+    /// <summary>
+    /// Actions folded into others, by their old id: the VTank group's Start/Stop, Navigation, Looting, Combat,
+    /// Buffing and Force buff ran the same code as the built-ins (2026-12-04, report R-20261201-172835-d875:
+    /// the picker listed them twice), and the retired "Monsters" panel key is the Damage panel. Saved
+    /// bindings (hotkeys.txt keeps the id) still find their action; editing one saves the new id.
+    /// </summary>
+    private static readonly Dictionary<string, string> Folded = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [VTankPrefix + "startstop"] = "macro",
+        [VTankPrefix + "navigation"] = "navigation",
+        [VTankPrefix + "looting"] = "looting",
+        [VTankPrefix + "combat"] = "combat",
+        [VTankPrefix + "buffing"] = "buffing",
+        [VTankPrefix + "forcebuff"] = "forcerebuff",
+        [PanelPrefix + "Monsters"] = PanelPrefix + "Damage",
+    };
+
+    /// <summary>Typed names of folded actions (normalised, see Norm): VTank's names and the Monsters panel.</summary>
+    private static readonly Dictionary<string, string> FoldedNames = new(StringComparer.Ordinal)
+    {
+        ["startstop"] = "macro",
+        ["start/stop"] = "macro",
+        ["forcebuff"] = "forcerebuff",
+        ["monsters"] = PanelPrefix + "Damage",
+        ["panel:monsters"] = PanelPrefix + "Damage",
     };
 
     /// <summary>The chat command a <see cref="HotkeyAction.Chat"/> action runs for this binding (its parameter filled in).</summary>
@@ -318,15 +344,21 @@ internal static class HotkeyActions
             if (Offered(a) && (Norm(a.Id) == n || Norm(a.Name) == n)) return a;
         foreach (HotkeyAction a in BuiltIns)   // a panel's title alone
             if (Offered(a) && a.Panel != null && Norm(a.Panel) == n) return a;
-        foreach (HotkeyAction a in BuiltIns)   // a VTank-style id without "vt:" ("startstop", "targetlock")
+        foreach (HotkeyAction a in BuiltIns)   // a VTank group id without "vt:" ("targetlock", "meleemid")
             if (a.Group == VTankGroup && Norm(a.Id) == VTankPrefix + n) return a;
+        // A folded action's old id or name ("vt:startstop", "Start/Stop", "Force buff", "monsters").
+        if (Folded.TryGetValue(t, out string? folded) || FoldedNames.TryGetValue(n, out folded)) return Find(folded);
         return null;
     }
 
+    /// <summary>A built-in by its exact id, or by a folded action's old id (Folded); null if none.</summary>
     public static HotkeyAction? Find(string id)
     {
         foreach (HotkeyAction a in BuiltIns)
             if (string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)) return a;
+        if (Folded.TryGetValue(id, out string? folded))
+            foreach (HotkeyAction a in BuiltIns)
+                if (string.Equals(a.Id, folded, StringComparison.OrdinalIgnoreCase)) return a;
         return null;
     }
 

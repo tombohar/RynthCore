@@ -100,6 +100,24 @@ internal static class WebPanelUrlPolicy
         return false;
     }
 
+    /// <summary>
+    /// When <paramref name="url"/> is http on an allowlisted host, returns the https AbsoluteUri
+    /// that <see cref="IsAllowed"/> would accept. Used to keep wiki redirects in the WebView.
+    /// </summary>
+    public static bool TryHttpsUpgrade(string? url, IReadOnlyList<string> entries, out string httpsAbsoluteUri)
+    {
+        httpsAbsoluteUri = "";
+        if (string.IsNullOrEmpty(url) || entries == null || entries.Count == 0) return false;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)) return false;
+        if (uri.Scheme != Uri.UriSchemeHttp) return false;
+        if (uri.UserInfo.Length != 0) return false;
+        var b = new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps, Port = -1 };
+        string https = b.Uri.AbsoluteUri;
+        if (!IsAllowed(https, entries)) return false;
+        httpsAbsoluteUri = https;
+        return true;
+    }
+
     /// <summary>Absolute http/https without userinfo: the only URLs that may reach ShellExecute.</summary>
     public static bool IsBrowserSafe(string? url)
     {

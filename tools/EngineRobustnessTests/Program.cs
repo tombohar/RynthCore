@@ -424,7 +424,7 @@ internal static partial class Program
         var edges = s.Sample(5000, false, false, 0xA9B4);
         Check((edges & WorldTransitionState.Edge.LandblockJump) != 0, "jump edge");
         Check(s.InTransition(5000) && s.InTransition(5000 + WorldTransitionState.SettleMs - 1), "the jump alone starts the settle window");
-        Check(s.Decide(6000, 4900, false) == WorldTransitionState.Verdict.Hold, "queued work is held after the jump");
+        Check(s.Decide(5000 + WorldTransitionState.SettleMs / 2, 4900, false) == WorldTransitionState.Verdict.Hold, "queued work is held after the jump");
         Check(WorldTransitionState.IsJump(0x00AE, 0xA9B4) && !WorldTransitionState.IsJump(0xA9B4, 0xA9B5) && !WorldTransitionState.IsJump(0xA9B4, 0xAAB5),
             "adjacent (including diagonal) is not a jump");
     }

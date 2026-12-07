@@ -6,7 +6,7 @@
 //  remove, move up/down), Add hotkey, and an editor under the list: Key is
 //  captured ("press a key... Esc cancels": the next combo pressed, which never
 //  reaches AC), Action is a dropdown of the built-ins or "Chat command" with a
-//  text box. The VTank-style actions follow the built-ins under their own header;
+//  text box. The VTank group's actions ("More bot actions") follow the built-ins under their own header;
 //  "Meta: set state..." asks for the state (the loaded meta's states are offered,
 //  from UiSources.Meta while the editor shows that action). Duplicate keys and
 //  keys AC uses are warned about, never refused.
@@ -193,7 +193,8 @@ internal sealed class HotkeysSettingsUi
         _editorOpen = true;
         _editIndex = index;
         _editCombo = b?.Combo ?? default;
-        _editAction = b?.Action ?? "macro";
+        // A folded action's old id (vt:startstop) opens as the action it is now, so the dropdown shows it picked.
+        _editAction = b == null ? "macro" : HotkeyActions.Find(b.Action)?.Id ?? b.Action;
         bool hasParam = b != null && HotkeyActions.Find(b.Action)?.HasParam == true;
         _editCommand = b != null && !hasParam ? b.Command : string.Empty;
         _editParam = hasParam ? b!.Command : string.Empty;
@@ -274,7 +275,8 @@ internal sealed class HotkeysSettingsUi
                         ImGuiNET.ImGui.TextUnformatted(a.Group);
                         ImGuiNET.ImGui.PopStyleColor();
                         if (a.Group == HotkeyActions.VTankGroup)
-                            ImGuiNET.ImGui.SetItemTooltip("VirindiTank's hotkey actions, by VTank's names.");
+                            ImGuiNET.ImGui.SetItemTooltip("More of what the bot can do on a key, by the names VirindiTank's hotkeys use.\n" +
+                                "Start/stop, Combat, Buffing, Navigation, Looting and Force rebuff are the built-ins above.");
                     }
                     group = a.Group;
                 }

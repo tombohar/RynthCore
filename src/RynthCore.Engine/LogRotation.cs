@@ -73,11 +73,15 @@ internal static class LogRotation
         }
 
         // Shift oldest-first so nothing is overwritten that hasn't moved on.
+        // Re-stamp LastWriteTimeUtc after Move: under load (AV / indexer) Windows
+        // sometimes refreshes the destination mtime on MOVEFILE_REPLACE_EXISTING,
+        // which breaks soak_scorecard's oldest-last sort (ProblemReportTests flake
+        // 2026-12-04). Capture before Move and write it back.
         for (int index = keep - 2; index >= 0; index--)
         {
             string from = CopyPath(active, index);
             if (!File.Exists(from)) continue;
-            try { File.Move(from, CopyPath(active, index + 1), overwrite: true); } catch { }
+            try { MovePreservingMtime(from, CopyPath(active, index + 1)); } catch { }
         }
 
         string newest = CopyPath(active, 0);
@@ -85,7 +89,7 @@ internal static class LogRotation
 
         try
         {
-            File.Move(active, newest);
+            MovePreservingMtime(active, newest);
             return Outcome.Moved;
         }
         catch
@@ -159,6 +163,14 @@ internal static class LogRotation
         int? pid = PidOf(fileName);
         if (pid is int p && isLive(p)) return false;
         return true;
+    }
+
+    /// <summary>Move <paramref name="from"/> onto <paramref name="to"/>, keeping the source's UTC mtime.</summary>
+    private static void MovePreservingMtime(string from, string to)
+    {
+        DateTime mtime = File.GetLastWriteTimeUtc(from);
+        File.Move(from, to, overwrite: true);
+        try { File.SetLastWriteTimeUtc(to, mtime); } catch { }
     }
 
     private static bool IsDigits(string s)

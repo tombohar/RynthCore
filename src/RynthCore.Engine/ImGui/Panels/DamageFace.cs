@@ -46,10 +46,20 @@ namespace RynthCore.Engine.ImGuiBackend.Panels;
 internal sealed class DamageFace : IImGuiPanel
 {
     public const string Title = "Damage";
+    /// <summary>
+    /// What the player sees: "Monsters", the dashboard's button for it (2026-12-04, report
+    /// R-20261201-172835-d875: one name for one panel). The key stays "Damage": saved layouts, text
+    /// sizes, hotkeys (panel:Damage) and /rc ui use it.
+    /// </summary>
+    public const string DisplayTitle = "Monsters";
 
-    public static void Register() => ImGuiPanelHost.Register(Title,
-        new PanelSpec(new Vector2(1060, 460), new Vector2(480, 200), EdgeToEdge: true),
-        () => new DamageFace());
+    public static void Register()
+    {
+        ImGuiPanelHost.Register(Title,
+            new PanelSpec(new Vector2(1060, 460), new Vector2(480, 200), EdgeToEdge: true),
+            () => new DamageFace());
+        ImGuiPanelHost.SetDisplayTitle(Title, DisplayTitle);
+    }
 
     // ── Palette (MonsterDamagePanel's, a little brighter) ───────────────
     private static readonly uint Gold = C(0xFFFFD16A), HeaderBg = C(0xFF121C26), PanelBg = C(0xF0081018),

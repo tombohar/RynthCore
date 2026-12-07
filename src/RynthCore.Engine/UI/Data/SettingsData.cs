@@ -45,6 +45,10 @@ internal sealed class RynthAiSettings
     // RynthAi's Weapons Back After Heals. Nullable: an older RynthAi doesn't send it, and the
     // engine then sends none back (a false would turn it off).
     public bool? RearmAfterVitals { get; set; }
+    // RynthAi's Fast Weapon Swap and Keep Hunting After Death. Nullable: a RynthAi without them doesn't
+    // send them, the rows stay hidden and nothing is sent back.
+    public bool? FastWeaponSwap { get; set; }
+    public bool? KeepHuntingAfterDeath { get; set; }
     public bool StartMacroOnLogin { get; set; }
     public bool PatrolOnLogin { get; set; }
     // RynthAi's Hunt On Login (2026-11-11). Nullable: a RynthAi without it doesn't send it, and then the row is
@@ -613,7 +617,11 @@ internal sealed record SettingRow(
     Func<string>? Confirm = null,
     // Bool rows: greyed out, shown off and not clickable while this holds; DisabledTip says why.
     Func<RynthAiSettings, bool>? DisabledWhen = null,
-    string? DisabledTip = null)
+    string? DisabledTip = null,
+    // Section rows: where the section's settings are saved, a small tag on its header ("THIS PC",
+    // "PROFILE", "THIS CHARACTER", "MIXED"), and the tag's tooltip. SettingsSchema.WithScopes sets them.
+    string? Scope = null,
+    string? ScopeTip = null)
 {
     public bool IsDisabled(RynthAiSettings s) => DisabledWhen != null && DisabledWhen(s);
 
@@ -891,7 +899,8 @@ internal static class SettingsSchema
     private static SettingRow Button(string label, string buttonText, Action click, string? tip = null) =>
         new(SettingKind.Button, label, tip, ButtonText: buttonText, Click: click);
 
-    // "Use AC's bags" (Interface > Hide The Game's Own, Inventory > AC's Own Bags): the same as /rc inv ac.
+    // "Use AC's bags" (Interface > Hide The Game's Own): the same as /rc inv ac. Its second copy, Inventory >
+    // AC's Own Bags, went 2026-12-04 (report R-20261201-172835-d875: one setting, one place).
     // A refusal goes to chat (the Settings window has no line for a button's answer).
     private const string UseAcBagsTip =
         "Close RynthCore's Inventory window and open the game's own inventory, as AC's backpack button or key does.\n" +
@@ -1009,7 +1018,7 @@ internal static class SettingsSchema
         return list.ToArray();
     }
 
-    public static readonly SettingsTab[] Tabs =
+    public static readonly SettingsTab[] Tabs = WithScopes(new SettingsTab[]
     {
         // ── RynthCore · this PC: how Rynth looks and the game client (stored by the engine, mostly) ──
         new("Interface", new[]
@@ -1052,9 +1061,8 @@ internal static class SettingsSchema
                 "Off: every panel uses All Panels. On: set each panel's text size below.", gates: true),
             TextSize("RynthAi Dashboard", "RynthAi"),
             TextSize("Meta", "Meta"),
-            TextSize("Damage", "Damage"),
+            TextSize("Monsters", "Damage"),   // the Damage panel, shown as Monsters (the retired "Monsters" key had no face)
             TextSize("Settings", "Settings"),
-            TextSize("Monsters", "Monsters"),
             TextSize("Nav", "Nav"),
             TextSize("Items", "Items"),
             TextSize("Lua", "Lua"),
@@ -1335,6 +1343,10 @@ internal static class SettingsSchema
             Bool("Peace Mode When Idle", s => s.PeaceModeWhenIdle, (s, v) => s.PeaceModeWhenIdle = v),
             Bool("Weapons Back After Heals", s => s.RearmAfterVitals == true, (s, v) => s.RearmAfterVitals = v,
                 "After a heal, restam or remana spell with nothing to fight, put the last fight's weapons\n(main hand and off hand) back on instead of waiting for the next monster."),
+            Bool("Keep Hunting After Death", s => s.KeepHuntingAfterDeath ?? false, (s, v) => s.KeepHuntingAfterDeath = v,
+                "After a death, if Outdoor Hunt was running, hunt again once you are back in the world\n" +
+                "(macro still on). Also: the Outdoor Hunt window, /ra hunt keepdeath on|off.",
+                when: s => s.KeepHuntingAfterDeath.HasValue),
             Spacer(),
             Section("Safety Stops"),
             Bool("Escape Acid and Lava", s => s.EscapeHazards, (s, v) => s.EscapeHazards = v,
@@ -1485,7 +1497,7 @@ internal static class SettingsSchema
             Spacer(),
             Section("Variable Power (monster rules)", HasVariablePower),
             Int("Variable Min %", s => s.VariablePowerMin ?? 50, (s, v) => s.VariablePowerMin = v, 0, 100, 5,
-                "A monster rule's Power picks per monster (Damage panel, a monster's detail):\n" +
+                "A monster rule's Power picks per monster (Monsters panel, a monster's detail):\n" +
                 "Default (the settings above), High (100%), Reckless (80%, needs Recklessness trained),\n" +
                 "Variable (a new random power each attack, between these two), or Reckless + Variable\n" +
                 "(random, kept inside the Recklessness band 20-80%).",
@@ -1529,6 +1541,13 @@ internal static class SettingsSchema
                 "Attempts Before Blacklist (so a slow damage message doesn't blacklist a monster you are hurting). Default 1500."),
             Spacer(),
             Section("Weapon Swaps", HasWeaponSwaps),
+            Bool("Fast Weapon Swap", s => s.FastWeaponSwap ?? true, (s, v) => s.FastWeaponSwap = v,
+                "Switch weapons through peace mode, every step the moment the server allows:\n" +
+                "the wand is in hand about 0.2 s after the switch begins (4-7 s without),\n" +
+                "and the weapons go back as fast, also when a monster comes while the wand\n" +
+                "is out (swinging again in about 1 s). On by default. Peace mode costs your weapon's defense\n" +
+                "for about half a second; the slow way goes without a weapon for about 3 s.",
+                when: s => s.FastWeaponSwap.HasValue),
             Int("Weakness Swap Min Gain %", s => s.WeaponSwapMinGainPct ?? 20, (s, v) => s.WeaponSwapMinGainPct = v, 0, 200, 5,
                 "A swap picked for the monster's weakness (Auto) happens only when the new weapon does at least this much\n" +
                 "more damage than the one in hand. A weapon picked on the Damage tab, a slayer or a Monsters rule always\n" +
@@ -1615,7 +1634,7 @@ internal static class SettingsSchema
             Int("Pull Distance (m)", s => s.KitePullMeters ?? 20, (s, v) => s.KitePullMeters = v, 3, 100, 1,
                 "When a monster rule's Kite is PullAway (or Default follows the DEFAULT row set to PullAway),\n" +
                 "tag the mob then run until it has been dragged this many metres from where it stood, then kill it.\n" +
-                "Set per mob on the Damage panel (Kite). Off for every monster until a rule asks for it.",
+                "Set per mob on the Monsters panel (Kite). Off for every monster until a rule asks for it.",
                 when: HasKite),
             Bool("Tag Before Fleeing", s => s.KiteTagFirst ?? true, (s, v) => s.KiteTagFirst = v,
                 "Land a hit before running so aggro sticks. Off = flee as soon as locked.",
@@ -1967,9 +1986,6 @@ internal static class SettingsSchema
         // New 2026-11-11: what happens to items once they are in your packs (from Looting, Misc and Display).
         new("Inventory", new[]
         {
-            Section("AC's Own Bags"),
-            Button("AC's own bags", "Use AC's bags", UseAcBagsClick, UseAcBagsTip),
-            Spacer(),
             Section("Packs"),
             Bool("Enable Autostack", s => s.EnableAutostack, (s, v) => s.EnableAutostack = v),
             Bool("Enable Autocram", s => s.EnableAutocram, (s, v) => s.EnableAutocram = v,
@@ -2076,5 +2092,53 @@ internal static class SettingsSchema
                 "Which parts of the UI frame took the time over the last few seconds, and the slowest frame part by part\n" +
                 "(/rc uicost now)."),
         }, "Support"),
+    });
+
+    // ── Where each section is saved (2026-12-04, report R-20261201-172835-d875) ──────────────────────
+    // The player couldn't tell which settings follow the profile and which stay with the PC. Every
+    // section header carries a tag: the tab's own place (RynthCore's tabs and Diagnostics: this PC;
+    // RynthAi's: the profile), unless the section says otherwise below. Methods, not static fields:
+    // Tabs is built during static init, before fields declared after it.
+
+    private const string PcTip = "Saved for this PC: every character on it uses these.";
+    private const string ProfileTip =
+        "Saved in the RynthAi settings profile (the Profile picker): characters on the same profile share these.";
+    private const string CharacterTip = "Saved for this character only.";
+
+    private static SettingsTab[] WithScopes(SettingsTab[] tabs)
+    {
+        for (int t = 0; t < tabs.Length; t++)
+        {
+            SettingRow[] rows = tabs[t].Rows;
+            for (int i = 0; i < rows.Length; i++)
+                if (rows[i].Kind == SettingKind.Section && rows[i].Scope == null)
+                {
+                    var (scope, tip) = ScopeOf(tabs[t].Name, rows[i].Label);
+                    rows[i] = rows[i] with { Scope = scope, ScopeTip = tip };
+                }
+        }
+        return tabs;
+    }
+
+    private static (string Scope, string Tip) ScopeOf(string tab, string section) => (tab, section) switch
+    {
+        ("Interface", "RynthCore Toolbar") => ("MIXED",
+            "The toolbar's size is saved for this PC. Its rows and icons per row are saved with the window layout:\n" +
+            "for this character while Panel Layout Per Character is on, else for this PC."),
+        ("Interface", "Hide The Game's Own") => ("MIXED",
+            "Hide retail radar and Hide retail power bar are saved in the RynthAi profile; the rest for this PC."),
+        ("Interface", "Your Vitals") => ("MIXED",
+            "Show Target Stamina / Mana is saved in the RynthAi profile; the rest for this PC."),
+        ("Interface", "In The Retail Toolbar's Place") => ("MIXED",
+            "Which windows show is saved with the window layout (for this character while Panel Layout Per\n" +
+            "Character is on); their size for this PC."),
+        ("Game Client", "Performance") => ("MIXED",
+            "The FPS limit rows are saved in the RynthAi profile and the Video patch for this character;\n" +
+            "the frame cap and Background Identify for this PC."),
+        ("Game Client", "Server") => ("THIS CHARACTER", CharacterTip),
+        // RynthNav's own switches (sent as /rnav mesh commands), not RynthAi's profile: no tag.
+        ("Navigation", NavmeshView.SectionLabel) => ("", ""),
+        ("Interface" or "Game Client" or "Hotkeys" or "Diagnostics", _) => ("THIS PC", PcTip),
+        _ => ("PROFILE", ProfileTip),
     };
 }

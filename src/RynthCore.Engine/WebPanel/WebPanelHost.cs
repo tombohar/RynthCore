@@ -153,6 +153,9 @@ internal sealed unsafe class WebPanelHost
         if (string.IsNullOrEmpty(url)) return (int)WebPanelCode.BadArgs;
         string[] allow;
         lock (_sync) allow = _currentAllowlist;
+        // A plain http link to an allowlisted site opens as https in the panel, not in the browser.
+        if (!WebPanelUrlPolicy.IsAllowed(url, allow) && WebPanelUrlPolicy.TryHttpsUpgrade(url, allow, out string httpsUrl))
+            url = httpsUrl;
         if (!WebPanelUrlPolicy.IsAllowed(url, allow))
         {
             // Off the list: the system browser when that is safe (on the panel thread: ShellExecute can be slow).
@@ -675,6 +678,16 @@ internal sealed unsafe class WebPanelHost
             string url = e.Uri;
             if (string.Equals(url, "about:blank", StringComparison.OrdinalIgnoreCase)) return; // our own close, or the page's
             string[] allow = _req?.Allowlist ?? Array.Empty<string>();
+            // A page's http link or redirect to an allowlisted site stays in the panel, as https.
+            if (!WebPanelUrlPolicy.IsAllowed(url, allow)
+                && WebPanelUrlPolicy.TryHttpsUpgrade(url, allow, out string httpsUrl)
+                && _web != null)
+            {
+                e.Cancel = true;
+                SafeLog("upgraded http to https in the panel: " + WebPanelUrlPolicy.Redact(httpsUrl));
+                try { _web.Navigate(httpsUrl); } catch { }
+                return;
+            }
             if (!WebPanelUrlPolicy.IsAllowed(url, allow))
             {
                 e.Cancel = true;

@@ -70,6 +70,18 @@ internal static class ImGuiBar
     private static readonly HashSet<string> LauncherOnly = new(StringComparer.OrdinalIgnoreCase)
         { "Monsters", "Damage", "Settings", "Nav", "Meta", "Items" };
 
+    /// <summary>
+    /// No button for this panel: it is opened from the RynthAi launcher. Without RynthAi (no RynthAi
+    /// face: its DLL isn't in PluginPaths, EntryPoint) Settings gets its button back, so a player with
+    /// only a server pack or community plugins can still reach the RynthCore settings (2026-12-04,
+    /// report R-20261201-172835-d875: the bar is for everyone, RynthAi or not).
+    /// </summary>
+    private static bool NoButton(string title, bool rynthAi) =>
+        LauncherOnly.Contains(title) && (rynthAi || !string.Equals(title, "Settings", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The RynthAi face is registered (its DLL is configured). Cheap, any frame.</summary>
+    private static bool RynthAiConfigured() => ImGuiPanelHost.HasFace(Panels.RynthAiFace.Title);
+
     // Window: a plugin's script window with a bar button of its own (WindowFlags.BarButton);
     // the button toggles it through ScriptWindowRegistry, like the Scripts menu does.
     // OpenKey: the panel whose open state lights the button (BarOpenState.KeyFor).
@@ -131,7 +143,6 @@ internal static class ImGuiBar
         ["Inventory"] = PhosphorIcons.Package,   // not Backpack: the dashboard's Items launcher has that
         ["Log"] = PhosphorIcons.TerminalWindow,
         ["Item Count"] = PhosphorIcons.Bag,
-        ["Item Tool"] = PhosphorIcons.Wrench,
         ["Mini Remote"] = PhosphorIcons.SquaresFour,
         ["Characters"] = PhosphorIcons.UsersThree,
         ["Item Tool"] = PhosphorIcons.Wrench,   // RynthAi's chest looter + Quick give
@@ -139,6 +150,12 @@ internal static class ImGuiBar
         ["RynthSort"] = PhosphorIcons.SortAscending,
         ["Oracle"] = PhosphorIcons.Sparkle,
         ["Global Inventory"] = PhosphorIcons.GlobeHemisphereWest,
+        // RynthDefective's weapon picker showed the letter D (2026-12-02, report R-20261201-172835-d875),
+        // beside the other D, DreamWeave Skills (RynthServers names its own icon now). The item bar
+        // ("Defective") gets one too, should its button ever show: RynthDefective hides it where the
+        // Shortcuts bar stands in.
+        ["Defective"] = PhosphorIcons.Lightning,          // one-touch use
+        ["Defective Weapons"] = PhosphorIcons.Sword,
     };
 
     /// <summary>A panel's bar icon: its Phosphor icon, else its first letter (letter = true).</summary>
@@ -177,6 +194,7 @@ internal static class ImGuiBar
     private static ScriptBarItem[]? _builtScriptButtons;
     private static int _builtImGuiOnlyMask;
     private static int _builtPluginWindows = -1;
+    private static bool _builtRynthAi;
     // The Scripts menu's panel keys (its button lights while any is open), rebuilt with the snapshot.
     private static ScriptBarItem[]? _scriptKeysFor;
     private static string[] _scriptKeys = Array.Empty<string>();
@@ -951,22 +969,24 @@ internal static class ImGuiBar
         ScriptBarItem[] scriptButtons = ScriptWindowRegistry.BarButtons;
         int mask = ImGuiOnlyMask();
         int pluginWindows = UI.Sections.PluginWindows.Version;
+        bool rynthAi = RynthAiConfigured();
         if (_buttons != null && ReferenceEquals(scriptButtons, _builtScriptButtons) && mask == _builtImGuiOnlyMask
-            && pluginWindows == _builtPluginWindows) return;
+            && pluginWindows == _builtPluginWindows && rynthAi == _builtRynthAi) return;
         _builtScriptButtons = scriptButtons;
         _builtImGuiOnlyMask = mask;
         _builtPluginWindows = pluginWindows;
+        _builtRynthAi = rynthAi;
         var list = new List<ButtonInfo>();
         // An engine panel a plugin window has taken over ("takeOver") has no engine button: the
         // window's own (below) stands in when it asks for one.
         foreach (var (title, _) in OverlayHost.GetPanels())
-            if (!LauncherOnly.Contains(title) && !UI.Sections.PluginWindows.TakesOver(title))
+            if (!NoButton(title, rynthAi) && !UI.Sections.PluginWindows.TakesOver(title))
             {
                 string icon = IconFor(title, out bool letter);
                 list.Add(new ButtonInfo(title, "##bar_" + title, icon, letter, title, BarOpenState.KeyFor(title, null)));
             }
         foreach (string title in ImGuiOnlyBarPanels)
-            if (ImGuiOnlyWanted(title) && !LauncherOnly.Contains(title) && !UI.Sections.PluginWindows.TakesOver(title))
+            if (ImGuiOnlyWanted(title) && !NoButton(title, rynthAi) && !UI.Sections.PluginWindows.TakesOver(title))
             {
                 string icon = IconFor(title, out bool letter);
                 list.Add(new ButtonInfo(title, "##bar_" + title, icon, letter, title, BarOpenState.KeyFor(title, null)));

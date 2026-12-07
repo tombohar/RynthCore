@@ -44,7 +44,12 @@ internal enum SectionPaneKind
 }
 
 /// <summary>One sub-tab of a section's body.</summary>
-internal sealed record SectionPane(SectionPaneKind Kind, string Title, string Panel, SectionContribution? Contribution);
+internal sealed record SectionPane(SectionPaneKind Kind, string Title, string Panel, SectionContribution? Contribution)
+{
+    /// <summary>A core panel's tab: its key, except the Damage panel, shown as "Monsters" like its header (2026-12-04).</summary>
+    public static string CoreTitle(string panel) =>
+        string.Equals(panel, "Damage", System.StringComparison.OrdinalIgnoreCase) ? "Monsters" : panel;
+}
 
 /// <summary>A titled group of a section's items: one active server, or "Plugins" (every world).</summary>
 internal sealed record SectionGroup(string Title, ServerState? Server, SectionContribution[] Items);
@@ -170,7 +175,7 @@ internal static class SectionCatalog
         {
             if (core.Overview) panes.Add(new SectionPane(SectionPaneKind.Overview, label, string.Empty, null));
             foreach (string panel in core.Panels)
-                if (SafeExists(panelExists, panel)) panes.Add(new SectionPane(SectionPaneKind.CorePanel, panel, panel, null));
+                if (SafeExists(panelExists, panel)) panes.Add(new SectionPane(SectionPaneKind.CorePanel, SectionPane.CoreTitle(panel), panel, null));
         }
 
         var universal = new List<SectionContribution>();

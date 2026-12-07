@@ -17,8 +17,9 @@
       3. Writes the manifest (sizes + SHA-256 of every file), signs it with the DPAPI key
          (Sign-Update.ps1, no prompt) and checks the signature the way the launcher will.
       4. Uploads the release files, checks their hashes on the server, replaces the website's
-         RynthCore-Setup.exe and RynthSuite-Plugins.zip (old ones kept in ~/backups/rynth),
-         and swaps in update.json last, atomically.
+         RynthCore-Setup.exe, RynthSuite-Plugins.zip and RynthRouteEditor-beta.exe (the Route
+         Editor as one file, beta; old ones kept in ~/backups/rynth), and swaps in update.json
+         last, atomically.
       5. Fetches the live feed back and compares it byte for byte.
 
     Launchers pick it up at their next check (start-up, every 6 hours, or the button). Plugins
@@ -355,7 +356,7 @@ if (-not $NativeAotPlugins) {
 }
 
 Step "Building the installer ($Version)"
-$installerArgs = @{ Version = $Version; RynthSuiteRoot = $RynthSuiteRoot }
+$installerArgs = @{ Version = $Version; RynthSuiteRoot = $RynthSuiteRoot; NavDataDir = $NavDataDir }
 if (-not $NativeAotPlugins) {
     $installerArgs.PluginSharedDir = $sharedDir
     $installerArgs.RynthAiDll = "$rel\build\RynthAi\RynthCore.Plugin.RynthAi.dll"
@@ -380,6 +381,10 @@ foreach ($f in "Headless\rynth-headless.dll", "Headless\plugins\RynthAi\RynthCor
 }
 Write-Host "  headless client in the installer: rynth-headless and the x64 RynthAi, both $Version"
 Copy-Item (Join-Path $ScriptDir "Output\RynthCore-Setup.exe") "$rel\RynthCore-Setup.exe"
+# The Route Editor (beta) as one file: a website download, not part of the launchers' feed.
+$routeEditor = Join-Path $ScriptDir "Output\RynthRouteEditor-beta.exe"
+if (-not (Test-Path $routeEditor)) { throw "The installer build made no Route Editor download ($routeEditor) - not publishing." }
+Copy-Item $routeEditor "$rel\RynthRouteEditor-beta.exe"
 Copy-Item (Join-Path $ScriptDir "staging\plugins\RynthAi\RynthCore.Plugin.RynthAi.dll") "$rel\plugins\"
 foreach ($name in $suitePlugins + $serverPlugins) {
     Copy-Item "$rel\build\$name\RynthCore.Plugin.$name.dll" "$rel\plugins\"
@@ -700,7 +705,11 @@ scp -q "$rel\RynthCore-Setup.exe" "${SshHost}:$RemoteDir/.RynthCore-Setup.exe.ne
 if ($LASTEXITCODE -ne 0) { throw "scp of the website installer failed" }
 scp -q "$rel\RynthSuite-Plugins.zip" "${SshHost}:$RemoteDir/.RynthSuite-Plugins.zip.new"
 if ($LASTEXITCODE -ne 0) { throw "scp of the plugins zip failed" }
-ssh $SshHost "set -e; mkdir -p ~/backups/rynth; cd '$RemoteDir'; for f in RynthCore-Setup.exe RynthSuite-Plugins.zip; do [ -f `$f ] && cp -p `$f ~/backups/rynth/`$f.before-$release || true; mv -f .`$f.new `$f; done"
+scp -q "$rel\RynthRouteEditor-beta.exe" "${SshHost}:$RemoteDir/.RynthRouteEditor-beta.exe.new"
+if ($LASTEXITCODE -ne 0) { throw "scp of the Route Editor download failed" }
+$got = (ssh $SshHost "sha256sum '$RemoteDir/.RynthRouteEditor-beta.exe.new'") -split '\s+' | Select-Object -First 1
+if ($got -ne (Get-FileHash "$rel\RynthRouteEditor-beta.exe" -Algorithm SHA256).Hash.ToLowerInvariant()) { throw "Hash mismatch on the server for the Route Editor download - feed NOT published" }
+ssh $SshHost "set -e; mkdir -p ~/backups/rynth; cd '$RemoteDir'; for f in RynthCore-Setup.exe RynthSuite-Plugins.zip RynthRouteEditor-beta.exe; do [ -f `$f ] && cp -p `$f ~/backups/rynth/`$f.before-$release || true; mv -f .`$f.new `$f; done"
 if ($LASTEXITCODE -ne 0) { throw "Replacing the website downloads failed" }
 
 Step "Publishing the feed"

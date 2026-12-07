@@ -557,7 +557,8 @@ internal sealed class TrackerFace : IImGuiPanel
         ImGuiNET.ImGui.TextColored(TitleColor, "Tracker");
         ImGuiNET.ImGui.SameLine();
         float resetW = ImGuiNET.ImGui.CalcTextSize(PhosphorIcons.ArrowCounterClockwise).X + 8;
-        float textOnlyW = ImGuiNET.ImGui.CalcTextSize(PhosphorIcons.TextAa).X + 8;
+        // Text only is a scroll, a ledger (2026-12-04, report R-20261201-172835-d875): Aa read as the text size button.
+        float textOnlyW = ImGuiNET.ImGui.CalcTextSize(PhosphorIcons.Scroll).X + 8;
         float gearW = ImGuiNET.ImGui.CalcTextSize(PhosphorIcons.Gear).X + 8;
         float spacing = ImGuiNET.ImGui.GetStyle().ItemSpacing.X;
         ImGuiNET.ImGui.SetNextItemWidth(Math.Max(10, ImGuiNET.ImGui.GetContentRegionAvail().X - resetW - textOnlyW - gearW - 8 - spacing));
@@ -574,7 +575,7 @@ internal sealed class TrackerFace : IImGuiPanel
         ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(4, 1));
         bool canBare = !ImGuiPanelHost.DrawingEmbedded && !ImGuiPopOuts.InPopOutFrame;
         ImGuiNET.ImGui.BeginDisabled(!canBare);
-        if (ImGuiNET.ImGui.Button(PhosphorIcons.TextAa + "##textonly"))
+        if (ImGuiNET.ImGui.Button(PhosphorIcons.Scroll + "##textonly"))
             TrackerSettings.SetTextOnly(true);
         ImGuiNET.ImGui.EndDisabled();
         ImGuiNET.ImGui.SetItemTooltip(canBare

@@ -428,8 +428,7 @@ internal static class Program
         // name -> the /ra command it runs (null: the same code as a RynthCore built-in).
         var expected = new (string Name, string? Chat)[]
         {
-            ("Meta: set state...", "/ra setmetastate {0}"), ("Start/Stop", null), ("Target lock", "/ra targetlock"),
-            ("Navigation", null), ("Looting", null), ("Combat", null), ("Buffing", null), ("Force buff", null),
+            ("Meta: set state...", "/ra setmetastate {0}"), ("Target lock", "/ra targetlock"),
             ("Cancel force buff", null), ("MeleeLow", "/ra meleelow"), ("MeleeMid", "/ra meleemid"), ("MeleeHigh", "/ra meleehigh"),
             ("NavAddPt", "/ra navaddpt"), ("TestItem", "/ra testitem"), ("PropertyDump", "/ra propertydump"),
             ("Recharge", "/ra recharge"), ("NavPrio", "/ra navprio"), ("LootPrio", "/ra lootprio"),
@@ -454,8 +453,20 @@ internal static class Program
         Check(HotkeyActions.Resolve("vt:targetlock")?.Name == "Target lock", "vt: id");
         Check(HotkeyActions.Resolve("targetlock")?.Id == "vt:targetlock", "id without vt:");
         Check(HotkeyActions.Resolve("Target lock")?.Id == "vt:targetlock", "VTank name");
-        Check(HotkeyActions.Resolve("startstop")?.Id == "vt:startstop", "startstop");
-        Check(HotkeyActions.Resolve("Start/Stop")?.Id == "vt:startstop", "Start/Stop");
+        // VTank's names for the built-ins (folded 2026-12-04): the built-in itself.
+        Check(HotkeyActions.Resolve("startstop")?.Id == "macro", "startstop -> macro");
+        Check(HotkeyActions.Resolve("Start/Stop")?.Id == "macro", "Start/Stop -> macro");
+        Check(HotkeyActions.Resolve("Force buff")?.Id == "forcerebuff", "Force buff -> forcerebuff");
+        Check(HotkeyActions.Resolve("vt:startstop")?.Id == "macro", "vt:startstop typed -> macro");
+        Check(HotkeyActions.Resolve("navigation")?.Id == "navigation", "'navigation' is the RynthCore toggle");
+        Check(HotkeyActions.Resolve("monsters")?.Id == "panel:Damage", "monsters -> the Damage panel");
+        Check(HotkeyActions.Find("panel:Monsters")?.Id == "panel:Damage", "a saved panel:Monsters -> the Damage panel");
+        Check(HotkeyActions.Find("panel:Damage")?.Name == "Open/close Monsters", "the Damage panel's action says Monsters");
+        // Saved bindings with the old ids still run their action.
+        foreach (var (old, now) in new[] { ("vt:startstop", "macro"), ("vt:navigation", "navigation"), ("vt:looting", "looting"),
+                     ("vt:combat", "combat"), ("vt:buffing", "buffing"), ("vt:forcebuff", "forcerebuff") })
+            Check(HotkeyActions.Find(old)?.Id == now, $"saved {old} -> {now}");
+        Check(HotkeyActions.BuiltIns.Count(a => a.Name.Contains("Start/Stop") || a.Name == "Force buff") == 0, "no VTank duplicates listed");
         Check(HotkeyActions.Resolve("LootThisCont")?.Id == "vt:lootthiscont", "LootThisCont");
         Check(HotkeyActions.Resolve("navlootprio")?.Id == "vt:navlootprio", "navlootprio");
         Check(HotkeyActions.Resolve("meleemid")?.Id == "vt:meleemid", "meleemid");
@@ -465,7 +476,8 @@ internal static class Program
 
         // Describe and the chat command each runs.
         var f5 = new KeyCombo(VK_F5, 0);
-        Check(HotkeyActions.Describe(new HotkeyBinding(f5, "vt:recharge")) == "Recharge (VTank-style)", "describe VTank action");
+        Check(HotkeyActions.Describe(new HotkeyBinding(f5, "vt:recharge")) == "Recharge (More bot actions)", "describe VTank action");
+        Check(HotkeyActions.Describe(new HotkeyBinding(f5, "vt:startstop")) == "Start/stop the macro", "describe a folded action");
         Check(HotkeyActions.Describe(new HotkeyBinding(f5, "macro")) == "Start/stop the macro", "RynthCore built-ins unchanged");
         HotkeyAction tl = HotkeyActions.Find("vt:targetlock")!;
         Check(HotkeyActions.ChatFor(tl, new HotkeyBinding(f5, tl.Id)) == "/ra targetlock", "Target lock -> /ra targetlock");
