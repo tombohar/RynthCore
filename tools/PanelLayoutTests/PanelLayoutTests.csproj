@@ -27,6 +27,7 @@
     <Compile Include="..\..\src\RynthCore.Engine\UI\BarLayout.cs" Link="Engine\BarLayout.cs" />
     <!-- Where a docked window draws versus its home (the saved spot): 2026-11-12, panels moving on reload/login. -->
     <Compile Include="..\..\src\RynthCore.Engine\UI\PanelPlacement.cs" Link="Engine\PanelPlacement.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\PanelSnapMath.cs" Link="Engine\PanelSnapMath.cs" />
     <!-- Pop-outs follow the game window and stay on the screen; "bring windows back" (2026-11-24 report). -->
     <Compile Include="..\..\src\RynthCore.Engine\UI\PopOutPlacement.cs" Link="Engine\PopOutPlacement.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Plugins\EngineSettingsFile.cs" Link="Engine\EngineSettingsFile.cs" />

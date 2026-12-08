@@ -1454,7 +1454,7 @@ internal static class RynthCoreChatCommands
         Reply(ChatCommandReplies.SettingsTabReply(tab, wasOpen));
     }
 
-    /// <summary>"/rc settings [tab]": the Settings panel (toggled), or opened on a tab.</summary>
+    /// <summary>"/rc settings [tab | words]": the Settings panel (toggled), opened on a tab, or searching for the words.</summary>
     private static void SettingsCommand(string tabName)
     {
         string title = ImGuiBackend.Panels.SettingsFace.Title;
@@ -1475,13 +1475,15 @@ internal static class RynthCoreChatCommands
             OpenSettingsTab(tab.Name);
             return;
         }
-        // As before, Settings opens anyway (on the tab it was on); the reply says the name was wrong.
-        bool wasOpen = ImGuiBackend.ImGuiPanelHost.IsOpen(title);
-        ImGuiBackend.Panels.SettingsFace.RequestTab(tabName);
-        if (!wasOpen)
+        // Not a tab's name: Settings opens searching for it (UI/Data/SettingsSearch.cs, 2026-12-05).
+        int found = UI.Data.SettingsSearch.Count(UI.Data.SettingsSearch.Find(tabName, UI.Data.SettingsSchema.Tabs));
+        ImGuiBackend.Panels.SettingsFace.RequestSearch(tabName);
+        if (!ImGuiBackend.ImGuiPanelHost.IsOpen(title))
             UI.PanelRouter.Toggle(title);
-        Fail($"No Settings tab called '{tabName}' (tabs: {string.Join(", ", Array.ConvertAll(UI.Data.SettingsSchema.Tabs, t => t.Name))}); "
-            + (wasOpen ? "Settings stays on its tab." : "Settings opened on its last tab."));
+        if (found > 0)
+            Reply($"Settings: {found} {(found == 1 ? "setting matches" : "settings match")} '{tabName}'.");
+        else
+            Fail($"Settings: nothing matches '{tabName}'. Tabs: {string.Join(", ", Array.ConvertAll(UI.Data.SettingsSchema.Tabs, t => t.Name))}.");
     }
 
     /// <summary>"/rc dashboard [classic|modern|tab &lt;name&gt;]": the RynthAi dashboard's look and the Classic look's tab.</summary>

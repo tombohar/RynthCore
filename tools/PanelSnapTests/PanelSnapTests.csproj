@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Offline checks for windows that snap together (src\RynthCore.Engine\UI\PanelSnapMath.cs, compiled in):
+    where a dragged window jumps (another window's edge side by side, lined up when stacked, the screen's
+    edges, the nearest within reach, x before y), when a dropped window touches another (and on which side,
+    at what offset, how much edge they share), where a linked window draws from its link (the inverse of
+    touching), a group pulled onto the screen as one (and HomePlace with a group, UI\PanelPlacement.cs),
+    the saved link text, the keys that can be saved, and loops. No files, no ImGui.
+    Run: dotnet run -c Release   (exit 0 = pass, 1 = fail)
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RootNamespace>PanelSnapTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\RynthCore.Engine\UI\PanelSnapMath.cs" Link="Engine\PanelSnapMath.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\PanelPlacement.cs" Link="Engine\PanelPlacement.cs" />
+  </ItemGroup>
+
+</Project>

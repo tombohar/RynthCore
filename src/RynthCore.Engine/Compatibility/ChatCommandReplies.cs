@@ -185,7 +185,7 @@ internal static class ChatCommandReplies
             a => PanelArgs(a) || a.Trim().Equals("status", StringComparison.OrdinalIgnoreCase)),
         V("hotkeys", "Usage: /rc hotkeys (opens Settings > Hotkeys) | /rc hotkeys <verb> (as /rc hotkey)", null),
         V("diagnostics", "Usage: /rc diagnostics (opens Settings > Game Client, the server picker)", NoArgs, "serverpick"),
-        V("settings", "Usage: /rc settings [tab]", null),
+        V("settings", "Usage: /rc settings [tab | words to search for]", null),
         V("shortcuts", "Usage: /rc shortcuts [use <1-18> | set <1-18> [id] | clear <1-18>]", ShortcutsArgs),
         V("keymap", "Usage: /rc keymap check|bind|unbind <action> <key> | dump, e.g. /rc keymap bind UseQuickSlot_10 F11", KeymapArgs),
         V("panels", "Usage: /rc panels [open|close|toggle <id>] | replace <id> <command|off>", PanelsArgs),

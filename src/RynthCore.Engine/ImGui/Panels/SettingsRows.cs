@@ -579,15 +579,32 @@ internal sealed class SettingsRows
         ImGuiNET.ImGui.Dummy(new Vector2(0, 2));
     }
 
-    private static void Section(string text, float w, string? scope = null, string? scopeTip = null)
+    private static void Section(string text, float w, string? scope = null, string? scopeTip = null) =>
+        SectionHeading(text, w, scope, scopeTip, null);
+
+    /// <summary>
+    /// A section heading that is also a link (Settings' search: "Tab > Section", ImGui/Panels/SettingsFace.cs):
+    /// the same bar, its title lit on hover with <paramref name="linkTip"/>; true on the frame it is clicked.
+    /// </summary>
+    internal static bool SectionLink(string text, float w, string? scope, string? scopeTip, string linkTip) =>
+        SectionHeading(text, w, scope, scopeTip, linkTip);
+
+    private static bool SectionHeading(string text, float w, string? scope, string? scopeTip, string? linkTip)
     {
         var dl = ImGuiNET.ImGui.GetWindowDrawList();
         ImGuiNET.ImGui.Dummy(new Vector2(0, 4));
         Vector2 p = ImGuiNET.ImGui.GetCursorScreenPos();
         ImFontPtr bold = ImGuiFonts.Get(UiFont.UiBold11);
         float h = bold.FontSize + 4;
+        bool clicked = false, hot = false, tagHot = false;
+        if (linkTip != null)
+        {
+            // The button is the heading's place in the layout (as the Dummy below is for a plain heading).
+            clicked = ImGuiNET.ImGui.InvisibleButton("##section_link", new Vector2(w, h));
+            hot = ImGuiNET.ImGui.IsItemHovered();
+        }
         dl.AddRectFilled(p, p + new Vector2(w, h), TabActive);
-        dl.AddText(bold, bold.FontSize, p + new Vector2(4, 2), Amber, text);
+        dl.AddText(bold, bold.FontSize, p + new Vector2(4, 2), hot ? Teal : Amber, text);
         // Where the section is saved (SettingsSchema.WithScopes): small and muted on the right, its
         // tooltip on hover; left out when it would run into the title.
         if (!string.IsNullOrEmpty(scope))
@@ -601,11 +618,16 @@ internal sealed class SettingsRows
                 dl.AddText(small, small.FontSize, tp, Mute, scope);
                 if (!string.IsNullOrEmpty(scopeTip) && ImGuiNET.ImGui.IsMouseHoveringRect(tp - new Vector2(3, 2), tp + new Vector2(tw + 3, small.FontSize + 2))
                     && ImGuiNET.ImGui.IsWindowHovered(ImGuiHoveredFlags.ChildWindows))
+                {
+                    tagHot = true;
                     SafeImGui.SetTooltip(scopeTip);
+                }
             }
         }
-        ImGuiNET.ImGui.Dummy(new Vector2(w, h));
+        if (linkTip == null) ImGuiNET.ImGui.Dummy(new Vector2(w, h));
+        else if (hot && !tagHot) SafeImGui.SetTooltip(linkTip);
         ImGuiNET.ImGui.Dummy(new Vector2(0, 2));
+        return clicked;
     }
 
     private static void Note(string text, float w)

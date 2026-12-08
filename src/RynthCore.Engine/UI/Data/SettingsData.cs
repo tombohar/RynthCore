@@ -1085,6 +1085,17 @@ internal static class SettingsSchema
                 (_, v) => ImGuiBackend.ImGuiBar.SetRowLayout(ImGuiBackend.ImGuiBar.Rows, BarLayout.IndexToMaxPerRow(v)),
                 "The most icons one row of the bar holds; more icons start another row. No limit: the rows share them evenly.\nAlso: right-click the bar's grip, or /rc ui baricons."),
             Spacer(),
+            // Stored with the panel layout (panel_state.txt, ImGuiBackend.PanelSnap), not in the RynthAi profile.
+            Section("Windows"),
+            Bool("Snap Windows Together", _ => ImGuiBackend.PanelSnap.Enabled, (_, v) => ImGuiBackend.PanelSnap.SetEnabled(v),
+                "Drag a window near another window's edge, or the screen's, and it jumps to it. Let go touching another window\n" +
+                "(or the RynthCore toolbar) and the two move together from then on: drag the first one and the other comes with it.\n" +
+                "Drag a snapped window away to free it. Hold Alt while dragging to place a window without snapping.\n" +
+                "In-game windows only (not popped-out ones). Off frees every snapped window. Saved with this character's window layout."),
+            Button("Snapped Windows", "Unsnap All", () => ImGuiBackend.PanelSnap.UnsnapAll(),
+                "Frees every snapped window in this layout. The windows stay where they are.")
+                with { VisibleWhen = _ => ImGuiBackend.PanelSnap.Enabled && ImGuiBackend.PanelSnap.LinkCount > 0 },
+            Spacer(),
             Section("Hide The Game's Own"),
             Bool("Hide retail radar", s => s.SuppressRetailRadar, (s, v) => s.SuppressRetailRadar = v,
                 "Suppress the game's built-in radar (bezel, compass, coords, blips)."),

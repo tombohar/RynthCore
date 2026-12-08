@@ -55,7 +55,96 @@ namespace SettingsLayoutTests
             LootProfileRow();
             NavmeshViewRows();
             ComboSearch();
+            Search();
             return Finish();
+        }
+
+        // ── The Settings window's search box (UI/Data/SettingsSearch.cs, 2026-12-05) ────────────────────
+        private static void Search()
+        {
+            Type? search = _engine.GetType("RynthCore.Engine.UI.Data.SettingsSearch");
+            Check(search != null, "SettingsSearch exists");
+            if (search == null) return;
+            object tabsArray = _schema.GetField("Tabs", All)!.GetValue(null)!;
+            List<string> Words(string text) => (List<string>)search.GetMethod("Words", All)!.Invoke(null, new object?[] { text })!;
+            IList Find(string text) => (IList)search.GetMethod("Find", All)!.Invoke(null, new object?[] { text, tabsArray })!;
+            List<int> MatchingTabs(string text) => (List<int>)search.GetMethod("MatchingTabs", All)!.Invoke(null, new object?[] { text, tabsArray })!;
+            bool Searchable(object row) => (bool)search.GetMethod("Searchable", All)!.Invoke(null, new[] { row })!;
+            object Prop(object o, string name) => o.GetType().GetProperty(name)!.GetValue(o)!;
+            int TabOf(object g) => (int)Prop(g, "Tab");
+            bool HelpOnly(object g) => (bool)Prop(g, "HelpOnly");
+            IList Hits(object g) => (IList)Prop(g, "Hits");
+            object RowOfHit(object h) => Prop(h, "Row");
+            int IndexOf(object h) => (int)Prop(h, "Index");
+            IEnumerable<(object Group, object Row)> All_(IList groups)
+            {
+                foreach (object g in groups)
+                    foreach (object h in Hits(g)) yield return (g, RowOfHit(h));
+            }
+            string TabName(int t) => Name(Tabs[t]!);
+
+            Check(string.Join(",", Words("Nav point (yd)")) == "nav,point,yd", "words: letters and digits, lower case");
+            Check(Find("").Count == 0 && Find("  ").Count == 0 && Find("()").Count == 0, "nothing typed: nothing listed");
+            Check(Find("zzqxv").Count == 0, "a word nothing has finds nothing");
+
+            // Every hit is a real row of its tab at its index, a kind that holds a value, never a heading.
+            int bad = 0;
+            foreach (string q in new[] { "loot", "vend", "buff", "range", "combat", "hotkeys", "show", "a" })
+                foreach (object g in Find(q))
+                    foreach (object h in Hits(g))
+                    {
+                        IList rows = Rows(Tabs[TabOf(g)]!);
+                        object row = RowOfHit(h);
+                        int i = IndexOf(h);
+                        if (i < 0 || i >= rows.Count || !ReferenceEquals(rows[i], row) || !Searchable(row) || Kind(row) == "Section") bad++;
+                    }
+            Check(bad == 0, $"every hit is its tab's row at its index and a searchable kind ({bad} bad)");
+
+            // Word starts and endings.
+            var vend = Find("vend");
+            Check(All_(vend).Any(x => TabName(TabOf(x.Group)) == "Vendoring"), "'vend' finds Vendoring settings");
+            var corpses = Find("corpses");
+            Check(All_(corpses).Any(x => Label(x.Row).Contains("Corpse", StringComparison.OrdinalIgnoreCase)),
+                "'corpses' finds a Corpse setting by name (the plural s is dropped)");
+            var looting = Find("looting");
+            Check(All_(looting).Any(x => Label(x.Row).Contains("Loot", StringComparison.OrdinalIgnoreCase)), "'looting' finds Loot settings");
+            Check(Find("CORPSE").Count == Find("corpse").Count, "case doesn't matter");
+
+            // Two words must both match; more words never find more.
+            Check(Find("corpse acquisition").Count > 0, "'corpse acquisition' finds Corpse Acquisition (Yards)");
+            Check(All_(Find("loot zzqxv")).Count() == 0, "every word must match");
+            Check(All_(Find("loot range")).Count() <= All_(Find("loot")).Count(), "a second word narrows");
+
+            // Own-text matches come first, then the help-text ones.
+            foreach (string q in new[] { "loot", "buff", "corpse", "range" })
+            {
+                IList groups = Find(q);
+                bool seenHelp = false, order = true;
+                foreach (object g in groups)
+                {
+                    if (HelpOnly(g)) seenHelp = true;
+                    else if (seenHelp) order = false;
+                }
+                Check(order, $"'{q}': settings named for it come before the ones only their help mentions");
+            }
+            Check(Find("corpse").Cast<object>().Any(HelpOnly), "'corpse' also lists settings whose help text mentions corpses");
+
+            // A tab's name is offered as a link, not as every row of the tab.
+            List<int> combatTabs = MatchingTabs("combat");
+            Check(combatTabs.Select(TabName).Contains("Combat") && combatTabs.Select(TabName).Contains("Spell Combat"),
+                "'combat' offers the Combat and Spell Combat tabs");
+            Check(MatchingTabs("spell").Select(TabName).SequenceEqual(new[] { "Spell Combat" }), "'spell' offers Spell Combat only");
+            Check(MatchingTabs("hotkey").Select(TabName).Contains("Hotkeys"), "'hotkey' offers the Hotkeys tab");
+            int combatRows = 0;
+            foreach (int t in combatTabs)
+                foreach (object row in Rows(Tabs[t]!))
+                    if (Searchable(row)) combatRows++;
+            Check(All_(Find("combat")).Count() < combatRows, $"'combat' doesn't list every row of its tabs ({All_(Find("combat")).Count()} of {combatRows})");
+            Check(All_(Find("hotkeys")).Any(x => Kind(x.Row) == "Hotkeys"), "'hotkeys' lists the hotkeys editor (the window points to its tab)");
+
+            // Groups: one per tab and section run, in the tabs' order within each part.
+            int count = (int)search.GetMethod("Count", All)!.Invoke(null, new object[] { Find("loot") })!;
+            Check(count == All_(Find("loot")).Count() && count > 0, "Count adds up the groups");
         }
 
         // ── Settings > Navigation > Navmesh View: RynthNav's navmesh switches (2026-11-26) ─────────────

@@ -35,7 +35,8 @@ internal static class GameViewFitPolicy
 
     /// <summary>
     /// True when AC's 3D view (the viewport at the end of its frame) starts at the frame's top-left
-    /// corner and is smaller than the frame by more than <see cref="SlackPx"/> on a side. A view at
+    /// corner, is smaller than the frame by more than <see cref="SlackPx"/> on a side, and is a
+    /// display-mode size (<see cref="IsDisplayModeSize"/>). A view at
     /// another spot is not AC's 3D view (a paperdoll, a portrait), and a view bigger than the frame
     /// is not one we can fit.
     /// </summary>
@@ -45,7 +46,27 @@ internal static class GameViewFitPolicy
         if (viewW <= 0 || viewH <= 0) return false;
         if (frameW < 640 || frameH < 480) return false;
         if (viewW > frameW || viewH > frameH) return false;
-        return frameW - viewW > SlackPx || frameH - viewH > SlackPx;
+        if (frameW - viewW <= SlackPx && frameH - viewH <= SlackPx) return false;
+        return IsDisplayModeSize(viewW, viewH);
+    }
+
+    /// <summary>
+    /// Display-mode sizes AC shrinks the 3D view to when the display mode drops, plus UI-Default's
+    /// 1600x900. Any other size is one the player dragged the view to on purpose
+    /// (R-20261206-183440-489f: a 1615x953 view refitted every few seconds), and is left alone.
+    /// </summary>
+    private static readonly (int W, int H)[] ModeSizes =
+    {
+        (640, 480), (800, 600), (1024, 768), (1152, 864), (1280, 720), (1280, 768), (1280, 800),
+        (1280, 960), (1280, 1024), (1360, 768), (1366, 768), (1440, 900), (1600, 900), (1600, 1200),
+        (1680, 1050), (1920, 1080), (1920, 1200), (2560, 1440),
+    };
+
+    public static bool IsDisplayModeSize(int w, int h)
+    {
+        foreach (var (mw, mh) in ModeSizes)
+            if (mw == w && mh == h) return true;
+        return false;
     }
 
     /// <summary>The layout file's text: only the 3D view, so every panel keeps its place.</summary>

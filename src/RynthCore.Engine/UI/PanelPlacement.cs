@@ -36,6 +36,9 @@ namespace RynthCore.Engine.UI;
 internal sealed class HomePlace
 {
     private Vector2 _size, _display;
+    // A window other windows are snapped to (ImGui/PanelSnap): how far its group reaches left of / above it
+    // and right of / below it, so the whole group is pulled onto the screen, not only this window.
+    private Vector2 _lead, _trail;
 
     /// <summary>The window's own spot (client px): saved, the player's, or asked for. Never a pull on screen.</summary>
     public Vector2 Home { get; private set; }
@@ -56,19 +59,28 @@ internal sealed class HomePlace
         IsSet = true;
         _size = size;
         _display = display;
-        Drawn = OnScreen(home, size, display);
+        Drawn = PanelSnapMath.OnScreen(home, size, display, _lead, _trail);
     }
 
     /// <summary>
     /// The window's size or the display changed (or not): drawn from the home again. True when where it
     /// draws changed. Cheap when neither changed. Without a home: nothing.
     /// </summary>
-    public bool Fit(Vector2 size, Vector2 display)
+    public bool Fit(Vector2 size, Vector2 display) => Fit(size, display, Vector2.Zero, Vector2.Zero);
+
+    /// <summary>
+    /// <see cref="Fit(Vector2, Vector2)"/> for a window windows are snapped to: its group reaches <paramref name="lead"/>
+    /// px left of / above it and <paramref name="trail"/> px right of / below it, and the whole group is pulled onto
+    /// the screen (UI/PanelSnapMath.OnScreen). Kept for <see cref="MoveTo"/>.
+    /// </summary>
+    public bool Fit(Vector2 size, Vector2 display, Vector2 lead, Vector2 trail)
     {
-        if (!IsSet || (size == _size && display == _display)) return false;
+        if (!IsSet || (size == _size && display == _display && lead == _lead && trail == _trail)) return false;
         _size = size;
         _display = display;
-        Vector2 next = OnScreen(Home, size, display);
+        _lead = lead;
+        _trail = trail;
+        Vector2 next = PanelSnapMath.OnScreen(Home, size, display, lead, trail);
         if (next == Drawn) return false;
         Drawn = next;
         return true;

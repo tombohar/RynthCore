@@ -956,10 +956,12 @@ internal static class EngineFrameController
                 RynthCore.Engine.UI.ServerMenus.Tick();
                 UiCost.Stop(UiCost.ServerMenus, cPart);
                 cPart = UiCost.Start();
+                PanelSnap.BeginFrame(_uiScale);   // windows snapped together (a drop links them)
                 if (ImGuiBar.Visible)
                     ImGuiBar.Draw(_uiScale);
                 UiCost.Stop(UiCost.Bar, cPart);
                 ImGuiPanelHost.DrawAll(_uiScale);   // times each panel by title, and its own upkeep (UiCost)
+                PanelSnap.DrawGuides();
                 // Settings drawer bodies RynthAi's window didn't draw this frame let their sources go.
                 cPart = UiCost.Start();
                 Panels.SettingsDrawerBodies.EndFrame();

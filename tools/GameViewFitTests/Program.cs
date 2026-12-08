@@ -45,7 +45,12 @@ internal static class Program
         Check(P.IsShort(0, 0, 1600, 900, 1920, 1080), "1600x900 (UI-Default.txt's SBOX) is short");
         Check(!P.IsShort(0, 0, 1920, 1080, 1920, 1080), "the full frame is not");
         Check(!P.IsShort(0, 0, 1914, 1074, 1920, 1080), "within the slack is not");
-        Check(P.IsShort(0, 0, 1920, 1070, 1920, 1080), "short on one side only is");
+        Check(P.IsShort(0, 0, 1920, 1080, 1920, 1200), "short on one side only is");
+        // R-20261206-183440-489f: sizes the player dragged the view to are theirs.
+        Check(!P.IsShort(0, 0, 1615, 953, 1920, 1080), "a dragged 1615x953 is the player's");
+        Check(!P.IsShort(0, 0, 1612, 1080, 1920, 1080), "a dragged 1612x1080 is the player's");
+        Check(!P.IsShort(0, 0, 1920, 1070, 1920, 1080), "a few rows short (dragged) is the player's");
+        Check(P.IsShort(0, 0, 1024, 768, 2560, 1440), "1024x768 in 2560x1440 is a dropped mode");
         Check(!P.IsShort(40, 60, 200, 300, 1920, 1080), "a view elsewhere (a paperdoll) is not AC's 3D view");
         Check(!P.IsShort(0, 0, 2560, 1440, 1920, 1080), "a view bigger than the frame is not ours to fit");
         Check(!P.IsShort(0, 0, 0, 0, 1920, 1080), "no view is not short");

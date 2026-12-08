@@ -432,6 +432,8 @@ internal static class ImGuiBar
         {
             ImGuiFonts.CurrentStep = 0;
             _pos = ImGuiNET.ImGui.GetWindowPos();
+            // Where it is for the windows snapped to it, and to snap to (ImGui/PanelSnap).
+            PanelSnap.Report(PanelSnap.BarKey, _pos, ImGuiNET.ImGui.GetWindowSize(), target: true);
             ImGuiNET.ImGui.End();
             PopBarWindowStyle();
         }
@@ -459,7 +461,10 @@ internal static class ImGuiBar
     private static void KeepOnScreen()
     {
         if (ImGuiNET.ImGui.IsMouseDown(ImGuiMouseButton.Left) && _userMoved) return;
-        if (!Place.Fit(ImGuiNET.ImGui.GetWindowSize(), ImGuiNET.ImGui.GetIO().DisplaySize)) return;
+        // With the windows snapped to it (ImGui/PanelSnap): the whole group is kept on the screen.
+        Vector2 size = ImGuiNET.ImGui.GetWindowSize();
+        PanelSnap.GroupReach(PanelSnap.BarKey, size, out Vector2 lead, out Vector2 trail);
+        if (!Place.Fit(size, ImGuiNET.ImGui.GetIO().DisplaySize, lead, trail)) return;
         ImGuiNET.ImGui.SetWindowPos(Place.Drawn);
         if (Place.Pulled && !_pullLogged)
         {
@@ -493,9 +498,8 @@ internal static class ImGuiBar
         {
             Vector2 display = ImGuiNET.ImGui.GetIO().DisplaySize;
             Vector2 size = ImGuiNET.ImGui.GetWindowSize();
-            Vector2 next = ImGuiNET.ImGui.GetWindowPos() + ImGuiNET.ImGui.GetIO().MouseDelta;
-            if (display.X > 1)
-                next = Vector2.Clamp(next, Vector2.Zero, Vector2.Max(Vector2.Zero, display - size));
+            // Kept on the screen with the windows snapped to it, and jumped to an edge near it (ImGui/PanelSnap).
+            Vector2 next = PanelSnap.Drag(PanelSnap.BarKey, ImGuiNET.ImGui.GetWindowPos(), size, ImGuiNET.ImGui.GetIO().MouseDelta, display);
             ImGuiNET.ImGui.SetWindowPos(next);
             Place.MoveTo(next, size, display);   // the player's spot: the bar's home
             _userMoved = true;

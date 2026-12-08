@@ -280,6 +280,22 @@ internal static class PanelStateStore
         }
     }
 
+    /// <summary>
+    /// The values saved with <see cref="SetValue"/> whose names start with <paramref name="prefix"/> (case ignored),
+    /// a copy, in the layout in use. Any thread.
+    /// </summary>
+    public static List<KeyValuePair<string, string>> ValuesStartingWith(string prefix)
+    {
+        var found = new List<KeyValuePair<string, string>>();
+        lock (Sync)
+        {
+            Load();
+            foreach (var kv in Values)
+                if (kv.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) found.Add(kv);
+        }
+        return found;
+    }
+
     public static void MarkPanelClosed(string title)
     {
         lock (Sync)

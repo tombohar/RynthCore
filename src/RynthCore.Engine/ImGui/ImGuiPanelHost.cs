@@ -681,6 +681,7 @@ internal static class ImGuiPanelHost
 
         List<Entry> order;
         lock (Sync) order = DrawOrder;
+        if (PanelSnap.HasLinks) order = SnapOrder(order);
         foreach (Entry entry in order)
         {
             if (!entry.Shown || entry.Popped) continue;
@@ -696,6 +697,32 @@ internal static class ImGuiPanelHost
         }
         DrawSizeNote();
         UiCost.StopExclusive(UiCost.PanelHost, cHost, costMark, cHost != 0 ? drawn : -1);
+    }
+
+    // Snapped windows (ImGui/PanelSnap): a window's parent is drawn before it, so it follows where its parent is
+    // drawn this frame (a dragged group moves as one, with no frame's lag). Only the calls' order changes: ImGui
+    // keeps its own front-to-back order, and snapped windows don't overlap.
+    private static readonly List<Entry> SnapOrdered = new();
+    private static readonly Dictionary<string, Entry> SnapShown = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> SnapPlaced = new(StringComparer.OrdinalIgnoreCase);
+
+    private static List<Entry> SnapOrder(List<Entry> order)
+    {
+        SnapOrdered.Clear();
+        SnapShown.Clear();
+        SnapPlaced.Clear();
+        foreach (Entry e in order)
+            if (e.Shown && !e.Popped) SnapShown[e.Title] = e;
+        foreach (Entry e in order) SnapVisit(e, 0);
+        return SnapOrdered;
+    }
+
+    private static void SnapVisit(Entry e, int depth)
+    {
+        if (SnapPlaced.Contains(e.Title)) return;
+        if (depth < 16 && PanelSnap.ParentOf(e.Title) is string parent && SnapShown.TryGetValue(parent, out Entry? p))
+            SnapVisit(p, depth + 1);
+        if (SnapPlaced.Add(e.Title)) SnapOrdered.Add(e);
     }
 
     // ── One way to resize every panel (Tom 2026-10-23) ───────────────────
@@ -1269,8 +1296,10 @@ internal static class ImGuiPanelHost
                 }
             }
             // Its size or the display changed: drawn from its home again, pulled onto the screen only
-            // as far as needed (UI/PanelPlacement). Not a move by the player: nothing is saved.
-            if (entry.Place.Fit(entry.Size, ImGuiNET.ImGui.GetIO().DisplaySize))
+            // as far as needed (UI/PanelPlacement), with the windows snapped to it (ImGui/PanelSnap).
+            // Not a move by the player: nothing is saved.
+            PanelSnap.GroupReach(entry.Title, entry.Size, out Vector2 groupLead, out Vector2 groupTrail);
+            if (entry.Place.Fit(entry.Size, ImGuiNET.ImGui.GetIO().DisplaySize, groupLead, groupTrail))
             {
                 entry.Pos = entry.Place.Drawn;
                 entry.PersistedPos = entry.Pos;
@@ -1280,6 +1309,14 @@ internal static class ImGuiPanelHost
                     entry.PullLogged = true;
                     RynthLog.UI("ImGuiPanelHost: " + entry.Place.DescribePull(entry.Title));
                 }
+            }
+            // Snapped to another window (ImGui/PanelSnap): drawn against it, wherever it is drawn. That spot is
+            // its home too, so it stays there if the other window closes; it is saved once the mouse is up.
+            if (PanelSnap.TryFollow(entry.Title, entry.Size, out Vector2 follow) && !HomePlace.Near(follow, entry.Pos))
+            {
+                entry.Pos = follow;
+                entry.Place.MoveTo(follow, entry.Size, ImGuiNET.ImGui.GetIO().DisplaySize);
+                entry.NeedsPlacement = true;
             }
             if (entry.NeedsPlacement)
             {
@@ -1461,7 +1498,9 @@ internal static class ImGuiPanelHost
             if (popped) _pendingDragDelta = Vector2.Zero;
             if (_pendingDragDelta != Vector2.Zero)
             {
-                Vector2 next = ClampToDisplay(ImGuiNET.ImGui.GetWindowPos() + _pendingDragDelta, ImGuiNET.ImGui.GetWindowSize());
+                // Kept on the screen with the windows snapped to it, and jumped to an edge near it (ImGui/PanelSnap).
+                Vector2 next = PanelSnap.Drag(entry.Title, ImGuiNET.ImGui.GetWindowPos(), ImGuiNET.ImGui.GetWindowSize(),
+                    _pendingDragDelta, ImGuiNET.ImGui.GetIO().DisplaySize);
                 ImGuiNET.ImGui.SetWindowPos(next);
                 entry.Place.MoveTo(next, ImGuiNET.ImGui.GetWindowSize(), ImGuiNET.ImGui.GetIO().DisplaySize);   // the player's spot
                 _pendingDragDelta = Vector2.Zero;
@@ -1476,6 +1515,8 @@ internal static class ImGuiPanelHost
                 // Popped out, Pos/Size keep the docked placement to return to.
                 entry.Pos = ImGuiNET.ImGui.GetWindowPos();
                 entry.Size = ImGuiNET.ImGui.GetWindowSize();
+                // Where it is for the windows snapped to it, and to snap to (not a bare or click-through face).
+                PanelSnap.Report(entry.Title, entry.Pos, entry.Size, target: !bare && !clickThrough);
             }
             ImGuiNET.ImGui.End();
             ImGuiNET.ImGui.PopStyleColor(2);
@@ -1689,7 +1730,9 @@ internal static class ImGuiPanelHost
         ImGuiNET.ImGui.InvisibleButton("##drag", new Vector2(Math.Max(1, width - buttonsWidth), h));
         if (!popped && ImGuiNET.ImGui.IsItemActive() && ImGuiNET.ImGui.IsMouseDragging(ImGuiMouseButton.Left, 0f))
         {
-            Vector2 next = ClampToDisplay(winPos + ImGuiNET.ImGui.GetIO().MouseDelta, ImGuiNET.ImGui.GetWindowSize());
+            // Kept on the screen with the windows snapped to it, and jumped to an edge near it (ImGui/PanelSnap).
+            Vector2 next = PanelSnap.Drag(entry.Title, winPos, ImGuiNET.ImGui.GetWindowSize(),
+                ImGuiNET.ImGui.GetIO().MouseDelta, ImGuiNET.ImGui.GetIO().DisplaySize);
             ImGuiNET.ImGui.SetWindowPos(next);
             entry.Place.MoveTo(next, ImGuiNET.ImGui.GetWindowSize(), ImGuiNET.ImGui.GetIO().DisplaySize);   // the player's spot
         }
