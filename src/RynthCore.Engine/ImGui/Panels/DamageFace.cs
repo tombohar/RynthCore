@@ -77,11 +77,11 @@ internal sealed class DamageFace : IImGuiPanel
 
     // Column widths (the Avalonia grid's) and their left edges.
     // Widths are the user's (dragged in the header, saved per PC), else these defaults.
-    private static readonly float[] DefaultColW = { 210, 72, 84, 92, 150, 130, 120, 84, 56, 70, 96, 26 };
+    private static readonly float[] DefaultColW = { 210, 72, 84, 92, 150, 84, 130, 120, 84, 56, 70, 96, 26 };
     // Saved width keys: the columns keep the keys they had before Priority was added (2026-10-03),
-    // so a saved layout still fits them; Priority has its own.
+    // so a saved layout still fits them; Priority and Element (2026-12-08) have their own.
     private static readonly string[] ColKeys =
-        { "col0", "colPrio", "col1", "col2", "col3", "col4", "col5", "colPrefer", "col6", "col7", "col8", "col9" };
+        { "col0", "colPrio", "col1", "col2", "col3", "colElement", "col4", "col5", "colPrefer", "col6", "col7", "col8", "col9" };
     private static readonly float[] ColW = LoadColW();
     private static float[] ColX = BuildColX();
 
@@ -93,9 +93,9 @@ internal sealed class DamageFace : IImGuiPanel
         return w;
     }
     private static readonly string[] Headers =
-        { "Monster", "Priority", "HP", "Weak to", "Weapon", "Offhand", "Pet", "Prefer", "Kills", "Sec/Kill", "Debuffs", "" };
-    private const int ColMonster = 0, ColPrio = 1, ColHp = 2, ColWeak = 3, ColWeapon = 4, ColOffhand = 5, ColPet = 6, ColPrefer = 7, ColKills = 8,
-        ColSec = 9, ColDebuffs = 10, ColDel = 11;
+        { "Monster", "Priority", "HP", "Weak to", "Weapon", "Element", "Offhand", "Pet", "Prefer", "Kills", "Sec/Kill", "Debuffs", "" };
+    private const int ColMonster = 0, ColPrio = 1, ColHp = 2, ColWeak = 3, ColWeapon = 4, ColElement = 5, ColOffhand = 6, ColPet = 7, ColPrefer = 8,
+        ColKills = 9, ColSec = 10, ColDebuffs = 11, ColDel = 12;
     private const float RowH = 22;
     private static float TableW => ColX[^1] + ColW[^1];
 
@@ -114,6 +114,13 @@ internal sealed class DamageFace : IImGuiPanel
         public string NameShown = "", NameTip = "";
         public string Weapon = "", Offhand = "", Pet = "", WeakTop = "", Sec = "", SecTip = "";
         public string Prefer = "Auto";
+        /// <summary>The Element cell (the rule's damage type, 2026-12-08): its value, gold when the monster's
+        /// own rule (or the DEFAULT line's own) sets it, and where a value shown dim comes from.</summary>
+        public string Element = "Auto", ElementTip = "";
+        public bool ElementGold;
+        /// <summary>The name rule covering this monster (not its own rule), "" for none: the Weapon picker
+        /// offers it as a second scope ("rule '...' (all matches)").</summary>
+        public string CoverName = "";
         /// <summary>The line under the row (the plugin's evades and resists since login) and its tooltip; "" for none.</summary>
         public string Stats = "", StatsTip = "";
         public bool CritSet, NonCritSet, WeaponGold, OffhandGold, PetGold, PreferGold;
@@ -298,6 +305,7 @@ internal sealed class DamageFace : IImGuiPanel
             ColHp => (a, b) => a.Hp.CompareTo(b.Hp),
             ColWeak => (a, b) => string.Compare(_text[a].WeakTop, _text[b].WeakTop, StringComparison.OrdinalIgnoreCase),
             ColWeapon => (a, b) => string.Compare(_text[a].Weapon, _text[b].Weapon, StringComparison.OrdinalIgnoreCase),
+            ColElement => (a, b) => string.Compare(_text[a].Element, _text[b].Element, StringComparison.OrdinalIgnoreCase),
             ColOffhand => (a, b) => string.Compare(_text[a].Offhand, _text[b].Offhand, StringComparison.OrdinalIgnoreCase),
             ColPet => (a, b) => string.Compare(_text[a].Pet, _text[b].Pet, StringComparison.OrdinalIgnoreCase),
             ColPrefer => (a, b) => string.Compare(_text[a].Prefer, _text[b].Prefer, StringComparison.OrdinalIgnoreCase),
@@ -332,9 +340,11 @@ internal sealed class DamageFace : IImGuiPanel
             }
             t.PrioTip = "Default's priority: a monster or name rule you add starts with it.\n" +
                 "Targeting adds a bonus for priority above 1 (+5 a step) to monsters with a rule of their own or a name rule.";
+            BuildElement("Default", t);
             return t;
         }
         BuildPrio(r.Name, t);
+        BuildElement(r.Name, t);
         t.Wcid = r.Wcid.ToString(inv);
         const string DetailTip = "Details: weaknesses, accuracy, damage, summons, damage taken and spell settings (wcid ";
         if (r.Wcids.Length > 1)
@@ -358,8 +368,12 @@ internal sealed class DamageFace : IImGuiPanel
         t.Casts = r.Kills > 0 ? r.Casts.ToString("0.00", inv) : "—";
         t.Kills = r.Kills.ToString(inv);
         t.WeaponGold = r.AssignedWid != 0;
+        // No pick of its own: the weapon its rule (own or the covering name rule) sets, shown dim.
+        Rule? weaponRule = RuleFor(r.Name, out _);
+        int ruleWid = weaponRule != null && !weaponRule.Name.Equals("Default", StringComparison.OrdinalIgnoreCase) ? weaponRule.WeaponId : 0;
         t.Weapon = t.WeaponGold
             ? Trunc(r.AssignedWeapon.Length > 0 ? r.AssignedWeapon : "Weapon " + r.AssignedWid, 16)
+            : ruleWid != 0 ? "Rule: " + Trunc(WeaponName(unchecked((uint)ruleWid)), 10)
             : r.BestWid != 0 ? "Auto: " + Trunc(r.BestWeapon, 12) : "Auto";
         // What applies: the item picked here, else the monster's own rule (a mode, or an old item pick), else Auto.
         int ruleOff = _rules?.FindRule(r.Name)?.OffhandId ?? 0;
@@ -828,6 +842,7 @@ internal sealed class DamageFace : IImGuiPanel
                 OpenPicker(new Vector2(p.X + ColX[ColWeapon], p.Y + RowH), r.AssignedWid, DamageCommands.SetDefaultWeapon);
             }
             ImGuiNET.ImGui.SetItemTooltip("Default weapon: used by every monster that has no weapon of its own.");
+            ElementCell("Default", true, t, p);
             DefaultOffhandAndPet(p);
             PreferCell("Default", true, t, p);
             DebuffCell("Default", p, ty);
@@ -850,7 +865,9 @@ internal sealed class DamageFace : IImGuiPanel
                 DamageCommands.SetWeapon(r.Wcid, 0);
             }
         }
-        ImGuiNET.ImGui.SetItemTooltip("Follow the Default config (spells, weapon). Uncheck to customize this monster.");
+        ImGuiNET.ImGui.SetItemTooltip(t.CoverName.Length > 0
+            ? "Follow the name rule \"" + t.CoverName + "\" (spells, element, weapon). Uncheck to customize this monster (a copy of that rule)."
+            : "Follow the Default config (spells, weapon). Uncheck to customize this monster.");
         if (NameLink("##name", t.NameShown, new Vector2(p.X + ColX[ColMonster] + 22, p.Y), ColW[ColMonster] - 24, custom ? Gold : White,
                 ImGuiFonts.Get(UiFont.Ui11)))
             DamageDetailFace.Show(r.Wcid, r.Name);
@@ -871,14 +888,11 @@ internal sealed class DamageFace : IImGuiPanel
             dl.AddText(new Vector2(p.X + ColX[ColWeak] + 4, ty), Dim, "—");
 
         if (CellPicker("##w", t.Weapon, t.WeaponGold, p, ColWeapon))
-        {
-            _pickItems.Clear();
-            _pickItems.Add((0, "Auto"));
-            _pickItems.AddRange(_view!.WeaponChoices);
-            uint wcid = r.Wcid;
-            OpenPicker(new Vector2(p.X + ColX[ColWeapon], p.Y + RowH), r.AssignedWid, id => DamageCommands.SetWeapon(wcid, id));
-        }
-        ImGuiNET.ImGui.SetItemTooltip("Weapon to use on this monster. Auto = its rule's Damage type (Monster Detail), else an Items weapon of the element it's weakest to, else the learned best.");
+            OpenWeaponPicker(r, t, new Vector2(p.X + ColX[ColWeapon], p.Y + RowH));
+        ImGuiNET.ImGui.SetItemTooltip("Weapon to use on this monster. Auto = its rule's weapon, else its rule's Element, else an Items weapon of the element it's weakest to, else the learned best."
+            + (t.CoverName.Length > 0 ? "\nCovered by the name rule \"" + t.CoverName + "\": pick this monster only, or the rule (every monster it covers)." : ""));
+
+        ElementCell(r.Name, false, t, p);
 
         if (CellPicker("##o", t.Offhand, t.OffhandGold, p, ColOffhand))
             OpenOffhandPicker(r, new Vector2(p.X + ColX[ColOffhand], p.Y + RowH));
@@ -944,6 +958,105 @@ internal sealed class DamageFace : IImGuiPanel
     private static readonly (uint Id, string Name)[] OffhandModeChoices =
         { (1, "Auto"), (2, "Shield"), (3, "Dual wield"), (4, "None") };
     private static readonly string[] PetElements = { "Fire", "Cold", "Lightning", "Acid", "Nether", "Slash", "Pierce", "Bludgeon" };
+
+    /// <summary>
+    /// The Element cell (2026-12-08): the damage type of the rule the monster follows (Auto = its weakness).
+    /// Gold = set on its own rule (or the DEFAULT line's); dim = from the name rule that covers it, or Default.
+    /// A pick goes in the monster's own rule, made as a copy of the covering name rule when it has none
+    /// (DamageCommands.EditRule), so its other settings stay. Picking what it already follows makes no rule.
+    /// </summary>
+    private void ElementCell(string name, bool isDefault, RowText t, Vector2 p)
+    {
+        if (CellPicker("##elem", t.Element, t.ElementGold, p, ColElement))
+        {
+            string[] choices = DamageCommands.DamageTypes;
+            _pickItems.Clear();
+            for (int i = 0; i < choices.Length; i++) _pickItems.Add(((uint)i, choices[i]));
+            int cur = Math.Max(0, Array.FindIndex(choices, v => v.Equals(t.Element, StringComparison.OrdinalIgnoreCase)));
+            bool hasOwn = isDefault || (_rules?.FindRule(name) != null);
+            string shown = t.Element;
+            OpenPicker(new Vector2(p.X + ColX[ColElement], p.Y + RowH), (uint)cur, id =>
+            {
+                string pick = choices[Math.Min((int)id, choices.Length - 1)];
+                if (!hasOwn && pick.Equals(shown, StringComparison.OrdinalIgnoreCase)) return;   // already what it follows
+                DamageCommands.EditRule(name, r => r.DamageType = pick);
+            });
+        }
+        SafeImGui.SetItemTooltip(t.ElementTip);
+    }
+
+    /// <summary>
+    /// The Weapon picker of a monster row. A row a name rule covers (2026-12-08) asks first: this monster
+    /// only (its Damage tab pick, by wcid, as before) or the rule (MonsterRule.WeaponId: every monster whose
+    /// name it covers; this row's own pick is cleared so the rule's applies here too).
+    /// </summary>
+    private void OpenWeaponPicker(DamageRow r, RowText t, Vector2 at)
+    {
+        uint wcid = r.Wcid;
+        void PickFor(uint selected, Action<uint> onPick)
+        {
+            _pickItems.Clear();
+            _pickItems.Add((0, "Auto"));
+            _pickItems.AddRange(_view!.WeaponChoices);
+            OpenPicker(at, selected, onPick);
+        }
+        if (t.CoverName.Length == 0)
+        {
+            PickFor(r.AssignedWid, id => DamageCommands.SetWeapon(wcid, id));
+            return;
+        }
+        string cover = t.CoverName;
+        uint ruleWid = unchecked((uint)(_rules?.FindRule(cover)?.WeaponId ?? 0));
+        _pickItems.Clear();
+        _pickItems.Add((1, "This monster only"));
+        _pickItems.Add((2, "Rule '" + Trunc(cover, 18) + "' (all matches)"));
+        OpenPicker(at, 0, scope =>
+        {
+            if (scope == 1) PickFor(r.AssignedWid, id => DamageCommands.SetWeapon(wcid, id));
+            else if (scope == 2)
+                PickFor(ruleWid, id =>
+                {
+                    DamageCommands.EditRule(cover, rule => rule.WeaponId = unchecked((int)id));
+                    if (r.AssignedWid != 0) DamageCommands.SetWeapon(wcid, 0);
+                });
+        });
+    }
+
+    /// <summary>The Element cell's text: the own rule's damage type (gold), else the covering name rule's, else Default's.</summary>
+    private void BuildElement(string monster, RowText t)
+    {
+        if (_rules == null || _rules.Parsed.Rules.Count == 0) { t.Element = "—"; t.ElementTip = "Rules not loaded yet."; return; }
+        const string What = "\nThe element to fight with: the weapon of it in your Items list, and its spells. Auto = the element it is weakest to.";
+        if (monster.Equals("Default", StringComparison.OrdinalIgnoreCase))
+        {
+            t.Element = Shown(_rules.DefaultRule().DamageType);
+            t.ElementGold = !t.Element.Equals("Auto", StringComparison.OrdinalIgnoreCase);
+            t.ElementTip = "Default element: every monster without its own (or a name rule's) uses it." + What;
+            return;
+        }
+        Rule? own = _rules.FindRule(monster);
+        if (own != null)
+        {
+            t.Element = Shown(own.DamageType);
+            t.ElementGold = true;
+            t.ElementTip = "This monster's own element." + What;
+            return;
+        }
+        Rule? cover = DamageCommands.CoveringRule(_rules.Parsed.Rules, monster);
+        if (cover != null)
+        {
+            t.CoverName = cover.Name;
+            t.Element = Shown(cover.DamageType);
+            t.ElementTip = "From the name rule \"" + cover.Name + "\"" + (string.IsNullOrWhiteSpace(cover.MatchExpression) ? "" : " (when its match expression is true)")
+                + ". A pick here gives this monster its own rule, copied from "
+                + (string.IsNullOrWhiteSpace(cover.MatchExpression) ? "that one." : "Default.") + What;
+            return;
+        }
+        t.Element = Shown(_rules.DefaultRule().DamageType);
+        t.ElementTip = "Following Default. A pick here gives this monster its own rule (a copy of Default)." + What;
+
+        static string Shown(string? v) => string.IsNullOrWhiteSpace(v) ? "Auto" : v;
+    }
 
     /// <summary>The Prefer cell: Auto, Melee, Missile, War Magic or Void Magic for a monster's rule (or the DEFAULT line's).</summary>
     private void PreferCell(string name, bool isDefault, RowText t, Vector2 p)
@@ -1048,7 +1161,7 @@ internal sealed class DamageFace : IImGuiPanel
         return "Offhand " + id;
     }
 
-    /// <summary>The rule a monster uses: its own, else Default. custom = it has its own.</summary>
+    /// <summary>The rule a monster uses: its own, else the name rule covering it, else Default. custom = it has its own.</summary>
     private Rule? RuleFor(string name, out bool custom)
     {
         custom = false;
@@ -1056,7 +1169,8 @@ internal sealed class DamageFace : IImGuiPanel
         if (name.Equals("Default", StringComparison.OrdinalIgnoreCase)) return _rules.DefaultRule();
         Rule? exact = _rules.FindRule(name);
         custom = exact != null;
-        return exact ?? _rules.DefaultRule();
+        // No rule of its own: the name rule that covers it (what RynthAi uses, 2026-12-08), else Default.
+        return exact ?? DamageCommands.CopySourceFor(_rules.Parsed.Rules, name) ?? _rules.DefaultRule();
     }
 
     /// <summary>Debuffs: a caret that opens the debuff popup, then the active ones as letters.</summary>
@@ -1420,6 +1534,7 @@ internal sealed class DamageFace : IImGuiPanel
                     Action<uint>? act = _pickAction;
                     ImGuiNET.ImGui.CloseCurrentPopup();
                     act?.Invoke(id);
+                    break;   // the action may open the next picker (the Weapon scope, then the weapon): its list is new
                 }
             }
             ImGuiNET.ImGui.EndPopup();

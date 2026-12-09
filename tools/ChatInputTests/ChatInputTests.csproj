@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Offline checks for RynthChat's input line (compiled in):
+    src\RynthCore.Engine\UI\Data\ChatInputLine.cs - the caret, the selected range and their
+    edits: Shift / Ctrl with the caret keys, typing, Backspace, Delete, paste, copy and cut over
+    a range, Ctrl+A (reports R-20261127-191107-edb8, R-20261208-173730-db55);
+    src\RynthCore.Engine\UI\Data\ChatInputPaste.cs - clipboard text made into one input line.
+    Nothing native: no AC, no engine state.
+    Run: dotnet run -c Release   (exit 0 = pass, 1 = fail)
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RootNamespace>ChatInputTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\ChatInputPaste.cs" Link="Engine\ChatInputPaste.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\ChatInputLine.cs" Link="Engine\ChatInputLine.cs" />
+  </ItemGroup>
+
+</Project>

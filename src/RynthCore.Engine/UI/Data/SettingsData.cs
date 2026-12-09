@@ -96,6 +96,9 @@ internal sealed class RynthAiSettings
     public int? WeaponSwapSettleMs { get; set; }
     public int? WeaponSwapMinHealthPct { get; set; }
     public int? WeaponSwapMinGainPct { get; set; }
+    // RynthAi's Slayer Must Match Element (2026-12-08). Nullable: an older RynthAi doesn't send it, and
+    // then the row is hidden and nothing is sent back.
+    public bool? SlayerMatchesElement { get; set; }
     public bool? PreferDualWield { get; set; }
     public string? OffhandDefault { get; set; }
     // Combat > Targeting. Null until RynthAi sends them; an older RynthAi leaves them alone.
@@ -1563,6 +1566,13 @@ internal static class SettingsSchema
                 "A swap picked for the monster's weakness (Auto) happens only when the new weapon does at least this much\n" +
                 "more damage than the one in hand. A weapon picked on the Damage tab, a slayer or a Monsters rule always\n" +
                 "swaps. 0 = always swap. Default 20.", when: HasWeaponSwaps),
+            Bool("Slayer Must Match Element", s => s.SlayerMatchesElement ?? false, (s, v) => s.SlayerMatchesElement = v,
+                "A slayer of the monster is used only when its element is the one wanted: the Monsters rule's Element,\n" +
+                "else the element the monster is weakest to that a listed weapon has. With no slayer of that element,\n" +
+                "the weapon of that element instead. A slayer of another element only when no weapon of that element\n" +
+                "exists. A slayer picked this way swaps in for a new target even past the swap limit.\n" +
+                "Off: a slayer of the monster is always used first, whatever its element. Off by default.",
+                when: s => s.SlayerMatchesElement.HasValue),
             Int("No Swap Under Target Health %", s => s.WeaponSwapMinHealthPct ?? 25, (s, v) => s.WeaponSwapMinHealthPct = v, 0, 100, 5,
                 "No new swap onto a target at or under this much health: it is finished with the weapon in hand.\n0 = off. Default 25.",
                 when: HasWeaponSwaps),

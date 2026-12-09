@@ -164,7 +164,7 @@ internal static class AcMainThreadQueue
     // Four payload slots cover every routed action (the 4th was added for
     // MoveItemInternal/SplitStackInternal: id, container, slot, amount). Floats are
     // carried as their IEEE bit pattern in a uint slot (BitConverter round-trip).
-    private readonly struct Entry(AcMainThreadQueue.ActionKind kind, uint a, uint b, uint c, uint d, long at, int epoch)
+    private readonly struct Entry(AcMainThreadQueue.ActionKind kind, uint a, uint b, uint c, uint d, long at, int epoch, long heldAt)
     {
         public readonly ActionKind Kind = kind;
         public readonly uint A = a;
@@ -175,6 +175,8 @@ internal static class AcMainThreadQueue
         public readonly long At = at;
         /// <summary>The login it was queued in (<see cref="NewLoginEpoch"/>).</summary>
         public readonly int Epoch = epoch;
+        /// <summary>The gesture defer's held-time total when it was queued (GestureDeferRule.HeldTotalMs).</summary>
+        public readonly long HeldAt = heldAt;
     }
 
     // ── Age and login epoch of queued work (2026-10-06) ──────────────────────────
@@ -198,6 +200,9 @@ internal static class AcMainThreadQueue
 
     private const long DrainDeferMaxMs = 2_500;
     private const long StaleActionMs = 1_500;
+    // A start held behind gesture waits isn't late for that time (R-20261209-002250-6372), but one
+    // older than this all told is dropped however long it was held.
+    private const long StaleActionHardMaxMs = 4_000;
     private const long LateActionLogMs = 1_000;
     private const long CastDeferMaxMs = 3_000;
     private const long RequestIdMaxAgeMs = 15_000;
@@ -351,7 +356,7 @@ internal static class AcMainThreadQueue
         // Dead / portaling / settling: a start queued now would be dropped when the window
         // ends anyway (WorldTransitionState), so it is refused here and never takes a slot a
         // stop needs. Stops and cancels are always taken (the reserve keeps room for them).
-        var r = _ring.TryEnqueue(new Entry(kind, a, b, c, d, NowMs, Volatile.Read(ref _loginEpoch)),
+        var r = _ring.TryEnqueue(new Entry(kind, a, b, c, d, NowMs, Volatile.Read(ref _loginEpoch), _gestureDefer.HeldTotalMs),
                                  teardown, PlayerLifecycleLog.InWorldTransition);
         if (r == ActionRing<Entry>.Admit.Queued) return true;
         // Full: drop rather than block or fall back to an off-thread AC mutation - a dropped
@@ -741,10 +746,11 @@ internal static class AcMainThreadQueue
                 }
             }
             else
-                _gestureDefer.Unread();
+                _gestureDefer.Unread(NowMs);
         }
         long runAt = NowMs;
         int epochNow = Volatile.Read(ref _loginEpoch);
+        long heldNow = _gestureDefer.HeldTotalMs;
         // Bounded to what is queued now plus a capacity's worth: an action that re-queues
         // itself can never spin the main thread.
         int budget = Capacity * 2;
@@ -759,7 +765,11 @@ internal static class AcMainThreadQueue
                 if (e.Kind == ActionKind.SalvageDirect) TakeSalvageDirectList(e.B);   // free its list slot
                 continue;
             }
-            if (e.Epoch != epochNow || (age > StaleActionMs && DropsWhenStale(e)))
+            // The time it spent held behind gesture waits doesn't count (R-20261209-002250-6372):
+            // a wait runs to 2.5 s, longer than the 1.5 s limit, so a start held to the cap was
+            // always dropped and a character with a busy motion list could never walk.
+            if (e.Epoch != epochNow
+                || (DropsWhenStale(e) && GestureDeferRule.StartIsStale(age, heldNow - e.HeldAt, StaleActionMs, StaleActionHardMaxMs)))
             {
                 NoteStale(Describe(e) + (e.Epoch != epochNow ? " (queued before this login)" : ""), age, dropped: true);
                 if (e.Kind == ActionKind.SalvageDirect) TakeSalvageDirectList(e.B);   // free its list slot
@@ -905,7 +915,7 @@ internal static class AcMainThreadQueue
             }
         }
         // The gesture-safe entries emptied the ring: the next held entry gets its own full defer.
-        if (gestureSafeOnly && _ring.Count == 0) _gestureDefer.RingEmptied();
+        if (gestureSafeOnly && _ring.Count == 0) _gestureDefer.RingEmptied(NowMs);
     }
 
     /// <summary>

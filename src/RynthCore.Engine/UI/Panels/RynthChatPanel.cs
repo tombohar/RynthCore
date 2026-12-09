@@ -21,6 +21,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -614,10 +615,23 @@ internal static class RynthChatPanel
 
         void ShowInput()
         {
-            string text = ChatModel.InputText;
+            ChatInputLine line = ChatModel.InputLine;
+            string text = line.Text;
             chatInputBox.Text = text;
-            chatInputBox.CaretIndex = Math.Min(ChatModel.InputCursor, text.Length);
-            if (ChatModel.InputAllSelected) { chatInputBox.SelectionStart = 0; chatInputBox.SelectionEnd = text.Length; }
+            chatInputBox.CaretIndex = Math.Min(line.Cursor, text.Length);
+            // The selected range (Ctrl+A, or Shift with a caret key: report R-20261208-173730-db55),
+            // anchor first so the caret stays at the moving end. The keys never reach the box, so
+            // it is usually unfocused: Avalonia's TextBox turns its presenter's selection highlight
+            // off when it loses focus (a click on the box gives it focus), so it is turned back on
+            // here, or the range would be selected but not drawn.
+            if (line.HasSelection)
+            {
+                int anchor = line.Cursor == line.SelectionEnd ? line.SelectionStart : line.SelectionEnd;
+                chatInputBox.SelectionStart = anchor;
+                chatInputBox.SelectionEnd = Math.Min(line.Cursor, text.Length);
+                if (chatInputBox.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault() is { } presenter)
+                    presenter.ShowSelectionHighlight = true;
+            }
             else chatInputBox.ClearSelection();
             chatInputBox.Watermark = ChatModel.InputHint ?? defaultWatermark;
             chatInputBox.BorderBrush = Win32Backend.ChatCaptureActive ? activeBorderBrush : defaultBorderBrush;

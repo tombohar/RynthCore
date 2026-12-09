@@ -28,6 +28,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using RynthCore.Engine.Compatibility;
 using RynthCore.Engine.Plugins;
+using RynthCore.MonsterRules;
 using RynthCore.Engine.UI.Panels;
 
 namespace RynthCore.Engine.UI.Data;
@@ -609,10 +610,9 @@ internal static unsafe class DamageCommands
     /// <summary>
     /// Edits <paramref name="name"/>'s exact-name rule on the plugin's latest
     /// rules (read fresh here, so an edit can't clobber one made elsewhere).
-    /// A monster that inherits Default gets a copy of Default first, inserted
-    /// right after it so the specific rule wins. "Default" edits Default itself.
-    /// <paramref name="copyFrom"/>: the rule to copy instead of Default when the monster has no
-    /// rule of its own yet (the name rule that covers it, so an edit doesn't swap its spells).
+    /// A monster without a rule of its own gets a copy of the name rule that covers it
+    /// (CopySourceFor), else of Default, inserted right after Default. "Default" edits Default itself.
+    /// <paramref name="copyFrom"/>: the rule to copy, when the caller names one.
     /// </summary>
     public static void EditRule(string name, Action<MonstersPanel.Rule> edit, string? copyFrom = null) => Run("edit rule", () =>
     {
@@ -623,19 +623,14 @@ internal static unsafe class DamageCommands
     }, rules: true);
 
     /// <summary>
-    /// The first rule other than Default whose name <paramref name="monsterName"/> contains, in list
-    /// order, the way RynthAi's targeting priority finds it (CombatManager.ScoreCandidate, which
-    /// goes by name only: a match expression doesn't limit the priority bonus).
+    /// The rule other than Default that covers <paramref name="monsterName"/>, the way RynthAi's
+    /// combat finds it (src\Shared\MonsterRuleMatch.cs, the same file RynthAi compiles): the most
+    /// specific name the monster's contains (exact, then the longest; equal lengths in list order).
+    /// By name only: the engine can't evaluate a match expression. It was the first in list order
+    /// until 2026-12-08, so a root-name rule and a rule for one kind won by where each sat.
     /// </summary>
     public static MonstersPanel.Rule? CoveringRule(List<MonstersPanel.Rule> rules, string monsterName)
-    {
-        foreach (MonstersPanel.Rule r in rules)
-        {
-            if (IsDefault(r) || string.IsNullOrWhiteSpace(r.Name)) continue;
-            if (monsterName.IndexOf(r.Name, StringComparison.OrdinalIgnoreCase) >= 0) return r;
-        }
-        return null;
-    }
+        => MonsterRuleMatch.Find(rules, monsterName, r => r.Name);
 
     /// <summary>Makes <paramref name="name"/> follow Default again (drops its exact-name rule).</summary>
     public static void ResetRule(string name) => Run("reset rule", () =>
@@ -674,12 +669,25 @@ internal static unsafe class DamageCommands
         MonstersPanel.Rule? existing = rules.Rules.Find(r => !IsDefault(r) && r.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (existing != null) return existing;
         MonstersPanel.Rule s = defIdx >= 0 ? rules.Rules[defIdx] : new MonstersPanel.Rule { Name = "Default", UseBolt = true };
-        MonstersPanel.Rule? from = string.IsNullOrEmpty(copyFrom) ? null
+        MonstersPanel.Rule? from = string.IsNullOrEmpty(copyFrom) ? CopySourceFor(rules.Rules, name)
             : rules.Rules.Find(r => !IsDefault(r) && r.Name.Equals(copyFrom, StringComparison.OrdinalIgnoreCase));
         MonstersPanel.Rule clone = CopyOfDefault(from ?? s, name);
         if (from != null) { clone.OffhandId = from.OffhandId; clone.PetDamage = from.PetDamage; clone.AttackPower = from.AttackPower; clone.Kite = from.Kite; clone.PreferredDamage = from.PreferredDamage; }   // a name rule's own choices, kept
         rules.Rules.Insert(defIdx >= 0 ? defIdx + 1 : 0, clone);
         return clone;
+    }
+
+    /// <summary>
+    /// The rule a monster's own new rule starts as a copy of, when the edit names none: the name rule
+    /// that covers it (CoveringRule), so a debuff tick, the D button or the Prefer cell on one kind no
+    /// longer drops the root rule's damage type and weapon for Default's (2026-12-08: a problem report,
+    /// elements set by root name ignored after such an edit). Not a rule with a match expression: it
+    /// only sometimes applies, so the copy starts from Default (as the Priority cell does). Null = Default.
+    /// </summary>
+    public static MonstersPanel.Rule? CopySourceFor(List<MonstersPanel.Rule> rules, string name)
+    {
+        MonstersPanel.Rule? cover = CoveringRule(rules, name);
+        return cover != null && string.IsNullOrWhiteSpace(cover.MatchExpression) ? cover : null;
     }
 
     /// <summary>

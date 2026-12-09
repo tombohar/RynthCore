@@ -1049,7 +1049,7 @@ internal static class ChatModel
 
     // ── Input line (AC's main thread: the WndProc hook) ──────────────────
 
-    private sealed record InputState(string Text, int Cursor, string? Hint, bool AllSelected = false);
+    private sealed record InputState(string Text, int Cursor, string? Hint, int Anchor = -1);
     private static InputState _input = new("", 0, null);
     private static readonly List<string> History = new();
     private static int _historyIndex = -1;
@@ -1060,28 +1060,32 @@ internal static class ChatModel
     public static int InputCursor => Volatile.Read(ref _input).Cursor;
     /// <summary>Shown in the empty input box instead of the usual hint (e.g. "select an NPC first").</summary>
     public static string? InputHint => Volatile.Read(ref _input).Hint;
-    /// <summary>Ctrl+A selected the whole line: the next key typed replaces it.</summary>
-    public static bool InputAllSelected => Volatile.Read(ref _input) is { AllSelected: true, Text.Length: > 0 };
+    /// <summary>
+    /// The line, caret and selected range as one snapshot, for the panels that draw it (the
+    /// range is read with its own text, never torn from it). Report R-20261208-173730-db55.
+    /// </summary>
+    public static ChatInputLine InputLine
+    {
+        get { InputState s = Volatile.Read(ref _input); return new ChatInputLine(s.Text, s.Cursor, s.Anchor); }
+    }
     public static long InputVersion => Interlocked.Read(ref _inputVersion);
 
     /// <summary>Raised on AC's main thread after the input line changes.</summary>
     public static event Action? InputChanged;
 
-    private static void SetInput(string text, int cursor, string? hint, bool allSelected = false)
+    private static void SetInput(string text, int cursor, string? hint, int anchor = -1)
     {
-        Volatile.Write(ref _input, new InputState(text, Math.Clamp(cursor, 0, text.Length), hint, allSelected));
+        Volatile.Write(ref _input, new InputState(text, Math.Clamp(cursor, 0, text.Length), hint,
+            anchor < 0 ? -1 : Math.Clamp(anchor, 0, text.Length)));
         Interlocked.Increment(ref _inputVersion);
         try { InputChanged?.Invoke(); }
         catch (Exception ex) { RynthLog.UI($"ChatModel: InputChanged handler threw {ex.GetType().Name}: {ex.Message}"); }
     }
 
-    /// <summary>The line as ChatInputLine edits it (Ctrl+A's selection included).</summary>
-    private static ChatInputLine Line
-    {
-        get { InputState s = _input; return new ChatInputLine(s.Text, s.Cursor, s.AllSelected); }
-    }
+    /// <summary>The line as ChatInputLine edits it (the selected range included).</summary>
+    private static ChatInputLine Line => InputLine;
 
-    private static void SetLine(ChatInputLine line) => SetInput(line.Text, line.Cursor, null, line.AllSelected);
+    private static void SetLine(ChatInputLine line) => SetInput(line.Text, line.Cursor, null, line.Anchor);
 
     /// <summary>Clicking the input box starts typing, like Enter. AC's main thread.</summary>
     public static void BeginTyping()
@@ -1106,13 +1110,15 @@ internal static class ChatModel
             _historyIndex = -1;
             SetLine(Line.Type(c));
         };
-        // After Ctrl+A these replace the whole line (ChatInputLine); a caret key drops the selection.
-        Win32Backend.OnChatBackspace = () => SetLine(Line.Backspace());
-        Win32Backend.OnChatDelete = () => SetLine(Line.Delete());
-        Win32Backend.OnChatLeft = () => SetLine(Line.Left());
-        Win32Backend.OnChatRight = () => SetLine(Line.Right());
-        Win32Backend.OnChatHome = () => SetLine(Line.Home());
-        Win32Backend.OnChatEnd = () => SetLine(Line.End());
+        // Text-box editing (ChatInputLine, report R-20261208-173730-db55): Shift with a caret key
+        // selects, Ctrl moves (or with Backspace / Delete deletes) a word, and Backspace / Delete
+        // take the selected range; a plain caret key drops the selection.
+        Win32Backend.OnChatBackspace = ctrl => SetLine(Line.Backspace(ctrl));
+        Win32Backend.OnChatDelete = ctrl => SetLine(Line.Delete(ctrl));
+        Win32Backend.OnChatLeft = (shift, ctrl) => SetLine(Line.Left(shift, ctrl));
+        Win32Backend.OnChatRight = (shift, ctrl) => SetLine(Line.Right(shift, ctrl));
+        Win32Backend.OnChatHome = shift => SetLine(Line.Home(shift));
+        Win32Backend.OnChatEnd = shift => SetLine(Line.End(shift));
         // Ctrl+A selects the whole line, as AC's own chat box does (report R-20261127-191107-edb8).
         Win32Backend.OnChatSelectAll = () => SetLine(Line.SelectAll());
         Win32Backend.OnChatUp = () =>
@@ -1130,8 +1136,9 @@ internal static class ChatModel
             else { _historyIndex = -1; text = ""; }
             SetInput(text, text.Length, null);
         };
-        // Copy and cut take all of the line; paste goes in at the caret, or replaces the line
-        // after Ctrl+A. (Ctrl+C copies the chat's selected text instead when there is some.)
+        // Copy and cut take the selected range, or all of the line with nothing selected; paste
+        // goes in at the caret or replaces the range. (Ctrl+C copies the chat's selected text
+        // instead when there is some.)
         Win32Backend.OnChatPaste = () =>
         {
             ChatInputLine before = Line, after = before.Paste(GetClipboardText());
@@ -1143,15 +1150,15 @@ internal static class ChatModel
         Win32Backend.OnChatSelectionCopy = RynthCore.Engine.ImGuiBackend.Panels.ChatView.CopyActiveSelection;
         Win32Backend.OnChatCopy = () =>
         {
-            string text = _input.Text;
+            string text = Line.CopyText;
             if (text.Length > 0) SetClipboardText(text);
         };
         Win32Backend.OnChatCut = () =>
         {
-            string text = _input.Text;
+            ChatInputLine after = Line.Cut(out string text);
             if (text.Length == 0 || !SetClipboardText(text)) return;
             _historyIndex = -1;
-            SetInput("", 0, null);
+            SetLine(after);
         };
         Win32Backend.OnChatSend = OnSend;
         // Escape leaves the line, as retail's chat does: the half-typed text stays in the box

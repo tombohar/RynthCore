@@ -350,7 +350,8 @@ internal sealed class ChatFace : IImGuiPanel
         dl.AddRectFilled(p, p + new Vector2(boxW, h), InputBg, 3);
         dl.AddRect(p, p + new Vector2(boxW, h), typing ? InputActive : InputBorder, 3);
 
-        string text = ChatModel.InputText;
+        ChatInputLine line = ChatModel.InputLine;
+        string text = line.Text;
         float fh = ImGuiNET.ImGui.GetFontSize();
         float ty = p.Y + (h - fh) * 0.5f;
         dl.PushClipRect(p + new Vector2(2, 1), p + new Vector2(boxW - 2, h - 1), true);
@@ -361,15 +362,22 @@ internal sealed class ChatFace : IImGuiPanel
         }
         else
         {
-            int cursor = Math.Clamp(ChatModel.InputCursor, 0, text.Length);
+            int cursor = Math.Clamp(line.Cursor, 0, text.Length);
             float caretX = cursor == 0 ? 0 : ImGuiNET.ImGui.CalcTextSize(text[..cursor]).X;
             float room = boxW - 12;
             if (caretX - _inputScroll > room) _inputScroll = caretX - room;
             if (caretX < _inputScroll) _inputScroll = caretX;
             float tx = p.X + 5 - _inputScroll;
-            // Ctrl+A: the whole line shows selected; the next key typed replaces it.
-            if (typing && ChatModel.InputAllSelected)
-                dl.AddRectFilled(new Vector2(tx - 1, ty), new Vector2(tx + ImGuiNET.ImGui.CalcTextSize(text).X + 1, ty + fh), ChatView.SelBg);
+            // The selected range (Ctrl+A, or Shift with a caret key: report R-20261208-173730-db55)
+            // shows behind its glyphs in the chat's selection colour; the next key typed replaces it.
+            if (typing && line.HasSelection)
+            {
+                int s0 = line.SelectionStart, s1 = line.SelectionEnd;
+                float x0 = s0 == 0 ? 0 : ImGuiNET.ImGui.CalcTextSize(text[..s0]).X;
+                float x1 = ImGuiNET.ImGui.CalcTextSize(text[..s1]).X;
+                dl.AddRectFilled(new Vector2(tx + x0 - (s0 == 0 ? 1 : 0), ty),
+                    new Vector2(tx + x1 + (s1 == text.Length ? 1 : 0), ty + fh), ChatView.SelBg);
+            }
             dl.AddText(new Vector2(tx, ty), Text, text);
             if (typing && ImGuiNET.ImGui.GetTime() % 1.0 < 0.6)
                 dl.AddLine(new Vector2(tx + caretX, ty), new Vector2(tx + caretX, ty + fh), Text);
