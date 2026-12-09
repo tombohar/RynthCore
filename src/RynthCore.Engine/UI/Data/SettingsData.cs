@@ -320,6 +320,11 @@ internal sealed class RynthAiSettings
     public int? ChestRelockWaitSec { get; set; }
     public string? LootByNames { get; set; }
     public float? LootByNameRadius { get; set; }
+    // Loot chat lines (General > Chat Messages, 2026-12-09), null until RynthAi sends them:
+    // "[RynthAi] Looted [Keep] Pyreal" (each pickup) and "[RynthAi] Pyreal: [Keep] Pyreal" (which
+    // rule an item matches). The names of the Chat Messages switches (feature/chat-toggles).
+    public bool? ChatLootPickups { get; set; }
+    public bool? ChatLootRule { get; set; }
     public int LootJumpHeight { get; set; } = 10;
     public int LootOwnership { get; set; }
     // Recover your own death corpse whole (default on), and travel back to it after a death
@@ -714,6 +719,7 @@ internal static class SettingsSchema
         return i < 0 ? 0 : i;
     }
     private static bool HasLootByName(RynthAiSettings s) => s.LootByNames != null;
+    private static bool HasLootChat(RynthAiSettings s) => s.ChatLootPickups.HasValue || s.ChatLootRule.HasValue;
 
     /// <summary>Settings > Looting's first row: the loot profile picker.</summary>
     public const string LootProfileLabel = "Loot Profile";
@@ -1419,6 +1425,18 @@ internal static class SettingsSchema
                 "as soon as you lead it, so every member can recruit, not just the leader. AC makes a new\n" +
                 "fellowship closed.\nOnly right after RynthAi creates it: one you made or closed by hand is left alone.",
                 when: s => s.AutoFellowMgmt == true && s.OpenFellowOnCreate.HasValue),
+            Spacer(HasLootChat),
+            Section("Chat Messages", HasLootChat),
+            Bool("Show Loot Pickups", s => s.ChatLootPickups ?? true, (s, v) => s.ChatLootPickups = v,
+                "\"Looted [Keep] Pyreal\": one line for each item the looter picks up.\n" +
+                "Off, it goes to the log instead. Metas still see it, so a meta that watches\n" +
+                "chat for \"Looted [Keep]\" keeps working.",
+                when: s => s.ChatLootPickups.HasValue),
+            Bool("Show Loot Rule", s => s.ChatLootRule ?? true, (s, v) => s.ChatLootRule = v,
+                "\"Pyreal: [Keep] Pyreal\": which loot rule an item matches, said when you select an item\n" +
+                "(when item info doesn't describe it) and for each item in a chest or bag you open.\n" +
+                "/ra lootcheck still answers when you type it.",
+                when: s => s.ChatLootRule.HasValue),
             Spacer(when: s => s.EnableVaultedDungeons.HasValue),
             Section("Server Features", when: s => s.EnableVaultedDungeons.HasValue),
             Bool(VaultedDungeonsLabel, s => s.EnableVaultedDungeons ?? false, (s, v) => s.EnableVaultedDungeons = v,
