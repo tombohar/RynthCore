@@ -1,0 +1,112 @@
+// ============================================================================
+//  TestPlugin - the plugin the server under test loads: this assembly, loaded a
+//  second time in the plugin's own context. Each "/ra ..." command calls the host
+//  API and writes what it answered to chat, which reaches the client as a PRINT.
+// ============================================================================
+
+using System.Globalization;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using ImGuiNET;
+using RynthCore.PluginSdk;
+
+namespace AdapterTests;
+
+public static unsafe class TestPlugin
+{
+    private static RynthCoreHost _host;
+    private static bool _ready;
+    private static int _pressed;
+    // What the plugin has been told, for /ra stats: the replay tests read it back through chat.
+    private static int _creates, _logins, _busyUp, _busyDown;
+    private static bool _sawHistoryChat;
+
+    /// <summary>A chat line the tests put in a client's history (and later send live); the plugin remembers having seen it.</summary>
+    public const string HistoryLine = "line from the log";
+
+    [UnmanagedCallersOnly(EntryPoint = "RynthPluginOnCreateObject", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static void OnCreateObject(uint id) => _creates++;
+
+    [UnmanagedCallersOnly(EntryPoint = "RynthPluginOnLoginComplete", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static void OnLoginComplete() => _logins++;
+
+    [UnmanagedCallersOnly(EntryPoint = "RynthPluginOnBusyCountIncremented", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static void OnBusyUp() => _busyUp++;
+
+    [UnmanagedCallersOnly(EntryPoint = "RynthPluginOnBusyCountDecremented", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static void OnBusyDown() => _busyDown++;
+
+    [UnmanagedCallersOnly(EntryPoint = "RynthPluginOnChatWindowText", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static void OnChatWindowText(IntPtr text, int chatType, int* eat)
+    {
+        if ((Marshal.PtrToStringUni(text) ?? "").Contains(HistoryLine, StringComparison.Ordinal)) _sawHistoryChat = true;
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "RynthPluginInit", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static int Init(RynthCoreApiNative* api)
+    {
+        _host = new RynthCoreHost(*api);
+        _ready = true;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "RynthPluginShutdown", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static void Shutdown() => _ready = false;
+
+    /// <summary>
+    /// A panel as a real plugin draws one: a fixed window with a line of text and a button. The button is at
+    /// (120,140)-(240,170) on screen; pressing it says so in chat.
+    /// </summary>
+    [UnmanagedCallersOnly(EntryPoint = "RynthPluginRenderOverlay", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static void RenderOverlay()
+    {
+        if (!_ready || _host.ImGuiContext == IntPtr.Zero) return;
+        ImGui.SetCurrentContext(_host.ImGuiContext);
+        ImGui.SetNextWindowPos(new Vector2(100, 100));
+        ImGui.SetNextWindowSize(new Vector2(300, 120));
+        ImGui.Begin("Rynth test", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings);
+        ImGui.Text($"hello panel {_pressed}");
+        ImGui.SetCursorPos(new Vector2(20, 40));
+        if (ImGui.Button("Press me", new Vector2(120, 30)))
+        {
+            _pressed++;
+            _host.WriteToChat($"pressed {_pressed}", 0);
+        }
+        ImGui.End();
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "RynthPluginOnChatBarEnter", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static void OnChatBarEnter(IntPtr text, int* eat)
+    {
+        string[] words = (Marshal.PtrToStringUni(text) ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (!_ready || words.Length < 2 || words[0] != "/ra") return;
+        *eat = 1;
+        uint Hex(int i) => i < words.Length ? uint.Parse(words[i], NumberStyles.HexNumber, CultureInfo.InvariantCulture) : 0;
+        float Number(int i) => i < words.Length ? float.Parse(words[i], CultureInfo.InvariantCulture) : 0;
+        // A list, as /ra help prints one: line after line with no pause.
+        if (words[1] == "list")
+        {
+            _host.WriteToChat("list one", 0);
+            _host.WriteToChat("list two", 0);
+        }
+        string reply = words[1] switch
+        {
+            "list" => "list three",
+            "ping" => $"pong {_host.GetPlayerId():X8}",
+            "use" => $"use {_host.UseObject(Hex(2))}",
+            "cast" => $"cast {_host.CastSpell(Hex(2), (int)Number(3))}",
+            "walk" => $"walk {_host.SetAutoRun(true)}",
+            "stop" => $"stop {_host.StopCompletely()}",
+            "face" => $"face {_host.TurnToHeading(Number(2))}",
+            "jump" => $"jump {_host.TapJump()}",
+            "leap" => $"leap {_host.LaunchJumpWithMotion(false, true, false, false, true)}",
+            "select" => $"select {_host.SelectItem(Hex(2))}",
+            "selected" => $"selected {_host.GetSelectedItemId():X8}",
+            "stats" => $"stats creates={_creates} logins={_logins} up={_busyUp} down={_busyDown} history={_sawHistoryChat}",
+            "lasterror" => _host.TryGetLastWeenieError(out int seq, out uint error, out _, out _) ? $"lasterror {seq} {error:X}" : "lasterror none",
+            _ => $"unknown {words[1]}",
+        };
+        _host.WriteToChat(reply, 0);
+    }
+}

@@ -34,9 +34,11 @@ internal static unsafe partial class HostApi
         FillObjects(api);
         FillPlayer(api);
         FillActions(api);
+        FillUi(api);
         return api;
     }
 
+    static partial void FillUi(RynthCoreApiNative* api);
     static partial void FillObjects(RynthCoreApiNative* api);
     static partial void FillPlayer(RynthCoreApiNative* api);
     static partial void FillActions(RynthCoreApiNative* api);

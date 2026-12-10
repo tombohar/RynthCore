@@ -24,7 +24,7 @@
 //      pending action); the keys stay held and the drive resumes when the move-to ends;
 //    - a teleport releases every key (nothing is sent: we are in portal space).
 //
-//  Also here: the few raw game actions the host's chat parser and jumps need.
+//  Also here: the jump.
 // ============================================================================
 
 using RynthCore.Headless.Messages;
@@ -48,9 +48,6 @@ public sealed partial class ClientSession
     private long _driveLastStepMs;
     private bool _driveHeadingDirty, _driveHooked;
 
-    /// <summary>The session clock (ms), for the host's timers.</summary>
-    internal long NowMs => _now();
-
     /// <summary>True while the server is moving the player to something (a use / pickup out of reach).</summary>
     public bool ServerMoving => Moving && _serverMove;
 
@@ -73,7 +70,7 @@ public sealed partial class ClientSession
     public bool Driving => DriveMotion.Moving;
 
     /// <summary>Autorun on / off (the engine's SetAutoRun).</summary>
-    public void SetAutoRun(bool on)
+    public override void SetAutoRun(bool on)
     {
         if (_driveAutoRun == on) return;
         ApplyDrive(() => _driveAutoRun = on);
@@ -84,7 +81,7 @@ public sealed partial class ClientSession
     /// WalkForward / RunForward, WalkBackwards, TurnRight / TurnLeft, SideStepRight / SideStepLeft.
     /// <paramref name="run"/> is the run hold key. False for any other motion.
     /// </summary>
-    public bool SetDriveMotion(uint motion, bool on, bool run = true)
+    public override bool SetDriveMotion(uint motion, bool on, bool run = true)
     {
         switch (motion)
         {
@@ -119,7 +116,7 @@ public sealed partial class ClientSession
     /// Releases every key and stops (the engine's StopCompletely): the drive's stop goes out,
     /// and our own planned walk ends too. The server's move-to is left alone.
     /// </summary>
-    public void StopCompletely()
+    public override void StopCompletely()
     {
         if (Moving && !_serverMove) StopMoving();
         ApplyDrive(() => { _driveAutoRun = false; _driveForward = 0; _driveTurn = 0; _driveSide = 0; });
@@ -129,7 +126,7 @@ public sealed partial class ClientSession
     /// Faces a compass heading (degrees, 0 = north, clockwise) at once. While driving it rides
     /// the next position report; standing still it goes out with the next step (at most StepMs).
     /// </summary>
-    public void FaceHeading(float headingDegrees)
+    public override void FaceHeading(float headingDegrees)
     {
         if (State != SessionState.InWorld || World.PlayerObject is not { } me || me.Position is not { } p) return;
         if (!float.IsFinite(headingDegrees)) return;
@@ -280,20 +277,10 @@ public sealed partial class ClientSession
         me.Position = dx != 0 || dy != 0 ? Walker.Step(turned, dx, dy).Position : turned;
     }
 
-    // ── raw actions for the host (chat parser, jumps) ─────────────────────
-
-    /// <summary>/tell: game action 0x005D (message, then the target's name).</summary>
-    public void Tell(string target, string message)
-        => SendAction(0x005D, new WireWriter(16 + message.Length + target.Length).String16L(message).String16L(target).ToArray());
-
-    /// <summary>/emote: game action 0x01DF.</summary>
-    public void Emote(string text) => SendAction(0x01DF, new WireWriter(8 + text.Length).String16L(text).ToArray());
-
-    /// <summary>/me (soul emote): game action 0x01E1.</summary>
-    public void SoulEmote(string text) => SendAction(0x01E1, new WireWriter(8 + text.Length).String16L(text).ToArray());
+    // ── jumps ─────────────────────
 
     /// <summary>A jump (game action 0xF61B): extent 0..1 and the launch velocity (world frame, m/s).</summary>
-    public void Jump(float extent, float vx, float vy, float vz)
+    public override void Jump(float extent, float vx, float vy, float vz)
     {
         WorldObject? me = World.PlayerObject;
         if (me == null) return;

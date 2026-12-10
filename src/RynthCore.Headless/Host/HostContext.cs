@@ -27,7 +27,7 @@ public sealed partial class HostContext
     /// <summary>The context of the plugin call in progress (or the last one created).</summary>
     public static HostContext? Current => _current ?? _fallback;
 
-    public ClientSession Session { get; }
+    public GameSession Session { get; }
     public WorldState World => Session.World;
     public GeometryWalk? Geometry { get; }
     public SpellTable? Spells { get; }
@@ -35,10 +35,16 @@ public sealed partial class HostContext
     public string AccountName { get; }
     public Action<string> LogSink { get; set; } = _ => { };
 
+    /// <summary>
+    /// Opens, closes or toggles a plugin window by its title (SetPanelOpen: mode 1, 0, 2, -1 to ask); returns 1 open / 0 closed
+    /// afterwards, -1 for no such window. Set by the panels (Adapter/RemoteUi) when a client has them; null otherwise.
+    /// </summary>
+    public Func<string, int, int>? PanelOpen { get; set; }
+
     /// <summary>Milliseconds on the session's clock (same clock the session uses).</summary>
     public long NowMs => Environment.TickCount64;
 
-    public HostContext(ClientSession session, string accountName, GeometryWalk? geometry, SpellTable? spells)
+    public HostContext(GameSession session, string accountName, GeometryWalk? geometry, SpellTable? spells)
     {
         Session = session;
         AccountName = accountName;

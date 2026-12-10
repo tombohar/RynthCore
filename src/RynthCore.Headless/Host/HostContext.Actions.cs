@@ -24,7 +24,8 @@
 //
 //  Chat: WriteToChat prints to the log and echoes the line to the plugins as chat-window
 //  text (as AC's chat window raises it), at most one line per WriteToChatMinMs like the
-//  engine's off-thread path. InvokeChatParser offers the line to every plugin's
+//  engine's off-thread path unless a connected client shows it to a player, who gets
+//  every line. InvokeChatParser offers the line to every plugin's
 //  OnChatBarEnter (not again for a line a plugin sends from inside its own handler),
 //  then sends it on (Host/Actions/ChatLineRouter.cs).
 //
@@ -88,6 +89,8 @@ public sealed partial class HostContext
         World.InventoryFailed += (item, err) => RecordWeenieError(WorldEvent.InventoryServerSaveFailed, err, item);
         World.ObjectDeleted += id => { if (id != 0 && id == _actSelected) SetSelection(0); };
         Session.RawMessage += OnActRawMessage;
+        Session.OwnAction += OnActOwnAction;
+        Session.ActionFailed += OnActFailed;
         Session.StateChanged += s =>
         {
             // Out of the world (logout, failure): nothing is owed any more (the engine's ResetSession).
@@ -126,6 +129,41 @@ public sealed partial class HostContext
         _actBusy++;
         _actBusyChangedMs = ActNow;
         Events.Enqueue(new PluginEvent.BusyIncremented());
+    }
+
+    // A use or cast the connected client sent itself: its UseDone is coming, so count it,
+    // or that UseDone would pay off one of ours.
+    private void OnActOwnAction(uint type)
+    {
+        bool cast = type is ActionType.CastTargeted or ActionType.CastUntargeted;
+        if (!cast && type is not (ActionType.Use or ActionType.UseWithTarget)) return;
+        if (cast) _actCastSentMs = ActNow;
+        BusyUp();
+    }
+
+    /// <summary>AC's "You're too busy!" (WeenieError 0x1D), what a client's "busy" with no code of its own means.</summary>
+    public const uint ErrYoureTooBusy = 0x001D;
+
+    // A connected client would not start an action we asked for (busy, refused, or it couldn't send it).
+    // A use or cast was counted busy when we asked, and no UseDone will ever come for it: take the
+    // count back so the plugins' gate opens, and keep the client's code as the last error, like one
+    // from the server, so a plugin that retries on a refusal sees this one too.
+    private void OnActFailed(uint type, int status, uint code)
+    {
+        if (TraceActions) Log($"[act] client did not send action 0x{type:X} (status {status}, code 0x{code:X}; busy {_actBusy})");
+        bool cast = type is ActionType.CastTargeted or ActionType.CastUntargeted;
+        if (cast || type is ActionType.Use or ActionType.UseWithTarget)
+        {
+            if (cast) _actCastSentMs = -1;
+            if (_actBusy > 0)
+            {
+                _actBusy--;
+                _actBusyChangedMs = ActNow;
+                Events.Enqueue(new PluginEvent.BusyDecremented());
+            }
+        }
+        if (code == 0 && status == 1) code = ErrYoureTooBusy;
+        RecordWeenieError(WorldEvent.WeenieError, code, 0);
     }
 
     private void OnActUseDone(uint error)
@@ -497,6 +535,7 @@ public sealed partial class HostContext
         if (obj == _actSelected) return;
         _actPrevSelected = _actSelected;
         _actSelected = obj;
+        Session.ShowSelection(obj);
         Events.Enqueue(new PluginEvent.SelectedTargetChange(_actSelected, _actPrevSelected));
     }
 
@@ -510,9 +549,10 @@ public sealed partial class HostContext
         foreach (char ch in line)
             if (ch < 0x20 && ch != '\t') return false;
         long now = ActNow;
-        if (now - _actLastChatMs < WriteToChatMinMs) return false;
+        if (!Session.HasChatWindow && now - _actLastChatMs < WriteToChatMinMs) return false;
         _actLastChatMs = now;
         Log($"[chat] {line}");
+        Session.ShowChat(line, chatType);
         Events.Enqueue(new PluginEvent.ChatWindowText(line, chatType));
         return true;
     }
@@ -547,7 +587,7 @@ public sealed partial class HostContext
 
     public bool ActSetAutoRun(bool on)
     {
-        if (!ActInWorld) return false;
+        if (!ActInWorld || !Session.CanMove) return false;
         Session.SetAutoRun(on);
         return true;
     }
@@ -560,24 +600,28 @@ public sealed partial class HostContext
 
     public bool ActStopCompletely()
     {
-        if (!ActInWorld) return false;
+        if (!ActInWorld || !Session.CanMove) return false;
         Session.StopCompletely();
         return true;
     }
 
     public bool ActTurnToHeading(float degrees)
     {
-        if (!ActInWorld || !float.IsFinite(degrees) || World.PlayerObject?.Position == null) return false;
+        if (!ActInWorld || !Session.CanMove || !float.IsFinite(degrees) || World.PlayerObject?.Position == null) return false;
         Session.FaceHeading(degrees);
         return true;
     }
 
     // ── jumps ───────────────────────────────────────────────────────────────
 
-    /// <summary>A jump of <paramref name="extent"/> (0..1) with a horizontal velocity; the height follows ACE's formula from the Jump skill.</summary>
+    /// <summary>
+    /// A jump of <paramref name="extent"/> (0..1) with a horizontal velocity in the character's own frame, as
+    /// the Jump action carries it (x right, y forward; ACE turns it by the heading). The height follows ACE's
+    /// formula from the Jump skill.
+    /// </summary>
     public bool ActJump(float extent, float vx = 0, float vy = 0)
     {
-        if (!ActInWorld || World.PlayerObject?.Position == null || !float.IsFinite(extent)) return false;
+        if (!ActInWorld || !Session.CanJump || World.PlayerObject?.Position == null || !float.IsFinite(extent)) return false;
         extent = Math.Clamp(extent, 0f, 1f);
         uint skill = World.Player.SkillTable.TryGetValue(22, out SkillInfo s) ? s.Init + s.Ranks : 0;
         if (skill == 0) skill = 100;
@@ -589,7 +633,7 @@ public sealed partial class HostContext
 
     public bool ActCommenceJump()
     {
-        if (!ActInWorld) return false;
+        if (!ActInWorld || !Session.CanJump) return false;
         _actJumpChargeMs = ActNow;
         return true;
     }
@@ -600,13 +644,10 @@ public sealed partial class HostContext
     /// <summary>The charged jump with momentum from the keys: W forward, X back, Z / C strafe left / right (shift walks).</summary>
     public bool ActLaunchJump(bool shift, bool w, bool x, bool z, bool c)
     {
-        if (World.PlayerObject?.Position is not { } p) return false;
-        float h = ClientSession.HeadingDegrees(p) * MathF.PI / 180f;
         float speed = shift ? MotionCommand.WalkSpeed : Session.MoveSpeed;
         float fwd = (w ? speed : 0) - (x ? speed * ClientSession.BackwardsFactor : 0);
         float side = (c ? MotionCommand.SidestepSpeed : 0) - (z ? MotionCommand.SidestepSpeed : 0);
-        float sin = MathF.Sin(h), cos = MathF.Cos(h);
-        return ActJump(JumpCharge, sin * fwd + cos * side, cos * fwd - sin * side);
+        return ActJump(JumpCharge, side, fwd);
     }
 
     // ── confirmations ───────────────────────────────────────────────────────

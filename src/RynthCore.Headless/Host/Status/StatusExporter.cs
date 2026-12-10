@@ -176,7 +176,7 @@ public sealed unsafe class StatusExporter
     private string StatusJson()
     {
         WorldState w = C.World;
-        ClientSession s = C.Session;
+        GameSession s = C.Session;
         WorldObject? me = w.PlayerObject;
         bool inWorld = s.State == SessionState.InWorld && me != null;
         var buf = new ArrayBufferWriter<byte>(4096);
@@ -439,7 +439,7 @@ public sealed unsafe class StatusExporter
     private void Apply(string action, string value)
     {
         C.Log($"[status] command {action} {value}");
-        ClientSession s = C.Session;
+        GameSession s = C.Session;
         switch (action.ToLowerInvariant())
         {
             case "movestart":
@@ -488,7 +488,7 @@ public sealed unsafe class StatusExporter
 
     private void Motor(string dir, bool on)
     {
-        ClientSession s = C.Session;
+        GameSession s = C.Session;
         switch (dir)
         {
             case "forward": s.SetAutoRun(on); break;

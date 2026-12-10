@@ -50,9 +50,6 @@ public sealed partial class ClientSession
     /// <summary>A walk ended: arrived, or why not.</summary>
     public event Action<bool, string>? MoveFinished;
 
-    /// <summary>Ground speed in m/s.</summary>
-    public float MoveSpeed => MotionCommand.RunSpeed * (World.PlayerRunRate ?? 1f);
-
     /// <summary>Walks to within <paramref name="stop"/> metres of an object.</summary>
     public void Approach(uint target, float stop = 0.5f, long timeoutMs = 30_000)
         => BeginMove(target, Array.Empty<WorldPosition>(), stop, timeoutMs, serverMove: false);

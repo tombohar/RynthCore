@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- rynth-host (RynthHost): Rynth as a separate program other clients connect to (RynthCore.Headless/Adapter). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RootNamespace>RynthCore.Adapter.Cli</RootNamespace>
+    <AssemblyName>rynth-host</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RynthCore.Headless\RynthCore.Headless.csproj" />
+  </ItemGroup>
+
+</Project>

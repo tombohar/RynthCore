@@ -9,6 +9,9 @@
 //
 //  The password comes from the environment variable named by --password-env, or from the
 //  launcher's saved (DPAPI-encrypted) account; it is never printed, logged or written.
+//
+//  --link (or --link-discovery FILE) hosts no plugins here: it connects to a running
+//  rynth-host as any client with a RynthLink client would, and --command lines go to it.
 // ============================================================================
 
 using RynthCore.Headless.Net;
@@ -111,6 +114,23 @@ internal static class Program
                 Console.WriteLine($"{T()} plugin {Path.GetFileName(pl)}: {(plugins.Load(pl) ? "loaded" : "FAILED")}");
             bridge = new RynthCore.Headless.Host.HostBridge(ctx, plugins);
                     }
+        // The same plugins in a separate program, over the RynthLink protocol (Adapter/HeadlessRelay.cs).
+        RynthCore.Headless.Adapter.HeadlessRelay? relay = null;
+        if (a.Adapter)
+        {
+            try
+            {
+                relay = new RynthCore.Headless.Adapter.HeadlessRelay(session, a.Account, acFolder ?? "", a.AdapterDiscovery,
+                    s => Console.WriteLine($"{T()} {s}"));
+            }
+            catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or System.Text.Json.JsonException)
+            {
+                Console.Error.WriteLine($"no rynth-host to connect to (start it first): {ex.Message}");
+                return 2;
+            }
+        }
+        // A typed line for the plugins, wherever they are. False = nobody took it.
+        bool Typed(string line) => relay != null ? relay.Rynth.TryCommand(line) : plugins!.Context.ActInvokeChatParser(line);
         long nextCommand = -1, nextEnd = 0;
         int endIndex = 0;
         int commandIndex = 0;
@@ -143,15 +163,16 @@ internal static class Program
             link.Wait(15);
             session.Tick();
             bridge?.Tick();
+            relay?.Tick();
             // --command lines go to the plugins (as if typed in the chat bar) once in the world, 2 s apart.
-            if (plugins != null && session.State == SessionState.InWorld && commandIndex < a.Commands.Count)
+            if ((plugins != null || relay != null) && session.State == SessionState.InWorld && commandIndex < a.Commands.Count)
             {
                 if (nextCommand < 0) nextCommand = clock.ElapsedMilliseconds + 4000;
                 if (clock.ElapsedMilliseconds >= nextCommand)
                 {
                     string cmd = a.Commands[commandIndex++];
                     // As if typed: plugins first, then on to the server (same route as the API's InvokeChatParser).
-                    bool sent = plugins.Context.ActInvokeChatParser(cmd);
+                    bool sent = Typed(cmd);
                     Console.WriteLine($"{T()} command {cmd}: {(sent ? "handled" : "refused")}");
                     nextCommand = clock.ElapsedMilliseconds + 2000;
                 }
@@ -232,13 +253,13 @@ internal static class Program
                 said = true;
             }
             bool timeUp = inWorldAt >= 0 && clock.ElapsedMilliseconds - inWorldAt > a.StaySeconds * 1000L;
-            if ((timeUp || stop) && !loggingOut && plugins != null && endIndex < a.EndCommands.Count && session.State == SessionState.InWorld)
+            if ((timeUp || stop) && !loggingOut && (plugins != null || relay != null) && endIndex < a.EndCommands.Count && session.State == SessionState.InWorld)
             {
                 // --end-command lines (e.g. "/ra stop", a teleport home) go out first, 3 s apart.
                 if (clock.ElapsedMilliseconds >= nextEnd)
                 {
                     string cmd = a.EndCommands[endIndex++];
-                    Console.WriteLine($"{T()} end command {cmd}: {(plugins.Context.ActInvokeChatParser(cmd) ? "handled" : "refused")}");
+                    Console.WriteLine($"{T()} end command {cmd}: {(Typed(cmd) ? "handled" : "refused")}");
                     nextEnd = clock.ElapsedMilliseconds + 3000;
                 }
                 continue;
@@ -255,6 +276,7 @@ internal static class Program
         Console.WriteLine($"{T()} objects seen: {session.ObjectsSeen}; {session.Stats}");
         plugins?.Dispose();
         pluginLog?.Dispose();
+        relay?.Dispose();
         accountInUse = session.FailReason == "character error 0x1";
         return session.State == SessionState.Closed && session.FailReason == null && scenarioOk ? 0 : 1;
     }
@@ -265,7 +287,8 @@ internal static class Program
         public string? Character, CapturePath, Scenario;
         public readonly List<string> Plugins = new(), Commands = new(), EndCommands = new();
         public string SuiteDir = HeadlessDefaults.SuiteDir;
-        public bool ShowPluginLog, ShowChat;
+        public bool ShowPluginLog, ShowChat, Adapter;
+        public string? AdapterDiscovery;
         public int Port = 9000, StaySeconds = 15;
         public bool PrintObjects;
     }
@@ -294,9 +317,12 @@ internal static class Program
                 case "--command": a.Commands.Add(Next()); break;
                 case "--end-command": a.EndCommands.Add(Next()); break;
                 case "--plugin-log": a.ShowPluginLog = true; break;
+                case "--link": a.Adapter = true; break;
+                case "--link-discovery": a.Adapter = true; a.AdapterDiscovery = Next(); break;
                 default: return null;
             }
         }
+        if (a.Adapter && a.Plugins.Count > 0) return null;   // the plugins are in rynth-host then
         return a.Host.Length > 0 && a.Account.Length > 0 ? a : null;
     }
 
@@ -307,6 +333,7 @@ internal static class Program
         Console.Error.WriteLine("                      [--character NAME] [--say TEXT] [--stay SECONDS] [--objects] [--capture FILE] [--scenario p1|p2|probe]");
         Console.Error.WriteLine("  --launcher-account uses the password saved in the RynthCore launcher for that account on HOST:PORT.");
         Console.Error.WriteLine("  Without --character the first character on the account is used.");
+        Console.Error.WriteLine("  --link connects to a running rynth-host instead of loading --plugin here.");
         return 2;
     }
 }

@@ -20,6 +20,7 @@
     <InternalsVisibleTo Include="HeadlessSessionTests" />
     <InternalsVisibleTo Include="rynth-headless" />
     <InternalsVisibleTo Include="HeadlessHostTests" />
+    <InternalsVisibleTo Include="AdapterTests" />
   </ItemGroup>
 
   <ItemGroup>
@@ -28,11 +29,19 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The panels (Adapter/RemoteUi.cs): a plugin's ImGui windows are drawn here and sent to the client as draw data.
+         cimgui.dll is only loaded if a client asks for panels. -->
+    <PackageReference Include="ImGui.NET" Version="1.91.6.1" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Pure engine code (no acclient memory), shared as source like the offline tests do. -->
     <Compile Include="..\RynthCore.Engine\Net\AcPacketWire.cs" Link="Engine\AcPacketWire.cs" />
     <Compile Include="..\RynthCore.Engine\Net\FragmentReassembler.cs" Link="Engine\FragmentReassembler.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\PropertyWire.cs" Link="Engine\PropertyWire.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\ObjectPropertyRecord.cs" Link="Engine\ObjectPropertyRecord.cs" />
+    <!-- A plugin's window list (RynthPluginGetSectionsJson), checked the way the engine checks it. -->
+    <Compile Include="..\RynthCore.Engine\UI\Sections\SectionManifest.cs" Link="Engine\SectionManifest.cs" />
   </ItemGroup>
 
 </Project>
