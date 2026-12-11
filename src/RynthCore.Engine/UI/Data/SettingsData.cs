@@ -97,6 +97,7 @@ internal sealed class RynthAiSettings
     public int? WeaponSwapSettleMs { get; set; }
     public int? WeaponSwapMinHealthPct { get; set; }
     public int? WeaponSwapMinGainPct { get; set; }
+    public int? WeaponSwapsPerMinute { get; set; }
     // RynthAi's Slayer Must Match Element (2026-12-08). Nullable: an older RynthAi doesn't send it, and
     // then the row is hidden and nothing is sent back.
     public bool? SlayerMatchesElement { get; set; }

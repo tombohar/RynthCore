@@ -956,6 +956,9 @@ internal static class SettingsSchema
                 "A swap picked for the monster's weakness (Auto) happens only when the new weapon does at least this much\n" +
                 "more damage than the one in hand. A weapon picked on the Damage tab, a slayer or a Monsters rule always\n" +
                 "swaps. 0 = always swap. Default 20.", when: HasWeaponSwaps),
+            Int("Weapon Swaps Per Minute", s => s.WeaponSwapsPerMinute ?? 4, (s, v) => s.WeaponSwapsPerMinute = v, 0, 30, 1,
+                "Past this many swaps in a minute, it keeps the weapon in hand. 0 = no limit. Default 4.",
+                when: s => s.WeaponSwapsPerMinute.HasValue),
             Bool("Slayer Must Match Element", s => s.SlayerMatchesElement ?? false, (s, v) => s.SlayerMatchesElement = v,
                 "A slayer of the monster is used only when its element is the one wanted: the Monsters rule's Element,\n" +
                 "else the element the monster is weakest to that a listed weapon has. With no slayer of that element,\n" +
