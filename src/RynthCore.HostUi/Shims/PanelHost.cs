@@ -80,6 +80,7 @@ namespace RynthCore.Engine.ImGuiBackend
             public required PanelSpec Spec;
             public required Func<IImGuiPanel> Factory;
             public required string WindowId;
+            public string? DisplayTitle;   // the header text when it isn't the title (SetDisplayTitle)
             public IImGuiPanel? Instance;
             public bool Open, Placed, NeedsPlacement, BodyScrolls;
             public Vector2 Pos, Size;
@@ -122,6 +123,12 @@ namespace RynthCore.Engine.ImGuiBackend
             var e = new Entry { Title = title, Spec = spec, Factory = factory, WindowId = "##panel_" + title };
             Entries[title] = e;
             Order.Add(e);
+        }
+
+        /// <summary>The header text of a panel whose title (its key) isn't what the player knows it by.</summary>
+        public static void SetDisplayTitle(string key, string displayTitle)
+        {
+            if (Entries.TryGetValue(key, out Entry? e)) e.DisplayTitle = displayTitle;
         }
 
         public static bool HasFace(string title) => Entries.ContainsKey(title);
@@ -419,8 +426,9 @@ namespace RynthCore.Engine.ImGuiBackend
             ImDrawListPtr dl = ImGui.GetWindowDrawList();
             dl.AddRectFilled(origin, origin + new Vector2(w, h), RynthTheme.PanelHeader, entry.Spec.Rounding, ImDrawFlags.RoundCornersTop);
             ImGui.PushFont(ImGuiFonts.Get(UiFont.UiBold11));
-            Vector2 text = ImGui.CalcTextSize(entry.Title);
-            dl.AddText(origin + new Vector2(8 * s, (h - text.Y) * 0.5f), RynthTheme.Text, entry.Title);
+            string shown = entry.DisplayTitle ?? entry.Title;
+            Vector2 text = ImGui.CalcTextSize(shown);
+            dl.AddText(origin + new Vector2(8 * s, (h - text.Y) * 0.5f), RynthTheme.Text, shown);
             ImGui.PopFont();
 
             float btn = 20f * s;

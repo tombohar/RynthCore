@@ -54,8 +54,12 @@ internal static unsafe class HostDashboard
         catch (Exception ex) { HostBridge.Log($"HostUi: theme not loaded ({ex.GetType().Name}: {ex.Message}); the default theme is used."); }
         ImGuiFonts.Preload();
         UiSources.EnsureRegistered();
-        // The engine's own faces that work here: Settings (RynthAi's Advanced Settings and the look).
+        // The engine's own faces that work here: Settings (RynthAi's Advanced Settings and the look), Items,
+        // and Monsters (the Damage panel and its Monster Detail).
         Engine.ImGuiBackend.Panels.SettingsFace.Register();
+        Engine.ImGuiBackend.Panels.ItemsFace.Register();
+        Engine.ImGuiBackend.Panels.DamageFace.Register();
+        Engine.ImGuiBackend.Panels.DamageDetailFace.Register();
         foreach (string title in EnginePanels)
             if (!ImGuiPanelHost.HasFace(title)) Engine.ImGuiBackend.Panels.PlaceholderFace.Register(title);
     }

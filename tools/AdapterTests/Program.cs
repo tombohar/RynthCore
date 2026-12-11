@@ -39,6 +39,7 @@ internal static class Program
         {
             Run("framing", Framing);
             Run("door", Door);
+            Run("the host's Items and Monsters windows", HostWindows);
             if (File.Exists(CapturePath))
             {
                 Run("a client's character", ClientsCharacter);
@@ -157,6 +158,62 @@ internal static class Program
         f[4] = type;
         body.CopyTo(f, 5);
         return f;
+    }
+
+    /// <summary>The engine's Items and Monsters faces, opened by the dashboard's titles, draw with no plugin loaded.</summary>
+    private static void HostWindows()
+    {
+        if (!File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "segoeui.ttf")))
+        {
+            T.Info("skipped: the engine's fonts need Windows' own (Segoe UI)");
+            return;
+        }
+        var said = new List<string>();
+        Action<string> before = RynthCore.HostUi.HostBridge.Log;
+        IntPtr context = ImGuiNET.ImGui.CreateContext();
+        IntPtr previous = ImGuiNET.ImGui.GetCurrentContext();
+        ImGuiNET.ImGui.SetCurrentContext(context);
+        try
+        {
+            RynthCore.HostUi.HostBridge.Log = said.Add;
+            ImGuiNET.ImGuiIOPtr io = ImGuiNET.ImGui.GetIO();
+            io.DisplaySize = new System.Numerics.Vector2(1600, 900);
+            io.DeltaTime = 1 / 30f;
+            RynthCore.HostUi.HostDashboard.Start();
+            RynthCore.HostUi.HostDashboard.BuildFonts(io, 1f);
+            int Vertices()
+            {
+                int n = 0;
+                for (int i = 0; i < 5; i++)
+                {
+                    RynthCore.HostUi.HostDashboard.Step();
+                    ImGuiNET.ImGui.NewFrame();
+                    RynthCore.HostUi.HostDashboard.BeginFrame();
+                    RynthCore.HostUi.HostDashboard.EndFrame();
+                    ImGuiNET.ImGui.Render();
+                    n = ImGuiNET.ImGui.GetDrawData().TotalVtxCount;
+                }
+                return n;
+            }
+            int none = Vertices();
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Items", 1), 1, "the dashboard's Items button opens Items");
+            int items = Vertices();
+            T.Check(items > none, $"and it draws ({none} vertices before, {items} after)");
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Monsters", 1), 1, "its Monsters button opens Monsters");
+            int monsters = Vertices();
+            T.Check(monsters > items, $"and it draws ({monsters} vertices)");
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Monster Detail", 1), 1, "Monster Detail opens");
+            T.Check(Vertices() > monsters, "and it draws");
+            string? threw = said.FirstOrDefault(l => l.Contains(" threw ", StringComparison.Ordinal));
+            T.Check(threw == null, $"none of them threw ({threw})");
+            foreach (string title in new[] { "Items", "Monsters", "Monster Detail" }) RynthCore.HostUi.HostDashboard.PanelOpen(title, 0);
+        }
+        finally
+        {
+            RynthCore.HostUi.HostBridge.Log = before;
+            ImGuiNET.ImGui.SetCurrentContext(previous);
+            ImGuiNET.ImGui.DestroyContext(context);
+        }
     }
 
     private static void Refused(AdapterServer server, List<string> log, string what, byte[] bytes, string reason)

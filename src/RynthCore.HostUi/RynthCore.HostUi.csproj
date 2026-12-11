@@ -45,6 +45,9 @@
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\RangesSlideOut.cs" Link="Engine\RangesSlideOut.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\SettingsRows.cs" Link="Engine\SettingsRows.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\SettingsFace.cs" Link="Engine\SettingsFace.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\ItemsFace.cs" Link="Engine\ItemsFace.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\DamageFace.cs" Link="Engine\DamageFace.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\DamageDetailFace.cs" Link="Engine\DamageDetailFace.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\SettingsSearch.cs" Link="Engine\SettingsSearch.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\SettingsDrawerBodies.cs" Link="Engine\SettingsDrawerBodies.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\FaceKit.cs" Link="Engine\FaceKit.cs" />
@@ -55,6 +58,7 @@
     <Compile Include="..\RynthCore.Engine\ImGui\SafeImGui.cs" Link="Engine\SafeImGui.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\ImGuiFonts.cs" Link="Engine\ImGuiFonts.cs" />
     <!-- Its data: the plugin's exports, polled through the engine's hub. -->
+    <Compile Include="..\RynthCore.Engine\UI\PanelColumnStore.cs" Link="Engine\PanelColumnStore.cs" />
     <Compile Include="..\RynthCore.Engine\UI\PanelTextScale.cs" Link="Engine\PanelTextScale.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\UiSource.cs" Link="Engine\UiSource.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\UiDataHub.cs" Link="Engine\UiDataHub.cs" />

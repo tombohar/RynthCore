@@ -43,14 +43,6 @@ namespace RynthCore.Engine.ImGuiBackend.Panels
         public static void RequestTab(int tab) { }
     }
 
-    internal static class DamageFace { public const string Title = "Damage"; }
-
-    internal static class DamageDetailFace
-    {
-        public const string Title = "Monster Detail";
-        public static void Show(uint wcid, string name) => ImGuiPanelHost.Open(Title);
-    }
-
     internal static class InventoryFace
     {
         public const string Title = "Inventory";

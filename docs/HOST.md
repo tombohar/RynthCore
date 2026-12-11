@@ -76,6 +76,9 @@ tabs only mean something inside acclient.exe, so rynth-host leaves them out (`Se
 the schema's first use; the engine never sets it). The Interface tab's theme and text sizes work; its rows for the
 engine's toolbar, the retail UI and pop-outs change stand-ins.
 
+**Items and Monsters** are the engine's own faces too (`ItemsFace`; `DamageFace` and `DamageDetailFace`, which the
+"Monsters" button opens), linked the same way and reading RynthAi through its exports.
+
 **The Meta, Loot Editor and Nav** windows are RynthAi's since 2026-12-10 (RynthSuite `Editors/`, `RynthAiPlugin.Editors.cs`):
 the engine's faces moved into the plugin, declared with the engine panels' titles and `"takeOver"`. Here they are
 ordinary plugin windows, closed to begin with (`RemoteWindows` opens a takeover window at start only when it has a bar
@@ -89,7 +92,7 @@ walks through RynthNav's path interface, and both walk through the client's `mov
 data from the AC folder RynthAi finds itself (default `C:\Turbine\Asheron's Call`); RynthNav's tiles come from
 `C:\Games\RynthCore\NavData` unless `RYNTHNAV_NAVDATA` or `%APPDATA%\RynthCore\rynthnav.json` says otherwise.
 
-Not there yet: the other engine panels themselves (chat, RynthNav's panels, Monsters, Items, Lua), the Classic look (it
+Not there yet: the other engine panels themselves (chat, RynthNav's panels, Lua), the Classic look (it
 needs the retail sprites), the engine's toolbar (the "Rynth" bar stands in), item and spell icons (`GetIconTexture`
 stays empty), saved window places, pop-outs, and the engine's look for more than one client per process (HostUi is
 static: the client that attached last has it).
