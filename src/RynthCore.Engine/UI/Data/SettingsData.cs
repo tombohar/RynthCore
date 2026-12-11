@@ -112,8 +112,14 @@ internal sealed class RynthAiSettings
     // Debuff every monster in range before attacking (RynthAi 2026-11-22, off by default). Null until RynthAi
     // sends it; a save sends null back, which RynthAi leaves alone.
     public bool? DebuffAllBeforeAttacking { get; set; }
+    // Swap to a wand for debuffs, and its "Not while a monster is hitting you" (RynthAi 2026-11-29; off, and on
+    // by default). Buffing > Buff with the best melee-defense wand (off by default). Null until RynthAi sends
+    // them; a save sends null back, which RynthAi leaves alone.
+    public bool? DebuffWithWandInMelee { get; set; }
+    public bool? DebuffWandSkipWhenHit { get; set; }
+    public bool? BuffWandPrefersDefense { get; set; }
     public int TargetNoProgressTimeoutSec { get; set; }
-    public int GiveQueueIntervalMs { get; set; } = 150;
+    public int GiveQueueIntervalMs { get; set; }   // 0 = each give as soon as the server answers the last (RynthAi's default)
     // Recharge
     public int HealAt { get; set; } = 60;
     public int RestamAt { get; set; } = 30;
@@ -342,6 +348,8 @@ internal sealed class RynthAiSettings
     // Salvage with the 0x027D request sent straight to the server, no salvage panel on screen
     // (default on; used when the engine has API v81; an older RynthAi doesn't send it).
     public bool SalvageWithoutPanel { get; set; } = true;
+    // Take items only a Salvage rule wants when no UST is carried, and keep them (default off; a RynthAi that predates it ignores it).
+    public bool LootSalvageWithoutUst { get; set; }
     public int LootInterItemDelayMs { get; set; } = 50;
     public int LootContentSettleMs { get; set; } = 100;
     public int LootEmptyCorpseMs { get; set; } = 300;
@@ -695,6 +703,8 @@ internal static class SettingsSchema
     private static bool HasEnvironmentThrottle(RynthAiSettings s) => s.EnvironmentImpactLimit.HasValue;
     private static bool HasKite(RynthAiSettings s) => s.KitePullMeters.HasValue;
     private static bool HasWeaponSwaps(RynthAiSettings s) => s.WeaponSwapMinGainPct.HasValue;
+    // Combat > Debuffs With a Weapon: only with a RynthAi that sends Swap to a wand for debuffs (2026-11-29).
+    private static bool HasDebuffWand(RynthAiSettings s) => s.DebuffWithWandInMelee.HasValue;
     private static bool HasDfRotation(RynthAiSettings s) => s.DfHeightRotation.HasValue;
     // RynthAi's DirtyFightingHeights.OrderChoices, and the labels its Dirty Fighting window shows.
     // One or two heights too (R-20261120-014055-59be: "pick just 1 or 2 heights"); an older RynthAi
@@ -1610,6 +1620,19 @@ internal static class SettingsSchema
                 "  None - the off hand is never touched",
                 when: s => s.OffhandDefault != null),
             Spacer(HasWeaponSwaps),
+            Section("Debuffs With a Weapon", HasDebuffWand),
+            Bool("Swap to a wand for debuffs", s => s.DebuffWithWandInMelee ?? true, (s, v) => s.DebuffWithWandInMelee = v,
+                "With a melee weapon or a launcher in hand, a monster whose Monsters rule has debuffs (Imperil, vulns,\n" +
+                "Void ones) due: peace, the wand out, Magic, the debuffs, then the weapons back and the fight goes on.\n" +
+                "The wand is the buff wand (with 'Buff with the best melee-defense wand', the best melee-defense one).\n" +
+                "Each monster at most once a fight; a few seconds without weapon or shield each time. On by default.\n" +
+                "Off: no debuffs with a weapon in hand. /ra debuffwand [on|off]",
+                when: HasDebuffWand, gates: true),
+            Bool("   Not while a monster is hitting you", s => s.DebuffWandSkipWhenHit ?? true, (s, v) => s.DebuffWandSkipWhenHit = v,
+                "No wand detour while a monster is hitting you in melee (one within 6 m hit you in the last 4 s):\n" +
+                "the fight goes on with the weapon. On by default. /ra debuffwand hit [on|off]",
+                when: s => s.DebuffWandSkipWhenHit.HasValue && s.DebuffWithWandInMelee == true),
+            Spacer(HasDebuffWand),
             Section("Line Of Sight"),
             Bool("Enable Raycasting", s => s.EnableRaycasting, (s, v) => s.EnableRaycasting = v),
             Bool("Show Line of Sight", s => s.ShowLosLine ?? false, (s, v) => s.ShowLosLine = v,
@@ -1926,6 +1949,11 @@ internal static class SettingsSchema
                 "Delay between BUFF / utility spell casts (not combat).\nLower = faster buff chains. 400ms is a good balance.\nBelow 200ms may cause fizzles or dropped casts on laggy servers."),
             Bool("Use Buff Items", s => s.UseBuffItems, (s, v) => s.UseBuffItems = v,
                 "Use Asheron's Benediction, Asheron's Lesser Benediction and Blackmoor's Favor\nfrom your pack whenever their buff isn't on you (they're never used up)."),
+            Bool("Buff with the best melee-defense wand", s => s.BuffWandPrefersDefense ?? false, (s, v) => s.BuffWandPrefersDefense = v,
+                "When buffing has to take a wand out, use the listed caster with the highest melee defense bonus\n" +
+                "(the defense you keep while buffing or debuffing with it), then the usual order. A caster already\n" +
+                "in hand is used as it is. Off: the first listed caster. /ra buffwanddefense [on|off]",
+                when: s => s.BuffWandPrefersDefense.HasValue),
             Spacer(),
             Section("Protections (untick to skip)"),
             BuffToggles(ProtToggles),
@@ -2052,6 +2080,8 @@ internal static class SettingsSchema
                 "When salvaging an item, also add any under-full salvage bag of the same material to the salvage panel."),
             Bool("Salvage Without The Panel", s => s.SalvageWithoutPanel, (s, v) => s.SalvageWithoutPanel = v,
                 "Salvage (and combine bags) by sending the salvage request to the server directly:\nAC's salvage panel never opens. When a request changes nothing, that batch is tried once\nthrough the panel. Needs an engine with plugin API v82; otherwise the panel is used."),
+            Bool("Loot Salvage Without A UST", s => s.LootSalvageWithoutUst, (s, v) => s.LootSalvageWithoutUst = v,
+                "With no UST (salvaging tool) in your pack, still take items only a Salvage rule wants and keep them\nin the pack, for a character that salvages elsewhere. Off: they stay on the corpse."),
             Spacer(),
             Section("Salvage Timers (ms) - First / Fast"),
             Int("Open (First)", s => s.SalvageOpenDelayFirstMs, (s, v) => s.SalvageOpenDelayFirstMs = v, 0, 5000, 50),
@@ -2063,8 +2093,8 @@ internal static class SettingsSchema
             Int("Result (Fast)", s => s.SalvageResultDelayFastMs, (s, v) => s.SalvageResultDelayFastMs = v, 0, 2000, 25),
             Spacer(),
             Section("Giving And Trading"),
-            Int("Give Interval (ms)", s => s.GiveQueueIntervalMs, (s, v) => s.GiveQueueIntervalMs = v, 50, 2000, 50,
-                "Minimum delay between each item sent by /ra givea commands."),
+            Int("Give Interval (ms)", s => s.GiveQueueIntervalMs, (s, v) => s.GiveQueueIntervalMs = v, 0, 2000, 25,
+                "Smallest gap between two gives (/ub give, /ub ig, /ra give...). 0 = as fast as the server\ntakes them: each give goes as soon as the last one is answered."),
             Spacer(),
             Section("Item Info"),
             Bool("Describe Items When Selected", s => s.ItemInfoOnSelect, (s, v) => s.ItemInfoOnSelect = v,

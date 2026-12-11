@@ -151,8 +151,16 @@ internal sealed class ItemToolFace : IImGuiPanel
         Wrapped(g.Status, g.Running ? Amber : Text, w);
     }
 
-    // Amount and Every while typed (-1 = show RynthAi's value). A value goes on Enter or a +/- click.
-    private static int _amountEdit = -1, _everyEdit = -1;
+    // Amount and Every. A value goes when the field is left after typing (Enter included) or on a +/- click;
+    // until RynthAi's value matches it (or SentShowMs pass) the sent value stays on screen (R-20261209-210958-35f3).
+    private sealed class NumberState
+    {
+        public int Edit = -1;     // while typed (-1 = show RynthAi's value)
+        public int Sent = -1;     // the last value sent, -1 = none waiting to show up
+        public long SentAt;
+    }
+    private static readonly NumberState _amount = new(), _every = new();
+    private const long SentShowMs = 2000;
 
     /// <summary>
     /// Quick give's Amount (units a round, 0 = all) and Every (seconds between rounds, 0 = one round), 2026-11-27.
@@ -162,26 +170,38 @@ internal sealed class ItemToolFace : IImGuiPanel
     private static void DrawGiveNumbers(GiveToolState g, float w)
     {
         if (g.AmountMax <= 0) return;
-        NumberField("##give_amount", "Amount (0 = all)", ref _amountEdit, g.Amount, g.AmountMax, "giveamount", w,
+        NumberField("##give_amount", "Amount (0 = all)", _amount, g.Amount, g.AmountMax, "giveamount", w,
             "How many a round gives. 0: every matching item in your packs.\nA stack bigger than what is left of the round is split; the rest stays in your pack.");
-        NumberField("##give_every", "Every (s, 0 = once)", ref _everyEdit, g.EverySec, Math.Max(0, g.EveryMax), "giveevery", w,
+        NumberField("##give_every", "Every (s, 0 = once)", _every, g.EverySec, Math.Max(0, g.EveryMax), "giveevery", w,
             "Seconds from the end of one round to the start of the next. 0: one round.\nAbove 0 it goes on until you press Stop; none left, the target out of range or a fight only delay the next round.");
     }
 
-    private static void NumberField(string id, string label, ref int edit, int current, int max, string verb, float w, string tip)
+    private static void NumberField(string id, string label, NumberState f, int current, int max, string verb, float w, string tip)
     {
         Label(label, Mute);
-        int v = edit >= 0 ? edit : current;
+        long now = Environment.TickCount64;
+        // The value just sent shows until RynthAi's own matches it, so it doesn't flicker back.
+        if (f.Sent >= 0 && (current == f.Sent || now - f.SentAt >= SentShowMs)) f.Sent = -1;
+        int baseline = f.Sent >= 0 ? f.Sent : current;
+        int v = f.Edit >= 0 ? f.Edit : baseline;
         ImGuiNET.ImGui.SetNextItemWidth(Math.Max(80, w - 4));
-        bool commit = ImGuiNET.ImGui.InputInt(id, ref v, 1, 10, ImGuiInputTextFlags.EnterReturnsTrue);
+        // Not EnterReturnsTrue: it applies the typed text to v only on Enter, which threw a value away
+        // when the field was just left. Enter also ends the edit, so the leave covers it.
+        bool changed = ImGuiNET.ImGui.InputInt(id, ref v, 1, 10);
+        bool typing = ImGuiNET.ImGui.IsItemActive();
+        bool left = ImGuiNET.ImGui.IsItemDeactivatedAfterEdit();
         v = Math.Clamp(v, 0, max);
-        if (commit)
+        if (left || (changed && !typing))   // left after typing (Enter too), or a +/- click: one send either way
         {
-            edit = -1;
-            ItemToolCommands.Send(verb + " " + v.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            f.Edit = -1;
+            if (v != baseline)
+            {
+                f.Sent = v;
+                f.SentAt = now;
+                ItemToolCommands.Send(verb + " " + v.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
         }
-        else if (ImGuiNET.ImGui.IsItemActive()) edit = v;
-        else edit = -1;
+        else f.Edit = typing ? v : -1;
         SafeImGui.SetItemTooltip(tip);
     }
 
