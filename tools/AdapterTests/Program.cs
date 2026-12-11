@@ -47,6 +47,9 @@ internal static class Program
                 Run("a replay that never ends", ReplayThatNeverEnds);
                 Run("action results", ActionResults);
                 Run("panels", Panels);
+                // Again in the same process: the engine look's fonts are static, so the second client's
+                // context must get its own atlas (it used to hit ImGui's "Font Atlas not built" assert).
+                Run("panels, a second client in the same process", Panels);
                 Run("the headless client", HeadlessClient);
                 if (Environment.GetEnvironmentVariable("RYNTH_ADAPTER_PLUGIN") is { Length: > 0 } real)
                     Run("a real plugin", () => RealPlugin(real));
@@ -748,6 +751,40 @@ internal static class Program
                 T.Eq(windows?.PanelOpen("RynthAi", 0) ?? -2, 0, "SetPanelOpen closes it");
                 T.Eq(windows?.PanelOpen("No such window", 2) ?? -2, -1, "and says so for a window nobody offers");
                 windows?.PanelOpen("RynthAi", 1);
+
+                // RynthAi's Meta and Loot Editor windows (moved from the engine, 2026-12-10): offered under the
+                // engine panels' titles, closed to begin with (they take panels opened from elsewhere), and
+                // they draw once opened, through SetPanelOpen and through /rc.
+                T.Check(offered.Any(w => w.Title == "Meta" && !w.Open), "RynthAi lists its Meta window, closed to begin with");
+                T.Check(offered.Any(w => w.Title == "Loot Editor" && !w.Open), "and its Loot Editor window, closed too");
+                T.Eq(windows?.PanelOpen("Meta", 1) ?? -2, 1, "SetPanelOpen opens the Meta window");
+                T.Eq(RynthCore.HostUi.HostDashboard.EngineCommand("/rc looteditor"), "", "the host answers /rc looteditor");
+                int editorFrames = frames;
+                For(12);
+                T.Eq(windows?.PanelOpen("Loot Editor", -1) ?? -2, 1, "/rc looteditor opened RynthAi's Loot Editor window");
+                T.Check(frames > editorFrames, "frames went out with both editors open");
+                T.Check(plugin is { Failed: false }, $"still running with the editors open ({plugin?.FailReason})");
+                windows?.PanelOpen("Meta", 0);
+                windows?.PanelOpen("Loot Editor", 0);
+
+                // RynthAi's Nav window (Route, Follow, Patrol, Hunt; moved from the engine too), through /rc nav.
+                T.Check(offered.Any(w => w.Title == "Nav" && !w.Open), "RynthAi lists its Nav window, closed to begin with");
+                T.Eq(RynthCore.HostUi.HostDashboard.EngineCommand("/rc nav"), "", "the host answers /rc nav");
+                int navFrames = frames;
+                For(12);
+                T.Eq(windows?.PanelOpen("Nav", -1) ?? -2, 1, "/rc nav opened RynthAi's Nav window");
+                T.Check(frames > navFrames, "frames went out with the Nav window open");
+                T.Check(plugin is { Failed: false }, $"still running with the Nav window open ({plugin?.FailReason})");
+                windows?.PanelOpen("Nav", 0);
+
+                // The engine's own Settings face (RynthAi's Advanced Settings), without the game client's tabs.
+                T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Settings", 1), 1, "Settings opens");
+                For(6);
+                T.Check(plugin is { Failed: false }, $"still running with Settings open ({plugin?.FailReason})");
+                T.Check(Array.TrueForAll(RynthCore.Engine.UI.Data.SettingsSchema.Tabs, t => t.Name is not ("Game Client" or "Hotkeys")),
+                    "Settings has no Game Client or Hotkeys tab");
+                T.Check(Array.Exists(RynthCore.Engine.UI.Data.SettingsSchema.Tabs, t => t.Name == "Combat"), "and has RynthAi's Combat tab");
+                RynthCore.HostUi.HostDashboard.PanelOpen("Settings", 0);
                 T.Info($"its panels: {lastFrame.Lists.Sum(l => l.Commands.Length)} draw commands, {lastFrame.Lists.Sum(l => l.VertexCount)} vertices, {picture.Drawn()} pixels painted");
                 if (Environment.GetEnvironmentVariable("RYNTH_ADAPTER_UI_PNG") is { Length: > 0 } dir)
                 {

@@ -41,6 +41,12 @@ public sealed partial class HostContext
     /// </summary>
     public Func<string, int, int>? PanelOpen { get; set; }
 
+    /// <summary>
+    /// The engine's own /rc commands a client's panels can answer (opening a panel); returns the reply for chat
+    /// ("" for none), or null when it isn't one of them. Set by the panels (Adapter/RemoteUi); null otherwise.
+    /// </summary>
+    public Func<string, string?>? EngineCommand { get; set; }
+
     /// <summary>Milliseconds on the session's clock (same clock the session uses).</summary>
     public long NowMs => Environment.TickCount64;
 

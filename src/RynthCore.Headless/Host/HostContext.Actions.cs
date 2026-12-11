@@ -570,6 +570,13 @@ public sealed partial class HostContext
             }
             finally { _actInChatPreDispatch = false; }
         }
+        if (EngineCommand is { } engine && line.StartsWith("/rc", StringComparison.OrdinalIgnoreCase)
+            && (line.Length == 3 || line[3] == ' ') && engine(line) is { } reply)
+        {
+            Log($"[host] {line}: {(reply.Length > 0 ? reply : "done")}");
+            if (reply.Length > 0) ActWriteToChat("[RynthHost] " + reply, 1);
+            return true;
+        }
         if (!ActInWorld) return false;
         ChatRoute r = ChatLineRouter.Route(line);
         switch (r.Kind)

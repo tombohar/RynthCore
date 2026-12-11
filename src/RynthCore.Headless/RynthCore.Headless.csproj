@@ -26,6 +26,8 @@
   <ItemGroup>
     <ProjectReference Include="..\RynthCore.PluginSdk\RynthCore.PluginSdk.csproj" />
     <ProjectReference Include="..\RynthCore.Geometry\RynthCore.Geometry.csproj" />
+    <!-- The engine's dashboard code, fonts and theme for the panels (Adapter/RemoteUi, HostUiLink). -->
+    <ProjectReference Include="..\RynthCore.HostUi\RynthCore.HostUi.csproj" />
   </ItemGroup>
 
   <ItemGroup>

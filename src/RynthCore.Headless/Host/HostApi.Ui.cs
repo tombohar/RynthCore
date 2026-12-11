@@ -4,7 +4,8 @@
 //  (RynthAi's dashboard) is only put in the plugin's manifest when the host has all of
 //  PanelDragWithLastItem, SetPanelPopOut and PanelTextSize (RynthCoreHost.HasFramelessWindows), and
 //  other windows open and close each other through SetPanelOpen. They act on the ImGui context the
-//  panels are drawn in (Adapter/RemoteUi); a pop-out and a text size step don't exist here.
+//  panels are drawn in (Adapter/RemoteUi); a pop-out doesn't exist here. The theme, fonts, Settings
+//  drawers and text sizes are the engine's own code (RynthCore.HostUi).
 // ============================================================================
 
 using System.Numerics;
@@ -23,6 +24,34 @@ internal static unsafe partial class HostApi
         api->PanelDragWithLastItemFn = (IntPtr)(delegate* unmanaged[Cdecl]<void>)&UiPanelDragWithLastItem;
         api->SetPanelPopOutFn = (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, int, int>)&UiSetPanelPopOut;
         api->PanelTextSizeFn = (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, int, int>)&UiPanelTextSize;
+        // The engine's look (RynthCore.HostUi): the player's theme, the engine's fonts, the Settings
+        // drawers and a window's draw size, answered by the engine's own code.
+        api->GetUiColorFn = (IntPtr)(delegate* unmanaged[Cdecl]<int, uint>)&UiGetColor;
+        api->GetUiFontFn = (IntPtr)(delegate* unmanaged[Cdecl]<int, IntPtr>)&UiGetFont;
+        api->RenderSettingsDrawerFn = (IntPtr)(delegate* unmanaged[Cdecl]<byte*, float, float, int, float>)&UiRenderSettingsDrawer;
+        api->PanelScaleFn = (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, int, int>)&UiPanelScale;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static uint UiGetColor(int token) => RynthCore.HostUi.HostDashboard.UiColor(token);
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static IntPtr UiGetFont(int font) => RynthCore.HostUi.HostDashboard.UiFont(font);
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static float UiRenderSettingsDrawer(byte* key, float width, float room, int flags) =>
+        RynthCore.HostUi.HostDashboard.SettingsDrawer(key, width, room, flags);
+
+    /// <summary>A frameless window's draw size in % (0 = it follows its text size).</summary>
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int UiPanelScale(IntPtr key, int percent)
+    {
+        try
+        {
+            string? title = key != IntPtr.Zero ? Marshal.PtrToStringUTF8(key) : null;
+            return string.IsNullOrWhiteSpace(title) ? -1 : RynthCore.HostUi.HostDashboard.DrawScale(title.Trim(), percent);
+        }
+        catch { return -1; }
     }
 
     /// <summary>Open (1), close (0), toggle (2) or ask (-1) a window by its title: 1 open / 0 closed afterwards, -1 no such window.</summary>
@@ -55,7 +84,15 @@ internal static unsafe partial class HostApi
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static int UiSetPanelPopOut(IntPtr key, int mode) => -1;
 
-    /// <summary>Text sizes don't step here (the client's scale does that): always 100 %.</summary>
+    /// <summary>Steps a window's text size (the engine's panel_text_size.txt) and returns it in % of normal.</summary>
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-    private static int UiPanelTextSize(IntPtr key, int delta) => 100;
+    private static int UiPanelTextSize(IntPtr key, int delta)
+    {
+        try
+        {
+            string? title = key != IntPtr.Zero ? Marshal.PtrToStringUTF8(key) : null;
+            return string.IsNullOrWhiteSpace(title) ? -1 : RynthCore.HostUi.HostDashboard.TextSize(title.Trim(), delta);
+        }
+        catch { return -1; }
+    }
 }

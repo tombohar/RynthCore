@@ -1,0 +1,45 @@
+// ============================================================================
+//  RynthCore.HostUi - Shims/UiSources.cs
+//  The engine's UiSources (UI/Data/UiSources.cs), with only the sources the
+//  dashboard and its drawers read. The sources themselves are the engine's
+//  (linked); they poll the plugins' exports through PluginExportBinder, on the
+//  hub step rynth-host runs after each plugin tick (HostDashboard.Tick).
+// ============================================================================
+
+namespace RynthCore.Engine.UI.Data;
+
+internal static class UiSources
+{
+    public static readonly RynthAiSource RynthAi = new();
+    public static readonly PatrolSource Patrol = new();
+    public static readonly SettingsSource Settings = new();
+    public static readonly MetaSource Meta = new();
+    public static readonly NavSource Nav = new();
+    public static readonly ItemsSource Items = new();
+    public static readonly RynthNavSource RynthNav = new();
+    public static readonly RynthSortWatch RynthSortWatch = new();
+    public static readonly DamageSource Damage = new();
+    public static readonly MonsterRulesSource MonsterRules = new();
+    public static readonly MonsterDetailSource MonsterDetail = new();
+    public static readonly LootEditSource LootEdit = new();
+
+    static UiSources()
+    {
+        // The engine's order, less the sources not here.
+        UiDataHub.Register(Settings);
+        UiDataHub.Register(Meta);
+        UiDataHub.Register(LootEdit);
+        UiDataHub.Register(Nav);
+        UiDataHub.Register(Items);
+        UiDataHub.Register(RynthNav);
+        UiDataHub.Register(RynthSortWatch);
+        UiDataHub.Register(Damage);
+        UiDataHub.Register(MonsterRules);
+        UiDataHub.Register(MonsterDetail);
+        UiDataHub.Register(RynthAi);
+        UiDataHub.Register(Patrol);
+    }
+
+    /// <summary>Runs the static constructor, so the sources are registered before the first hub step.</summary>
+    internal static void EnsureRegistered() { }
+}

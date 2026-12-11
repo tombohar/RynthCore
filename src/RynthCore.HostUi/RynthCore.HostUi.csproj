@@ -1,0 +1,101 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    RynthCore.HostUi: the engine's RynthAi dashboard, drawn in rynth-host (RynthHost) for a
+    RynthLink client that offers "ui" (such as one built on clients/unreal). The dashboard's own files are the engine's,
+    compiled here as linked source, so it looks and behaves the same as in acclient.exe; what
+    they need from the engine that only exists inside acclient (the panel host, the font baker,
+    pop-outs, client hooks, the plugin manager) is a small headless stand-in under Shims\, in
+    the engine's namespaces. RynthCore.Headless (RemoteUi) draws it and supplies the plugin
+    exports through HostDashboard.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RootNamespace>RynthCore.HostUi</RootNamespace>
+    <AssemblyName>RynthCore.HostUi</AssemblyName>
+    <!-- The engine's files carry the engine's own warning settings; don't fail on ours. -->
+    <NoWarn>$(NoWarn);CS1591;CS0169;CS0414;CS0649</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="RynthCore.Headless" />
+    <InternalsVisibleTo Include="AdapterTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ImGui.NET" Version="1.91.6.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\RynthCore.Engine\Assets\Fonts\Phosphor.ttf" LogicalName="RynthCore.Engine.Assets.Fonts.Phosphor.ttf" />
+    <EmbeddedResource Include="..\RynthCore.Engine\Assets\Fonts\BarlowSemiCondensed-SemiBold.ttf" LogicalName="RynthCore.Engine.Assets.Fonts.BarlowSemiCondensed-SemiBold.ttf" />
+    <EmbeddedResource Include="..\RynthCore.Engine\Assets\Fonts\BarlowSemiCondensed-Bold.ttf" LogicalName="RynthCore.Engine.Assets.Fonts.BarlowSemiCondensed-Bold.ttf" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The dashboard, as the engine draws it. -->
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\RynthAiFace.cs" Link="Engine\RynthAiFace.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\RynthAiFace.Drawers.cs" Link="Engine\RynthAiFace.Drawers.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\DashboardDrawers.cs" Link="Engine\DashboardDrawers.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\QuickSettingsDrawer.cs" Link="Engine\QuickSettingsDrawer.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\RangesSlideOut.cs" Link="Engine\RangesSlideOut.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\SettingsRows.cs" Link="Engine\SettingsRows.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\SettingsFace.cs" Link="Engine\SettingsFace.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\SettingsSearch.cs" Link="Engine\SettingsSearch.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\SettingsDrawerBodies.cs" Link="Engine\SettingsDrawerBodies.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\FaceKit.cs" Link="Engine\FaceKit.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\Classic\*.cs" Link="Engine\Classic\%(Filename)%(Extension)" />
+    <Compile Include="..\RynthCore.Engine\ImGui\RynthTheme.cs" Link="Engine\RynthTheme.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\ThemeSchemes.cs" Link="Engine\ThemeSchemes.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\PhosphorIcons.cs" Link="Engine\PhosphorIcons.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\SafeImGui.cs" Link="Engine\SafeImGui.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\ImGuiFonts.cs" Link="Engine\ImGuiFonts.cs" />
+    <!-- Its data: the plugin's exports, polled through the engine's hub. -->
+    <Compile Include="..\RynthCore.Engine\UI\PanelTextScale.cs" Link="Engine\PanelTextScale.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\UiSource.cs" Link="Engine\UiSource.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\UiDataHub.cs" Link="Engine\UiDataHub.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\PluginExportBinder.cs" Link="Engine\PluginExportBinder.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\RynthAiData.cs" Link="Engine\RynthAiData.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\SettingsData.cs" Link="Engine\SettingsData.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\SettingsSchema.cs" Link="Engine\SettingsSchema.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\DamageData.cs" Link="Engine\DamageData.cs" />
+    <Compile Include="..\Shared\MonsterRuleMatch.cs" Link="Shared\MonsterRuleMatch.cs" />   <!-- DamageData uses it (since 2026.12.9.3) -->
+    <Compile Include="..\RynthCore.Engine\UI\Data\RynthNavData.cs" Link="Engine\RynthNavData.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\RynthSortData.cs" Link="Engine\RynthSortData.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\DamageRowStats.cs" Link="Engine\DamageRowStats.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\ArrowTarget.cs" Link="Engine\ArrowTarget.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\NavData.cs" Link="Engine\NavData.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MetaData.cs" Link="Engine\MetaData.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MetaRuleDto.cs" Link="Engine\MetaRuleDto.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MetaEditing.cs" Link="Engine\MetaEditing.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MetaStateClock.cs" Link="Engine\MetaStateClock.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\LootEditData.cs" Link="Engine\LootEditData.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\ItemsData.cs" Link="Engine\ItemsData.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Panels\MonstersPanel.Data.cs" Link="Engine\MonstersPanel.Data.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Panels\ItemsPanel.Data.cs" Link="Engine\ItemsPanel.Data.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\DefaultSpellShapes.cs" Link="Engine\DefaultSpellShapes.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\NavmeshView.cs" Link="Engine\NavmeshView.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\ChatMinimal.cs" Link="Engine\ChatMinimal.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\ChatWindows.cs" Link="Engine\ChatWindows.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\LootProfilePick.cs" Link="Engine\LootProfilePick.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\BarLayout.cs" Link="Engine\BarLayout.cs" />
+    <Compile Include="..\RynthCore.Engine\D3D9\VideoPatchPolicy.cs" Link="Engine\VideoPatchPolicy.cs" />
+    <!-- The plugin API's UI slots (v89/v90: colours, fonts, Settings drawers), as the engine answers them. -->
+    <Compile Include="..\RynthCore.Engine\Plugins\UiKit.cs" Link="Engine\UiKit.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\MonsterHud\PortalSpellTable.cs" Link="Engine\PortalSpellTable.cs" />
+    <!-- The dashboard's own state and the UI services it uses. -->
+    <Compile Include="..\RynthCore.Engine\UI\RynthAiDashboardState.cs" Link="Engine\RynthAiDashboardState.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\QuickSettings.cs" Link="Engine\QuickSettings.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\UiBackgroundWriter.cs" Link="Engine\UiBackgroundWriter.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\ImGuiTextFocus.cs" Link="Engine\ImGuiTextFocus.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\FontPixels.cs" Link="Engine\FontPixels.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\SkillsRouting.cs" Link="Engine\SkillsRouting.cs" />
+    <Compile Include="..\Shared\RynthInstallPaths.cs" Link="Shared\RynthInstallPaths.cs" />
+    <!-- What only exists inside acclient: headless stand-ins in Shims\ (the project folder's own files). -->
+  </ItemGroup>
+
+</Project>

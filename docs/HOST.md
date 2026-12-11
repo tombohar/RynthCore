@@ -53,13 +53,46 @@ and once the player closes it, it stays closed), `chrome: "none"`, `fitHeight`, 
 whose plugin fails is asked again every 5 s. A small bar at the top left ("Rynth") has a button for each window the
 manifest puts on the bar, so the player opens and closes windows with a click, no client change and no typing.
 For this the host fills the slots a plugin checks before it lists such windows: `SetPanelOpen` (by window title),
-`PanelDragWithLastItem` (the window follows a drag of its own title row), and `SetPanelPopOut` / `PanelTextSize`
-as "no separate window" / "100 %" (`RynthCoreHost.HasFramelessWindows` needs all three).
+`PanelDragWithLastItem` (the window follows a drag of its own title row), `SetPanelPopOut` as "no separate window",
+and `PanelTextSize` (`RynthCoreHost.HasFramelessWindows` needs all three).
 
-Not there yet: the engine's own panels (the meta and loot editors, chat, RynthNav's panels) are not plugin code, so
-they don't appear; the engine's fonts and colours (the host's `GetUiFont`/`GetUiColor` stay empty, so ImGui's
-default colours and Segoe UI at 16 px are used); item and spell icons (`GetIconTexture` stays empty); window
-places are not saved between runs of rynth-host; pop-outs and text-size steps don't exist.
+**The engine's look** (2026-12-10, `src/RynthCore.HostUi`). The engine's dashboard code, fonts and theme are compiled
+into rynth-host as source (linked engine files plus stand-ins under `Shims\`, which keep the engine's namespaces), and
+`Adapter/HostUiLink.cs` points them at the host's plugins. So the host fills `GetUiColor` (the player's `theme.txt`),
+`GetUiFont` (the engine's atlas: Segoe UI, Cascadia Mono, Barlow, the Phosphor icons, baked at the client's scale and
+sent as UI_TEXTURE 1), `RenderSettingsDrawer` (the dashboard's Ranges, Patrol and My settings drawers, which read
+RynthAi's settings through its exports as in the engine), `PanelTextSize` and `PanelScale`. Each plugin window is drawn
+as "the panel being drawn" (`HostDashboard.Panel`), so its text size picks its fonts. Text sizes are rynth-host's own
+(`%LOCALAPPDATA%\RynthCore\rynth-host\panel_text_size.txt`) and draw sizes last for the run only: every size is one
+more font set in the atlas, and the atlas goes to the client in one frame (16 MiB at most; 4096x421 at 100 %). The
+other engine panels the dashboard opens (Lua, Monsters, the maps, Items, Mini Remote, Report a problem, ...) are
+placeholder windows with the engine's titles, and the `/rc` commands it sends for them (`/rc report`,
+`/rc miniremote ...`) open them (`HostDashboard.EngineCommand`; a plugin window of the same title comes first,
+`HostDashboard.OpenPanel`).
+
+**Settings** is the engine's own face (`SettingsFace`, RynthAi's Advanced Settings with the search box), linked like the
+dashboard; it reads and writes RynthAi's settings through its exports, as in the engine. The Game Client and Hotkeys
+tabs only mean something inside acclient.exe, so rynth-host leaves them out (`SettingsHostTabs.Hidden`, set before
+the schema's first use; the engine never sets it). The Interface tab's theme and text sizes work; its rows for the
+engine's toolbar, the retail UI and pop-outs change stand-ins.
+
+**The Meta, Loot Editor and Nav** windows are RynthAi's since 2026-12-10 (RynthSuite `Editors/`, `RynthAiPlugin.Editors.cs`):
+the engine's faces moved into the plugin, declared with the engine panels' titles and `"takeOver"`. Here they are
+ordinary plugin windows, closed to begin with (`RemoteWindows` opens a takeover window at start only when it has a bar
+button, as the dashboard has). The text editor of the Meta's Source view is the engine's cimgui build's (`RynthTE_*`);
+ImGui.NET's x64 cimgui has none, so Source falls back as it does on an engine without it. The Nav window (Route,
+Follow, Patrol, Hunt tabs) reads RynthAi's nav JSON and the settings its tabs show, and saves only the fields it
+changed (`Editors/NavSettings.cs`), as the engine's face saved through `SettingsCommands`.
+
+**Patrol and Hunt** need RynthNav loaded beside RynthAi (an x64 managed build, as for RynthAi): the hunt plans its
+walks through RynthNav's path interface, and both walk through the client's `move`. The dungeon patrol reads the cell
+data from the AC folder RynthAi finds itself (default `C:\Turbine\Asheron's Call`); RynthNav's tiles come from
+`C:\Games\RynthCore\NavData` unless `RYNTHNAV_NAVDATA` or `%APPDATA%\RynthCore\rynthnav.json` says otherwise.
+
+Not there yet: the other engine panels themselves (chat, RynthNav's panels, Monsters, Items, Lua), the Classic look (it
+needs the retail sprites), the engine's toolbar (the "Rynth" bar stands in), item and spell icons (`GetIconTexture`
+stays empty), saved window places, pop-outs, and the engine's look for more than one client per process (HostUi is
+static: the client that attached last has it).
 
 ## Late attach and action results (protocol draft 0.4)
 

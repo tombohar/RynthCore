@@ -15,6 +15,7 @@ using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using ImGuiNET;
+using RynthCore.HostUi;
 using RynthLink;
 using RynthCore.Headless.Host;
 
@@ -23,7 +24,7 @@ namespace RynthCore.Headless.Adapter;
 internal sealed unsafe class RemoteUi : IDisposable
 {
     public const ulong FontTexture = 1;
-    private const int FrameMs = 33, MaxPendingBytes = 512 * 1024, MaxQueuedEvents = 4096;
+    private const int FrameMs = 33, MaxPendingBytes = 512 * 1024, MaxQueuedEvents = 4096, MaxTextureBytes = 16 * 1024 * 1024;
     /// <summary>The picture of the font atlas: the player's own Windows font if there is one, else ImGui's.</summary>
     private const string PreferredFont = @"C:\Windows\Fonts\segoeui.ttf";
     private const float FontPixels = 16f;
@@ -61,13 +62,46 @@ internal sealed unsafe class RemoteUi : IDisposable
         if (sizeof(ImDrawVert) != UiDrawList.VertexSize)
             throw new InvalidOperationException($"ImDrawVert is {sizeof(ImDrawVert)} bytes, the protocol says {UiDrawList.VertexSize}");
 
-        ImFontPtr font = default;
-        if (File.Exists(PreferredFont))
-            font = io.Fonts.AddFontFromFileTTF(PreferredFont, FontPixels);
-        if (font.NativePtr == null) io.Fonts.AddFontDefault();
+        // The engine's fonts and theme (RynthCore.HostUi): the atlas is baked on the first frame, at the
+        // client's scale, and again when the scale or a window's text size changes.
+        try
+        {
+            HostDashboard.Start();
+            _engineFonts = true;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"rynth-host: the engine's fonts aren't available ({ex.GetType().Name}: {ex.Message}); using a plain font.");
+            ImFontPtr font = default;
+            if (File.Exists(PreferredFont))
+                font = io.Fonts.AddFontFromFileTTF(PreferredFont, FontPixels);
+            if (font.NativePtr == null) io.Fonts.AddFontDefault();
+            TakeFontPixels(io);
+        }
+    }
+
+    private readonly bool _engineFonts;
+
+    /// <summary>The atlas as it is now, for the next UI_TEXTURE.</summary>
+    private void TakeFontPixels(ImGuiIOPtr io)
+    {
         io.Fonts.GetTexDataAsRGBA32(out byte* pixels, out _fontWidth, out _fontHeight, out _);
         _font = new ReadOnlySpan<byte>(pixels, _fontWidth * _fontHeight * 4).ToArray();
         io.Fonts.SetTexID((IntPtr)(long)FontTexture);
+        io.Fonts.ClearTexData();
+        _fontSent = false;
+    }
+
+    /// <summary>Bakes the engine's atlas when it is due (first frame, a new scale, a text size change).</summary>
+    private void BakeFontsIfDue(ImGuiIOPtr io)
+    {
+        if (!_engineFonts || !HostDashboard.FontsDue(io, _scale)) return;
+        io.Fonts.Flags |= ImFontAtlasFlags.NoPowerOfTwoHeight;
+        io.Fonts.TexDesiredWidth = 4096;
+        HostDashboard.BuildFonts(io, _scale);
+        TakeFontPixels(io);
+        if (_font.Length + 13 > MaxTextureBytes)
+            Console.Error.WriteLine($"rynth-host: the font atlas is {_fontWidth}x{_fontHeight}, more than a client takes in one frame.");
     }
 
     /// <summary>What plugins get as Host.ImGuiContext. Create the plugin host with it before it loads anything.</summary>
@@ -79,7 +113,16 @@ internal sealed unsafe class RemoteUi : IDisposable
     {
         _plugins = plugins;
         Windows = new RemoteWindows(plugins);
-        plugins.Context.PanelOpen = Windows.PanelOpen;
+        RemoteWindows windows = Windows;
+        // A plugin's window first, then the engine's panels (RynthCore.HostUi, while they are placeholders).
+        plugins.Context.PanelOpen = (title, mode) =>
+        {
+            int r = windows.PanelOpen(title, mode);
+            return r != -1 || !_engineFonts ? r : HostDashboard.PanelOpen(title, mode);
+        };
+        HostDashboard.OpenPanel = plugins.Context.PanelOpen;
+        HostUiLink.Attach(plugins);
+        if (_engineFonts) plugins.Context.EngineCommand = HostDashboard.EngineCommand;
     }
 
     /// <summary>The windows plugins list in their manifests (RynthAi's dashboard and so on), once plugins are attached.</summary>
@@ -169,11 +212,15 @@ internal sealed unsafe class RemoteUi : IDisposable
         io.DisplaySize = new Vector2(_width, _height);
         io.DisplayFramebufferScale = Vector2.One;
         io.DeltaTime = delta;
-        io.FontGlobalScale = _scale;
+        // The engine's atlas is baked at the client's scale; the plain fallback font is scaled up.
+        io.FontGlobalScale = _engineFonts ? 1f : _scale;
         ApplyInput(io);
+        BakeFontsIfDue(io);
         if (!_fontSent) SendFontTexture();
+        if (_engineFonts) HostDashboard.Step();
 
         ImGui.NewFrame();
+        if (_engineFonts) HostDashboard.BeginFrame();
         try
         {
             Windows?.Draw(io.DisplaySize, _scale, nowMs);
@@ -181,6 +228,7 @@ internal sealed unsafe class RemoteUi : IDisposable
         }
         finally
         {
+            if (_engineFonts) HostDashboard.EndFrame();
             ImGui.Render();
         }
         Send(ImGui.GetDrawData(), io);

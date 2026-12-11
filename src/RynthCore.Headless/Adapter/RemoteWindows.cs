@@ -104,9 +104,10 @@ internal sealed class RemoteWindows
         _windows = found;
         foreach (Hosted h in found)
         {
-            // A window that takes the engine's main panel's place is open to begin with; once the
-            // player closes it, it stays closed.
-            if (_seen.Add(h.Key) && h.Decl.TakeOver && Listed(h)) _open.Add(h.Key);
+            // A window that takes the place of an engine panel with a bar button (RynthAi's dashboard)
+            // is open to begin with; once the player closes it, it stays closed. One taking a panel
+            // opened from elsewhere (the Meta and Loot Editor windows) waits to be opened.
+            if (_seen.Add(h.Key) && h.Decl.TakeOver && h.Decl.Bar && Listed(h)) _open.Add(h.Key);
         }
     }
 
@@ -191,7 +192,11 @@ internal sealed class RemoteWindows
         if (st.FailedAtMs < 0 || nowMs - st.FailedAtMs >= RetryMs)
         {
             ImGui.PushID(h.Decl.Surface);
-            result = _plugins.RenderEmbed(h.Plugin, h.Decl.Surface, avail.X, avail.Y, out _, out float wantHeight);
+            float wantHeight;
+            // The window is "the panel being drawn": its text size picks the fonts, and the Settings
+            // drawers and window drags need one (RynthCore.HostUi).
+            using (RynthCore.HostUi.HostDashboard.Panel(h.Decl.Title))
+                result = _plugins.RenderEmbed(h.Plugin, h.Decl.Surface, avail.X, avail.Y, out _, out wantHeight);
             ImGui.PopID();
             if (result == PluginHost.EmbedFailed) st.FailedAtMs = nowMs;
             else if (result == PluginHost.EmbedDrawn)
