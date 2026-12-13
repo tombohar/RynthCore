@@ -210,6 +210,7 @@ public sealed partial class HostContext
         if (RetailUseInOpenContainer(obj)) return true;
         Session.Use(obj);
         BusyUp();
+        SalvageNoteUse(obj);   // using a UST opens the salvage panel (HostContext.Salvage.cs)
         return true;
     }
 

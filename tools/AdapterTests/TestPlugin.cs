@@ -21,6 +21,8 @@ public static unsafe class TestPlugin
     // What the plugin has been told, for /ra stats: the replay tests read it back through chat.
     private static int _creates, _logins, _busyUp, _busyDown;
     private static bool _sawHistoryChat;
+    // Lines in the world it draws every tick (/ra shapes N), as RynthAi draws its route.
+    private static int _lines;
 
     /// <summary>A chat line the tests put in a client's history (and later send live); the plugin remembers having seen it.</summary>
     public const string HistoryLine = "line from the log";
@@ -49,6 +51,14 @@ public static unsafe class TestPlugin
         _host = new RynthCoreHost(*api);
         _ready = true;
         return 0;
+    }
+
+    /// <summary>Each tick: the lines /ra shapes asked for, from (i, 1, 0) to (i, 1, 10) in the player's landblock.</summary>
+    [UnmanagedCallersOnly(EntryPoint = "RynthPluginTick", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static void Tick()
+    {
+        if (!_ready || !_host.HasNav3D) return;
+        for (int i = 0; i < _lines; i++) _host.Nav3DAddLine(i, 1f, 0f, i, 1f, 10f, 0.1f, 0xFF00FF00);
     }
 
     [UnmanagedCallersOnly(EntryPoint = "RynthPluginShutdown", CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -104,6 +114,9 @@ public static unsafe class TestPlugin
             "select" => $"select {_host.SelectItem(Hex(2))}",
             "selected" => $"selected {_host.GetSelectedItemId():X8}",
             "stats" => $"stats creates={_creates} logins={_logins} up={_busyUp} down={_busyDown} history={_sawHistoryChat}",
+            "shapes" => $"shapes {_lines = (int)Number(2)}",
+            "w2s" => _host.WorldToScreen(Number(2), Number(3), Number(4), out float sx, out float sy)
+                ? string.Create(CultureInfo.InvariantCulture, $"w2s {sx:F0} {sy:F0}") : "w2s none",
             "lasterror" => _host.TryGetLastWeenieError(out int seq, out uint error, out _, out _) ? $"lasterror {seq} {error:X}" : "lasterror none",
             _ => $"unknown {words[1]}",
         };

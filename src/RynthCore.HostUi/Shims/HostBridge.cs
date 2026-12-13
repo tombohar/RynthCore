@@ -37,6 +37,50 @@ internal static class HostBridge
     /// <summary>The currently selected object in the client, 0 for none.</summary>
     public static Func<uint> SelectedObject = () => 0;
 
+    /// <summary>The Inventory panel's reads and item actions (Shims/Inventory.cs); null without a character.</summary>
+    public static IHostInventory? Inventory;
+
+    /// <summary>The world and character in it ("" for both outside the world): the per-character files' key.</summary>
+    public static Func<(string Server, string Character)> Character = () => (string.Empty, string.Empty);
+
+    /// <summary>The spell bar: the eight tabs of spell favourites (null when unknown), the cast-busy state, and a cast.</summary>
+    public static Func<uint[][]?> SpellBars = () => null;
+    public static Func<int> CastBusy = () => 0;
+    /// <summary>Target 0: AC's own rule (on yourself for a spell cast on yourself, else the selected target).</summary>
+    public static Func<uint, uint, bool> Cast = (_, _) => false;
+
     /// <summary>An object's name, when the host knows it.</summary>
     public static Func<uint, string?> ObjectName = _ => null;
+
+    /// <summary>True while the character is in the world.</summary>
+    public static Func<bool> InWorld = () => false;
+
+    /// <summary>An object's icon layers (icon, underlay, overlay, UI effects, item type), null when unknown.</summary>
+    public static Func<uint, (uint Icon, uint Underlay, uint Overlay, uint Effects, uint ItemType)?> ObjectIcon = _ => null;
+
+    /// <summary>A spell's icon id, 0 when unknown.</summary>
+    public static Func<uint, uint> SpellIcon = _ => 0;
+
+    /// <summary>The client's client_portal.dat (icons), null when there is none to read.</summary>
+    public static Func<string?> PortalDat = () => null;
+
+    // ── the Skills panel (Shims/Skills.cs) ──────────────────────────────
+
+    /// <summary>The server's clock (seconds), 0 before the first sync.</summary>
+    public static Func<double> ServerTime = () => 0;
+
+    /// <summary>The player's skills, attributes, vitals and XP into the snapshot; false when not in the world.</summary>
+    public static Func<Engine.Compatibility.PlayerProgress, bool> ReadPlayerProgress = _ => false;
+
+    /// <summary>The player's enchantments (spell, expiry, StatMod type, key, value, category); the count, -1 when unknown.</summary>
+    public static Func<uint[], double[], uint[], uint[], float[], uint[], int> ReadStatBuffs = (_, _, _, _, _, _) => -1;
+
+    /// <summary>The portal SkillTable and XpTable, null when the client's dat can't be read.</summary>
+    public static Func<Engine.ImGuiBackend.Panels.SkillDatTables?> SkillTables = () => null;
+
+    /// <summary>True when raises can be sent (a session is attached).</summary>
+    public static Func<bool> TrainingAvailable = () => false;
+
+    /// <summary>Sends a raise (kind 1 attribute, 2 vital, 3 skill: XP) or a train (4: credits), as the plugin API does.</summary>
+    public static Func<uint, uint, uint, bool> SendTraining = (_, _, _) => false;
 }

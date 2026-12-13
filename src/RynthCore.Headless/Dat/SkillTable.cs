@@ -9,6 +9,9 @@
 //      bound, lower bound and learn mod (doubles).
 //    0x0E000003 SecondaryAttributeTable: file id, then the max health, max stamina and
 //      max mana formulas (same 6 dwords each).
+//    0x0E000018 XpTable: the XP each attribute, vital, trained and specialized skill
+//      rank and each level costs (parsed by the engine's Compatibility/TrainingCosts.cs,
+//      for raising: HostContext.Training.cs).
 //  The retired skills (axe, bow, ... unarmed) are not in the dat; their formulas are
 //  the documented retail ones.
 // ============================================================================
@@ -38,12 +41,22 @@ public sealed record SkillBaseInfo(uint Id, string Name, uint Category, uint Min
 {
     /// <summary>Untrained skills with MinLevel 1 still get the attribute part.</summary>
     public bool UsableUntrained => MinLevel == 1;
+
+    /// <summary>In the dat's SkillTable (false for the retired skills added after it).</summary>
+    public bool FromDat { get; init; }
+    public string Description { get; init; } = "";
+    public uint Icon { get; init; }
+    /// <summary>Skill credits to train it (0: the client can't).</summary>
+    public int TrainedCost { get; init; }
+    /// <summary>Skill credits to specialize it, in all (trained cost included).</summary>
+    public int SpecializedCost { get; init; }
 }
 
 public sealed class SkillTable
 {
     public const uint SkillFileId = 0x0E000004;
     public const uint VitalFileId = 0x0E000003;
+    public const uint XpFileId = 0x0E000018;
 
     private readonly Dictionary<uint, SkillBaseInfo> _skills = new();
     public IReadOnlyDictionary<uint, SkillBaseInfo> Skills => _skills;
@@ -52,6 +65,9 @@ public sealed class SkillTable
     public SkillFormula MaxHealth { get; private set; }
     public SkillFormula MaxStamina { get; private set; }
     public SkillFormula MaxMana { get; private set; }
+
+    /// <summary>The XpTable (raising), null when the dat has none that reads.</summary>
+    internal RynthCore.Engine.Compatibility.XpTableData? Xp { get; private set; }
 
     public SkillBaseInfo? Get(uint skill) => _skills.TryGetValue(skill, out SkillBaseInfo? s) ? s : null;
 
@@ -69,6 +85,9 @@ public sealed class SkillTable
         if (!t.ParseSkills(skills)) { why = "skill table did not parse"; return null; }
         if (!t.ParseVitals(vitals)) { why = "secondary attribute table did not parse"; return null; }
         t.AddRetired();
+        if (DatFile.Read(portal, XpFileId, out _) is { } xp
+            && RynthCore.Engine.Compatibility.TrainingCosts.TryParseXpTable(xp, out var table))
+            t.Xp = table;
         why = "";
         return t;
     }
@@ -103,15 +122,20 @@ public sealed class SkillTable
         for (int i = 0; i < count && r.Ok; i++)
         {
             uint id = r.U32();
-            r.Str();             // description
+            string description = r.Str();
             string name = r.Str();
-            r.U32(); r.U32(); r.U32();    // icon, trained cost, specialized cost
+            uint icon = r.U32();
+            int trained = (int)r.U32(), specialized = (int)r.U32();
             uint category = r.U32();
             r.U32();             // chargen use
             uint minLevel = r.U32();
             SkillFormula f = r.Formula();
             r.F64(); r.F64(); r.F64();    // upper bound, lower bound, learn mod
-            if (r.Ok) _skills[id] = new SkillBaseInfo(id, name, category, minLevel, f);
+            if (r.Ok)
+                _skills[id] = new SkillBaseInfo(id, name, category, minLevel, f)
+                {
+                    FromDat = true, Description = description, Icon = icon, TrainedCost = trained, SpecializedCost = specialized,
+                };
         }
         return r.Ok && _skills.Count > 0;
     }

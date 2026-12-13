@@ -47,6 +47,12 @@ internal static unsafe class HostDashboard
         if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RYNTHCORE_PANEL_TEXT_SIZE")))
             Environment.SetEnvironmentVariable("RYNTHCORE_PANEL_TEXT_SIZE", Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RynthCore", "rynth-host", "panel_text_size.txt"));
+        // Item Count's lists and the Inventory's look are rynth-host's own: writing the engine's files from a second
+        // process could put an older copy over a change made in game.
+        string own = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RynthCore", "rynth-host");
+        Directory.CreateDirectory(own);
+        Engine.UI.Data.ItemHudStore.FolderOverride ??= own;
+        Engine.ImGuiBackend.Panels.InventorySettingsStore.FolderOverride ??= own;
         EntryPoint.InitStartedUtc = DateTime.UtcNow;
         // Settings leaves out the tabs that only mean something inside acclient.exe (before its first use).
         SettingsHostTabs.Hidden = new[] { "Game Client", "Hotkeys" };
@@ -54,8 +60,19 @@ internal static unsafe class HostDashboard
         catch (Exception ex) { HostBridge.Log($"HostUi: theme not loaded ({ex.GetType().Name}: {ex.Message}); the default theme is used."); }
         ImGuiFonts.Preload();
         UiSources.EnsureRegistered();
-        // The engine's own faces that work here: Settings (RynthAi's Advanced Settings and the look).
+        // The engine's own faces that work here: Settings (RynthAi's Advanced Settings and the look), Items,
+        // Monsters (the Damage panel and its Monster Detail), Skills (also drawn in Oracle's window), Inventory,
+        // Item Count, Item Tool, the Spell Bar and Lua.
         Engine.ImGuiBackend.Panels.SettingsFace.Register();
+        Engine.ImGuiBackend.Panels.ItemsFace.Register();
+        Engine.ImGuiBackend.Panels.DamageFace.Register();
+        Engine.ImGuiBackend.Panels.DamageDetailFace.Register();
+        Engine.ImGuiBackend.Panels.SkillsFace.Register();
+        Engine.ImGuiBackend.Panels.InventoryFace.Register();
+        Engine.ImGuiBackend.Panels.ItemCountFace.Register();
+        Engine.ImGuiBackend.Panels.ItemToolFace.Register();
+        Engine.ImGuiBackend.Panels.SpellBarFace.Register();
+        Engine.ImGuiBackend.Panels.LuaFace.Register();
         foreach (string title in EnginePanels)
             if (!ImGuiPanelHost.HasFace(title)) Engine.ImGuiBackend.Panels.PlaceholderFace.Register(title);
     }
@@ -66,8 +83,8 @@ internal static unsafe class HostDashboard
     /// </summary>
     private static readonly string[] EnginePanels =
     {
-        "Lua", "Damage", "Settings", "Dungeon Map", "World Map", "Items", "Nav", "Loot Editor", "Meta",
-        "Mini Remote", "Report a problem", "Skills", "Inventory", "Item Count", "Item Tool", "Spell Bar",
+        "Damage", "Settings", "Dungeon Map", "World Map", "Items", "Nav", "Loot Editor", "Meta",
+        "Mini Remote", "Report a problem",
         "Monster Detail",
     };
 
@@ -86,9 +103,9 @@ internal static unsafe class HostDashboard
             "settings" or "set" => "Settings",
             "report" => "Report a problem",
             "miniremote" or "remote" => "Mini Remote",
-            "skills" => "Skills",
-            "itemcount" => "Item Count",
-            "inventory" => "Inventory",
+            "itemcount" or "itemhud" => "Item Count",
+            "itemtool" => "Item Tool",
+            "inventory" or "inv" when words.Length == 2 => "Inventory",
             "spellbar" => "Spell Bar",
             "map" or "worldmap" => "World Map",
             "dungeonmap" => "Dungeon Map",
@@ -100,6 +117,17 @@ internal static unsafe class HostDashboard
             "loot" or "looteditor" => "Loot Editor",
             _ => null,
         };
+        if (SkillsCommand(verb, words) is { } skills) return skills;
+        if (verb == "spellbar" && words.Length > 2 && words[2].Equals("status", StringComparison.OrdinalIgnoreCase))
+        {
+            uint[][]? tabs = Engine.Compatibility.AcSpellFavorites.Tabs;
+            string open = ImGuiPanelHost.IsOpen(Engine.ImGuiBackend.Panels.SpellBarFace.Title) ? "open" : "closed";
+            return $"Spell bar window is {open}. " + (tabs == null
+                ? "Log in first to read the spell bar."
+                : Engine.UI.Data.SpellBarModel.DescribeTabs(tabs) + " (as the server sent them at login).");
+        }
+        if (verb is "inv" or "inventory" && words.Length > 2)
+            return Engine.ImGuiBackend.Panels.InventoryFace.UseAcBags().Message;   // "/rc inv ac": AC's own bags
         if (panel != null)
         {
             // "/rc settings Buffing", "/rc miniremote tab pets": the panel opens (its tabs aren't here yet).
@@ -112,6 +140,50 @@ internal static unsafe class HostDashboard
         return verb.Length == 0
             ? "RynthHost answers /rc for its windows (settings, report, miniremote, skills, ...)."
             : $"/rc {verb} isn't in RynthHost yet.";
+    }
+
+    /// <summary>
+    /// The engine's Skills commands (RynthCoreChatCommands): "/rc oracle-skills &lt;skills|attrs|progress|off&gt;"
+    /// (RynthOracle says which Skills body its window embeds, and so that it has the tabs), "/rc skills
+    /// [show|hide|toggle]" and "/rc progression" (Oracle's tabs when it has them, else the Skills panel).
+    /// The reply, or null when the verb isn't one of them.
+    /// </summary>
+    private static string? SkillsCommand(string verb, string[] words)
+    {
+        string args = string.Join(' ', words, Math.Min(2, words.Length), Math.Max(0, words.Length - 2)).Trim().ToLowerInvariant();
+        switch (verb)
+        {
+            case "oracle-skills":
+                int tab = args switch
+                {
+                    "off" or "clear" or "none" or "-1" => -1,
+                    "0" or "skills" or "skill" => 0,
+                    "1" or "attrs" or "attributes" or "vitals" => 1,
+                    "2" or "progress" or "progression" => 2,
+                    _ => -2,
+                };
+                if (tab == -2) return "Usage: /rc oracle-skills <skills|attrs|progress|off>";
+                Engine.ImGuiBackend.Panels.OracleSkillsEmbed.Announce();
+                if (tab < 0) Engine.ImGuiBackend.Panels.OracleSkillsEmbed.Clear();
+                else Engine.ImGuiBackend.Panels.OracleSkillsEmbed.SetActiveTab(tab);
+                return string.Empty;
+            case "skills":
+                bool? show;
+                switch (args)
+                {
+                    case "": case "toggle": show = null; break;
+                    case "show": case "on": case "open": show = true; break;
+                    case "hide": case "off": case "close": show = false; break;
+                    default: return "Usage: /rc skills [show|hide|toggle]";
+                }
+                Engine.ImGuiBackend.Panels.SkillsRouting.SetOpen(show);
+                return string.Empty;
+            case "progression" or "progress":
+                Engine.ImGuiBackend.Panels.SkillsRouting.Open(2);
+                return string.Empty;
+            default:
+                return null;
+        }
     }
 
     /// <summary>
@@ -187,6 +259,11 @@ internal static unsafe class HostDashboard
     public static void BeginFrame()
     {
         InFrame = true;
+        // The Skills panel's numbers: read while it draws (it asks each frame), at most twice a second.
+        Engine.Compatibility.PlayerProgressHooks.Prefetch();
+        // The Inventory panel's capture and its one item action (the engine runs it on AC's main thread).
+        Engine.Compatibility.InventoryModel.MainThreadTick();
+        HostIcons.NewFrame();
         RynthTheme.RefreshStyle(ref _themeApplied);
         float scale = ImGuiPanelHost.PlacementScale();
         if (_themeApplied < 0)

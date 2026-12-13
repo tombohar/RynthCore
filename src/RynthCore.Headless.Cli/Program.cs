@@ -121,7 +121,7 @@ internal static class Program
             try
             {
                 relay = new RynthCore.Headless.Adapter.HeadlessRelay(session, a.Account, acFolder ?? "", a.AdapterDiscovery,
-                    s => Console.WriteLine($"{T()} {s}"));
+                    s => Console.WriteLine($"{T()} {s}"), plugins: a.LinkPlugins);
             }
             catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or System.Text.Json.JsonException)
             {
@@ -285,7 +285,7 @@ internal static class Program
     {
         public string Host = "", Account = "", PasswordEnv = "", Say = "Hello from RynthCore.Headless";
         public string? Character, CapturePath, Scenario;
-        public readonly List<string> Plugins = new(), Commands = new(), EndCommands = new();
+        public readonly List<string> Plugins = new(), Commands = new(), EndCommands = new(), LinkPlugins = new();
         public string SuiteDir = HeadlessDefaults.SuiteDir;
         public bool ShowPluginLog, ShowChat, Adapter;
         public string? AdapterDiscovery;
@@ -319,6 +319,7 @@ internal static class Program
                 case "--plugin-log": a.ShowPluginLog = true; break;
                 case "--link": a.Adapter = true; break;
                 case "--link-discovery": a.Adapter = true; a.AdapterDiscovery = Next(); break;
+                case "--link-plugin": a.Adapter = true; a.LinkPlugins.Add(Next()); break;
                 default: return null;
             }
         }
@@ -333,7 +334,8 @@ internal static class Program
         Console.Error.WriteLine("                      [--character NAME] [--say TEXT] [--stay SECONDS] [--objects] [--capture FILE] [--scenario p1|p2|probe]");
         Console.Error.WriteLine("  --launcher-account uses the password saved in the RynthCore launcher for that account on HOST:PORT.");
         Console.Error.WriteLine("  Without --character the first character on the account is used.");
-        Console.Error.WriteLine("  --link connects to a running rynth-host instead of loading --plugin here.");
+        Console.Error.WriteLine("  --link connects to a running rynth-host instead of loading --plugin here;");
+        Console.Error.WriteLine("  --link-plugin NAME (repeatable) asks it for one of its optional plugins (RynthSort, RynthLua, ...).");
         return 2;
     }
 }

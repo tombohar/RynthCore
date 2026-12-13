@@ -30,11 +30,11 @@ public sealed class HeadlessRelay : IRynthClient, IDisposable
     public event Action<ulong, int, int, byte[]>? UiTextureReceived;
 
     public HeadlessRelay(ClientSession session, string account, string datFolder, string? discoveryPath, Action<string> log,
-        IEnumerable<string>? capabilities = null)
+        IEnumerable<string>? capabilities = null, IEnumerable<string>? plugins = null)
     {
         _session = session;
         _log = log;
-        Rynth = LinkClient.Connect(this, "rynth-headless", account, datFolder, capabilities ?? new[] { "move", "jump" }, discoveryPath);
+        Rynth = LinkClient.Connect(this, "rynth-headless", account, datFolder, capabilities ?? new[] { "move", "jump" }, discoveryPath, plugins);
         _session.RawMessage += Forward;
     }
 

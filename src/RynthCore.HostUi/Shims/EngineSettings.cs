@@ -33,6 +33,12 @@ namespace RynthCore.Engine.Plugins
 
 namespace RynthCore.Engine.Compatibility
 {
+    /// <summary>Whether the character is in the world (script windows' UiGetInfo flag), as rynth-host's session says.</summary>
+    internal static class LoginLifecycleHooks
+    {
+        public static bool HasObservedLoginComplete => RynthCore.HostUi.HostBridge.InWorld();
+    }
+
     internal enum AutoIdMode { All = 0, Limited = 1, Off = 2 }
 
     internal enum ChatCommandOrigin { Script = 0, Player = 1 }
@@ -44,7 +50,7 @@ namespace RynthCore.Engine.Compatibility
     }
 
     /// <summary>Chat lines the engine would print go to the plugins' chat here (HostBridge).</summary>
-    internal static class AcMainThreadQueue
+    internal static partial class AcMainThreadQueue
     {
         public static bool EnqueueWriteToChat(string text, int chatType)
         {
@@ -70,21 +76,10 @@ namespace RynthCore.Engine.Compatibility
         public static bool HideRetail { get; set; }
     }
 
-    internal static class RetailSpellbarHooks { public static bool HideRetailSpellbar { get; set; } }
     internal static class RetailToolbarHooks { public static bool HideRetailToolbar { get; set; } }
     internal static class RetailVitalsHooks { public static bool HideRetailVitals { get; set; } }
 
-    internal static class TimeSyncHooks
-    {
-        public static double GetCurrentServerTime() => 0;
-    }
-
-    /// <summary>The player's enchantments: not tracked by rynth-host yet (the Classic Buffs tab shows none).</summary>
-    internal static class EnchantmentHooks
-    {
-        internal static int CopyPlayerStatMods(uint[] spellIds, double[] expiryTimes, uint[] modTypes, uint[] modKeys,
-            float[] modVals, uint[] categories) => 0;
-    }
+    // TimeSyncHooks and EnchantmentHooks (the server clock and the player's enchantments): Shims/Skills.cs.
 
     internal static class PlayerPhysicsHooks
     {
@@ -205,5 +200,12 @@ namespace RynthCore.Engine
     {
         /// <summary>The dashboard's uptime counts from when rynth-host started its panels.</summary>
         internal static DateTime InitStartedUtc { get; set; } = DateTime.UtcNow;
+
+        /// <summary>
+        /// The cimgui module ImGui.NET loaded (CodeEditor looks for our RynthTE_* editor exports in it; ImGui.NET's
+        /// own cimgui has none, so the Lua and Meta source editors say they are unavailable, as on an old engine).
+        /// </summary>
+        internal static IntPtr ImGuiNativeHandle =>
+            System.Runtime.InteropServices.NativeLibrary.TryLoad("cimgui", typeof(ImGuiNET.ImGui).Assembly, null, out IntPtr h) ? h : IntPtr.Zero;
     }
 }

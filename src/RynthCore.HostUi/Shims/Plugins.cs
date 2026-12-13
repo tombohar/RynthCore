@@ -56,6 +56,22 @@ internal static class PluginManager
 
     internal static void RaiseUnloaded() => PluginsUnloaded?.Invoke();
 
+    /// <summary>A remote command to a plugin (its RynthPluginApplyRemoteCommand), as the host's SendPluginCommand slot sends it.</summary>
+    internal static unsafe bool SendPluginCommand(string pluginName, string action, string value)
+    {
+        IntPtr fn = HostBridge.ResolveExport(pluginName, "RynthPluginApplyRemoteCommand");
+        if (fn == IntPtr.Zero) return false;
+        IntPtr a = System.Runtime.InteropServices.Marshal.StringToHGlobalAnsi(action);
+        IntPtr v = System.Runtime.InteropServices.Marshal.StringToHGlobalAnsi(value);
+        try { ((delegate* unmanaged[Cdecl]<IntPtr, IntPtr, void>)fn)(a, v); }
+        finally
+        {
+            System.Runtime.InteropServices.Marshal.FreeHGlobal(a);
+            System.Runtime.InteropServices.Marshal.FreeHGlobal(v);
+        }
+        return true;
+    }
+
     internal static int RenderEmbed(string pluginName, ReadOnlySpan<byte> surfaceUtf8, Vector2 size, out Vector2 want)
     {
         int end = surfaceUtf8.IndexOf((byte)0);

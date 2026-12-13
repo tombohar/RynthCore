@@ -50,6 +50,9 @@ public sealed partial class HostContext
     /// <summary>Milliseconds on the session's clock (same clock the session uses).</summary>
     public long NowMs => Environment.TickCount64;
 
+    /// <summary>The client's AC folder (its dats: icons), when this host can read it.</summary>
+    public string? DatFolder { get; init; }
+
     public HostContext(GameSession session, string accountName, GeometryWalk? geometry, SpellTable? spells)
     {
         Session = session;
@@ -86,7 +89,14 @@ public sealed partial class HostContext
         InitObjects();
         InitPlayer();
         InitActions();
+        InitTrade();
+        InitVendor();
+        InitSalvagePanel();
     }
+
+    partial void InitTrade();         // HostContext.Trade.cs
+    partial void InitVendor();        // HostContext.Vendor.cs
+    partial void InitSalvagePanel();  // HostContext.Salvage.cs
 
     // ── strings handed to plugins ───────────────────────────────────────────
 

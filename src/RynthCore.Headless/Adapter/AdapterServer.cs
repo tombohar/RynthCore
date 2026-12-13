@@ -24,7 +24,15 @@ namespace RynthCore.Headless.Adapter;
 
 public sealed class AdapterServerOptions
 {
+    /// <summary>The plugins every client gets.</summary>
     public List<string> Plugins { get; init; } = new();
+    /// <summary>
+    /// Plugins started only for a client that names them in its hello ("plugins"), by name
+    /// (<see cref="AdapterPlugins.Name"/>; <see cref="AdapterPlugins.ByName"/> makes this from files).
+    /// </summary>
+    public Dictionary<string, string> OptionalPlugins { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>What a plugin needs the client to offer before it is started for it.</summary>
+    public IReadOnlyDictionary<string, string[]> PluginNeeds { get; init; } = AdapterPlugins.Needs;
     public string DiscoveryPath { get; init; } = Frames.DefaultDiscoveryPath;
     /// <summary>0 = any free port (clients read it from the discovery file).</summary>
     public int Port { get; init; }
@@ -32,6 +40,8 @@ public sealed class AdapterServerOptions
     public string? AcFolder { get; init; }
     /// <summary>The typed chat lines clients pass to us: the words the plugins answer to.</summary>
     public string[] CommandPrefixes { get; init; } = Array.Empty<string>();
+    /// <summary>The plugins each player turned off ("/rynth off NAME"); in memory unless given a file.</summary>
+    public PluginSwitches Switches { get; init; } = new(null);
     /// <summary>
     /// A client that began a replay and never ended it must not leave its plugins deaf for good: after this
     /// long the replay is ended for it.
@@ -163,6 +173,8 @@ internal sealed class AdapterConnection : IDisposable
     private readonly long _since;
     private string _client = "?", _account = "adapter", _datDir = "";
     private HashSet<string> _capabilities = new();
+    private List<string> _askedPlugins = new();
+    private List<AdapterPlugins.Pick> _pluginPicks = new();
     private bool _hello, _wasInWorld, _loggedOut;
     private bool _replaying;
     private long _replayStarted;
@@ -203,6 +215,7 @@ internal sealed class AdapterConnection : IDisposable
         if (_replaying && _server.NowMs - _replayStarted > _server.Options.ReplayTimeoutMs) ReplayEnd("took too long");
         // Not while a replay builds the world: the plugins hear the login once, when it ends.
         if (!_replaying) _bridge?.Tick();
+        if (Context?.Draw3DCommit() is { } shapes) Link.Send(Frames.Draw3D, shapes);
         _ui?.Frame(_server.NowMs);
         WarnIfLoginMissed();
         Link.Flush();
@@ -234,6 +247,9 @@ internal sealed class AdapterConnection : IDisposable
             _datDir = Text(r, "datDir");
             if (r.TryGetProperty("capabilities", out JsonElement caps) && caps.ValueKind == JsonValueKind.Array)
                 _capabilities = caps.EnumerateArray().Select(c => c.GetString() ?? "").ToHashSet(StringComparer.Ordinal);
+            // RynthLink 0.5: the optional plugins this client wants (absent = none).
+            if (r.TryGetProperty("plugins", out JsonElement asked) && asked.ValueKind == JsonValueKind.Array)
+                _askedPlugins = asked.EnumerateArray().Where(p => p.ValueKind == JsonValueKind.String).Select(p => p.GetString() ?? "").ToList();
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
@@ -252,13 +268,21 @@ internal sealed class AdapterConnection : IDisposable
         }
         _hello = true;
         Link.InboundLimit = Frames.MaxLength;
+        AdapterServerOptions o = _server.Options;
+        _pluginPicks = AdapterPlugins.Choose(o.Plugins, o.OptionalPlugins, o.PluginNeeds, _askedPlugins, _capabilities, out List<string> notes);
+        foreach (AdapterPlugins.Pick off in _pluginPicks.Where(p => o.Switches.IsOff(_account, p.Name)))
+            notes.Add($"{off.Name}: turned off by the player (/rynth on {off.Name})");
         Link.Send(Frames.HelloAck, JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object>
         {
             ["protocol"] = Frames.Protocol,
-            ["commandPrefixes"] = _server.Options.CommandPrefixes,
+            ["commandPrefixes"] = AdapterPlugins.CommandPrefixes(o.CommandPrefixes.Append(SwitchCommand), _pluginPicks),
             ["features"] = new[] { Frames.FeatureReplay, Frames.FeatureActionResults },
+            ["plugins"] = Running().Select(p => p.Name).ToArray(),
+            ["optionalPlugins"] = o.OptionalPlugins.Keys.ToArray(),
         }));
         Log($"{_client}, account {_account}, can: {(_capabilities.Count > 0 ? string.Join(" ", _capabilities) : "nothing extra")}");
+        if (_askedPlugins.Count > 0) Log($"asked for plugins: {string.Join(" ", _askedPlugins)}");
+        foreach (string note in notes) Log($"plugin not started: {note}");
         Start(null);
     }
 
@@ -284,6 +308,8 @@ internal sealed class AdapterConnection : IDisposable
         geometry?.TrackDoors(Session.World);
         Context = new HostContext(Session, _account, geometry, spells)
         {
+            Draws3D = _capabilities.Contains("draw3d"),
+            DatFolder = DatFile.FindAcFolder(_server.Options.AcFolder ?? (_datDir.Length > 0 ? _datDir : null)),
             LogSink = line => _server.Options.PluginLog($"[client {_id}] {line}"),
         };
         Context.Events.Suppressed = _replaying;
@@ -293,8 +319,8 @@ internal sealed class AdapterConnection : IDisposable
         if (_ui != null && view is { } carried) _ui.Restore(carried);
         _plugins = new PluginHost(Context) { ImGuiContext = _ui?.Context ?? IntPtr.Zero };
         _ui?.Attach(_plugins);
-        foreach (string path in _server.Options.Plugins)
-            Log($"plugin {Path.GetFileName(path)}: {(_plugins.Load(path) ? "loaded" : "FAILED")}");
+        foreach (AdapterPlugins.Pick pick in Running())
+            Log($"plugin {pick.Name} ({Path.GetFileName(pick.Path)}): {(_plugins.Load(pick.Path) ? "loaded" : "FAILED")}");
         _bridge = new HostBridge(Context, _plugins);
     }
 
@@ -331,6 +357,9 @@ internal sealed class AdapterConnection : IDisposable
                 break;
             case Frames.UiInput:
                 _ui?.Input(body);
+                break;
+            case Frames.Camera:
+                if (!Context.SetCamera(body)) Log("a CAMERA that can't be used (malformed, or a size out of range)");
                 break;
             default:
                 if (type == Frames.Pose && Session.State != SessionState.InWorld && _lostSince < 0) _lostSince = _server.NowMs;
@@ -369,9 +398,52 @@ internal sealed class AdapterConnection : IDisposable
         Log($"replay {how}: {Session?.State}, {Session?.World.Objects.Count ?? 0} objects");
     }
 
+    // ── the player's plugin switch ──────────────────────────────────────────
+
+    /// <summary>The chat word for the switch: "/rynth" lists, "/rynth off NAME" and "/rynth on NAME" switch.</summary>
+    public const string SwitchCommand = "/rynth";
+
+    /// <summary>The plugins this client gets that its player hasn't turned off.</summary>
+    private IEnumerable<AdapterPlugins.Pick> Running() => _pluginPicks.Where(p => !_server.Options.Switches.IsOff(_account, p.Name));
+
+    /// <summary>"/rynth [plugins] | off NAME | on NAME": true when the line was the switch's (answered in chat).</summary>
+    private bool SwitchPlugins(string line)
+    {
+        string[] words = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0 || !words[0].Equals(SwitchCommand, StringComparison.OrdinalIgnoreCase)) return false;
+        PluginSwitches switches = _server.Options.Switches;
+        string verb = words.Length > 1 ? words[1].ToLowerInvariant() : "plugins";
+        if (verb is "off" or "on" && words.Length > 2)
+        {
+            int at = _pluginPicks.FindIndex(p => p.Name.Equals(words[2], StringComparison.OrdinalIgnoreCase));
+            if (at < 0)
+            {
+                Session?.ShowChat($"[Rynth] {words[2]} isn't one of this client's plugins ({string.Join(", ", _pluginPicks.Select(p => p.Name))})", 0);
+                return true;
+            }
+            AdapterPlugins.Pick found = _pluginPicks[at];
+            bool off = verb == "off";
+            switches.Set(_account, found.Name, off);
+            bool running = _plugins?.Plugins.Any(p => p.Name.Equals(found.Name, StringComparison.OrdinalIgnoreCase)) == true;
+            if (off && running) _plugins!.Stop(found.Name);
+            if (!off && !running && _plugins != null)
+                Log($"plugin {found.Name} ({Path.GetFileName(found.Path)}): {(_plugins.Load(found.Path) ? "loaded" : "FAILED")}");
+            Log($"the player turned {found.Name} {verb}");
+            Session?.ShowChat(off
+                ? $"[Rynth] {found.Name} is off for this account, now and at every login (/rynth on {found.Name} brings it back)."
+                : $"[Rynth] {found.Name} is on.", 0);
+            return true;
+        }
+        string list = _pluginPicks.Count == 0 ? "none"
+            : string.Join(", ", _pluginPicks.Select(p => $"{p.Name} ({(switches.IsOff(_account, p.Name) ? "off" : "on")})"));
+        Session?.ShowChat($"[Rynth] plugins: {list}. /rynth off NAME stops one for this account, /rynth on NAME starts it again.", 0);
+        return true;
+    }
+
     private void Command(string line)
     {
         if (line.Length == 0) return;
+        if (SwitchPlugins(line.Trim())) return;
         if (!_replaying) _bridge?.Tick();   // so the plugins have had the login before the command
         if (Session!.State != SessionState.InWorld) Session.ShowChat("[Rynth] not in the world yet", 0);
         else if (_plugins?.ChatBarEnter(line) != true) Session.ShowChat($"[Rynth] not a Rynth command: {line}", 0);

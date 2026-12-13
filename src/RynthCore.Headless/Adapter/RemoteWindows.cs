@@ -83,8 +83,6 @@ internal sealed class RemoteWindows
             _nextManifestMs = nowMs + ManifestEveryMs;
             ReadManifests();
         }
-        if (_windows.Count == 0) return;
-
         DrawBar(scale);
         foreach (Hosted h in _windows.ToList())
             if (Listed(h) && _open.Contains(h.Key))
@@ -115,7 +113,9 @@ internal sealed class RemoteWindows
     private void DrawBar(float scale)
     {
         List<Hosted> bar = _windows.Where(h => Listed(h) && h.Decl.Bar).ToList();
-        if (bar.Count == 0) return;
+        // The windows plugins build as display lists (RynthSort, RynthLua, Oracle, ...), as the engine bar's Scripts menu has them.
+        var scripts = RynthCore.HostUi.HostScripts.BarWindows();
+        if (bar.Count == 0 && scripts.Count == 0) return;
         ImGui.SetNextWindowPos(new Vector2(Margin, Margin), ImGuiCond.FirstUseEver);
         ImGui.SetNextWindowBgAlpha(0.75f);
         const ImGuiWindowFlags flags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar
@@ -132,6 +132,13 @@ internal sealed class RemoteWindows
                 {
                     if (on) _open.Remove(h.Key); else _open.Add(h.Key);
                 }
+                if (on) ImGui.PopStyleColor();
+            }
+            foreach ((string key, string title, bool on) in scripts)
+            {
+                ImGui.SameLine();
+                if (on) ImGui.PushStyleColor(ImGuiCol.Button, ImGui.GetColorU32(ImGuiCol.ButtonActive));
+                if (ImGui.Button(title + "##rws_" + key)) RynthCore.HostUi.HostScripts.Toggle(key);
                 if (on) ImGui.PopStyleColor();
             }
         }

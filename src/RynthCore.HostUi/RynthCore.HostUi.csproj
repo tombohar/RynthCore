@@ -24,10 +24,16 @@
   <ItemGroup>
     <InternalsVisibleTo Include="RynthCore.Headless" />
     <InternalsVisibleTo Include="AdapterTests" />
+    <InternalsVisibleTo Include="HeadlessHostTests" />   <!-- TrainingCosts / RaiseStatus, which rynth-host's training slots use -->
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="ImGui.NET" Version="1.91.6.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- UiInfoNative (script windows' UiGetInfo) is the SDK's struct; the engine keeps a mirror of it. -->
+    <ProjectReference Include="..\RynthCore.PluginSdk\RynthCore.PluginSdk.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -45,6 +51,18 @@
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\RangesSlideOut.cs" Link="Engine\RangesSlideOut.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\SettingsRows.cs" Link="Engine\SettingsRows.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\SettingsFace.cs" Link="Engine\SettingsFace.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\ItemsFace.cs" Link="Engine\ItemsFace.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\DamageFace.cs" Link="Engine\DamageFace.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\DamageDetailFace.cs" Link="Engine\DamageDetailFace.cs" />
+    <!-- Script windows (API v71, UiSubmit / UiPollEvents): the windows RynthSort, RynthDefective, RynthInventory,
+         RynthOracle and RynthLua build as display lists. HostScripts.cs gives them an owner per plugin. -->
+    <Compile Include="..\RynthCore.Engine\UI\ScriptWindows\ScriptWindowRegistry.cs" Link="Engine\ScriptWindowRegistry.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\ScriptWindows\DisplayListParser.cs" Link="Engine\DisplayListParser.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\ScriptWindows\AcIconDecoder.cs" Link="Engine\AcIconDecoder.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\ScriptWindows\AcIconPlates.cs" Link="Engine\AcIconPlates.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\ScriptWindowFace.cs" Link="Engine\ScriptWindowFace.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\ScriptWindowReplay.cs" Link="Engine\ScriptWindowReplay.cs" />
+    <Compile Include="..\RynthCore.StatusAgent\Dat\DxtUtil.cs" Link="Shared\DxtUtil.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\SettingsSearch.cs" Link="Engine\SettingsSearch.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\SettingsDrawerBodies.cs" Link="Engine\SettingsDrawerBodies.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\FaceKit.cs" Link="Engine\FaceKit.cs" />
@@ -55,6 +73,7 @@
     <Compile Include="..\RynthCore.Engine\ImGui\SafeImGui.cs" Link="Engine\SafeImGui.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\ImGuiFonts.cs" Link="Engine\ImGuiFonts.cs" />
     <!-- Its data: the plugin's exports, polled through the engine's hub. -->
+    <Compile Include="..\RynthCore.Engine\UI\PanelColumnStore.cs" Link="Engine\PanelColumnStore.cs" />
     <Compile Include="..\RynthCore.Engine\UI\PanelTextScale.cs" Link="Engine\PanelTextScale.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\UiSource.cs" Link="Engine\UiSource.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\UiDataHub.cs" Link="Engine\UiDataHub.cs" />
@@ -95,6 +114,53 @@
     <Compile Include="..\RynthCore.Engine\ImGui\FontPixels.cs" Link="Engine\FontPixels.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\SkillsRouting.cs" Link="Engine\SkillsRouting.cs" />
     <Compile Include="..\Shared\RynthInstallPaths.cs" Link="Shared\RynthInstallPaths.cs" />
+    <!-- The Skills panel (and Oracle's Skills / Attributes / Progress tabs, which draw its body): the player's
+         numbers come from rynth-host's world (HostBridge.ReadPlayerProgress), raises go through HostContext's training. -->
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\SkillsFace.cs" Link="Engine\SkillsFace.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\SkillsFace.Progression.cs" Link="Engine\SkillsFace.Progression.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\OracleSkillsEmbed.cs" Link="Engine\OracleSkillsEmbed.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\ShownLatch.cs" Link="Engine\ShownLatch.cs" />
+    <Compile Include="..\RynthCore.Engine\Compatibility\TrainingCosts.cs" Link="Engine\TrainingCosts.cs" />
+    <Compile Include="..\RynthCore.Engine\Compatibility\PlayerProgressHooks.cs" Link="Engine\PlayerProgressHooks.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\ProgressionData.cs" Link="Engine\ProgressionData.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\EnlRowConverters.cs" Link="Engine\EnlRowConverters.cs" />
+    <Compile Include="..\RynthCore.Engine\Compatibility\AelrynthWire.cs" Link="Engine\AelrynthWire.cs" />   <!-- the mastery types; never Aelrynth here -->
+    <Compile Include="..\RynthCore.Engine\Compatibility\WorldTransitionState.cs" Link="Engine\WorldTransitionState.cs" />
+    <!-- The Inventory panel: InventoryModel reads the items and acts through the client hooks it calls, which
+         Shims\Inventory.cs answers from rynth-host's world and sends through HostContext's Act* methods. -->
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\InventoryFace.cs" Link="Engine\InventoryFace.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\InventoryFace.AttrFilter.cs" Link="Engine\InventoryFace.AttrFilter.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\InventoryFace.Classic.cs" Link="Engine\InventoryFace.Classic.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\InventoryFace.MultiSelect.cs" Link="Engine\InventoryFace.MultiSelect.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\InventoryFace.VendorBuy.cs" Link="Engine\InventoryFace.VendorBuy.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\InventorySelection.cs" Link="Engine\InventorySelection.cs" />
+    <Compile Include="..\RynthCore.Engine\Compatibility\InventoryModel.cs" Link="Engine\InventoryModel.cs" />
+    <Compile Include="..\RynthCore.Engine\Compatibility\InventoryModel.Batch.cs" Link="Engine\InventoryModel.Batch.cs" />
+    <Compile Include="..\RynthCore.Engine\Compatibility\InventoryAttributeFilter.cs" Link="Engine\InventoryAttributeFilter.cs" />
+    <Compile Include="..\RynthCore.Engine\Compatibility\InventoryFilterFacts.cs" Link="Engine\InventoryFilterFacts.cs" />
+    <Compile Include="..\RynthCore.Engine\Net\InventoryOrder.cs" Link="Engine\InventoryOrder.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\LootAddDialog.cs" Link="Engine\LootAddDialog.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\InventoryTitleLayout.cs" Link="Engine\InventoryTitleLayout.cs" />
+    <Compile Include="..\RynthCore.Engine\Compatibility\VendorBuyMath.cs" Link="Engine\VendorBuyMath.cs" />
+    <Compile Include="..\RynthCore.Engine\Compatibility\PlayerPicks.cs" Link="Engine\PlayerPicks.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\ItemSpellText.cs" Link="Engine\ItemSpellText.cs" />
+    <Compile Include="..\RynthCore.Engine\Net\IdRequester.cs" Link="Engine\IdRequester.cs" />
+    <!-- Item Count (its lists are item_huds.txt per character, as in the engine; the counts are InventoryModel's view)
+         and Item Tool (RynthAi's chest looter and Quick give, through its exports). -->
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\ItemCountFace.cs" Link="Engine\ItemCountFace.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\ItemHudModel.cs" Link="Engine\ItemHudModel.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\ItemHudStore.cs" Link="Engine\ItemHudStore.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\ItemToolFace.cs" Link="Engine\ItemToolFace.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\ItemToolData.cs" Link="Engine\ItemToolData.cs" />
+    <!-- The Spell Bar: the server's spell favourites (Shims\SpellBar.cs); a click casts through HostContext.ActCast. -->
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\SpellBarFace.cs" Link="Engine\SpellBarFace.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\SpellBarModel.cs" Link="Engine\SpellBarModel.cs" />
+    <!-- Lua: RynthLua's scripts through its exports. The coloured editor is our x86 cimgui's (RynthTE_*); without it
+         (ImGui.NET's x64 cimgui here) the Editor tab says so, as the engine does on an old cimgui. -->
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\LuaFace.cs" Link="Engine\LuaFace.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\LuaData.cs" Link="Engine\LuaData.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\LuaLiveReload.cs" Link="Engine\LuaLiveReload.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\CodeEditor.cs" Link="Engine\CodeEditor.cs" />
     <!-- What only exists inside acclient: headless stand-ins in Shims\ (the project folder's own files). -->
   </ItemGroup>
 

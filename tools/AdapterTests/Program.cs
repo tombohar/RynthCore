@@ -39,6 +39,9 @@ internal static class Program
         {
             Run("framing", Framing);
             Run("door", Door);
+            Run("optional plugins", OptionalPlugins);
+            Run("the player's plugin switch", PluginSwitch);
+            Run("the host's Items, Monsters, Skills, Inventory, Item Count, Item Tool and Spell Bar windows", HostWindows);
             if (File.Exists(CapturePath))
             {
                 Run("a client's character", ClientsCharacter);
@@ -50,9 +53,14 @@ internal static class Program
                 // Again in the same process: the engine look's fonts are static, so the second client's
                 // context must get its own atlas (it used to hit ImGui's "Font Atlas not built" assert).
                 Run("panels, a second client in the same process", Panels);
+                Run("the Skills window, from the character", SkillsWindow);
+                Run("the Inventory, Item Count and Spell Bar windows, from the character", InventoryWindow);
                 Run("the headless client", HeadlessClient);
+                Run("shapes in the world (draw3d)", ShapesInTheWorld);
                 if (Environment.GetEnvironmentVariable("RYNTH_ADAPTER_PLUGIN") is { Length: > 0 } real)
                     Run("a real plugin", () => RealPlugin(real));
+                if (Environment.GetEnvironmentVariable("RYNTH_ADAPTER_SUITE") is { Length: > 0 } suite)
+                    Run("the suite's other plugins, asked for by a client", () => SuitePlugins(suite));
             }
             else
             {
@@ -135,7 +143,7 @@ internal static class Program
             var client = new Recorder();
             using LinkClient link = Connect(client, "move");
             T.Check(Until(() => link.Ready, () => { server.Tick(); link.Poll(); }), "the right token gets in");
-            T.Check(link.CommandPrefixes.SequenceEqual(new[] { "/ra" }), "and is told the command words");
+            T.Check(link.CommandPrefixes.SequenceEqual(new[] { "/ra", "/rynth" }), "and is told the command words (with /rynth, the plugin switch)");
             T.Check(link.Features.Contains("replay") && link.Features.Contains("action_results"), "and what Rynth can do beyond the basics");
             T.Check(!link.TryCommand("/rawr"), "another word is not Rynth's");
             T.Check(!link.TryCommand("hello /ra"), "nor is chat that mentions it");
@@ -150,6 +158,117 @@ internal static class Program
         T.Check(!File.Exists(PortFile), "the port file goes when the server stops");
     }
 
+    /// <summary>
+    /// RynthLink 0.5: a client gets the plugins Rynth always runs, plus the optional ones it names in its hello
+    /// whose needs it offers; HELLO_ACK says which run and which it could have asked for. Needs no login.
+    /// </summary>
+    private static void OptionalPlugins()
+    {
+        T.Eq(AdapterPlugins.Name(@"C:\x\RynthCore.Plugin.RynthSort.dll"), "RynthSort", "a plugin's name drops RynthCore.Plugin.");
+        T.Eq(AdapterPlugins.Name("Other.dll"), "Other", "another file keeps its name");
+
+        string me = typeof(Program).Assembly.Location;
+        var log = new List<string>();
+        var server = new AdapterServer(new AdapterServerOptions
+        {
+            Plugins = new List<string> { me },
+            OptionalPlugins = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Extra"] = me, ["Needy"] = me },
+            PluginNeeds = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase) { ["Needy"] = new[] { "draw3d" } },
+            DiscoveryPath = PortFile,
+            CommandPrefixes = new[] { "/ra" },
+            Log = log.Add,
+            PluginLog = _ => { },
+        });
+        int Loaded() => log.Count(l => l.Contains(": loaded", StringComparison.Ordinal));
+        try
+        {
+            using (LinkClient plain = Connect(new Recorder()))
+            {
+                T.Check(Until(() => plain.Ready && Loaded() == 1, () => { server.Tick(); plain.Poll(); }), "a client that asks for nothing is ready");
+                T.Eq(string.Join(",", plain.Plugins), "AdapterTests", "it gets only the plugin every client gets");
+                T.Eq(string.Join(",", plain.OptionalPlugins.OrderBy(n => n)), "Extra,Needy", "and hears which it could ask for");
+            }
+            int before = Loaded();
+            using (LinkClient asking = LinkClient.Connect(new Recorder(), "AdapterTests", "testaccount", "", Array.Empty<string>(), PortFile,
+                       new[] { "extra", "Needy", "Nope" }))
+            {
+                T.Check(Until(() => asking.Ready && Loaded() == before + 2, () => { server.Tick(); asking.Poll(); }), "a client that asks is ready");
+                T.Eq(string.Join(",", asking.Plugins), "AdapterTests,Extra", "it gets what it asked for, any case");
+                T.Check(log.Any(l => l.Contains("Needy: needs draw3d", StringComparison.Ordinal)), "not one whose needs it doesn't offer, and the log says why");
+                T.Check(log.Any(l => l.Contains("Nope: not offered here", StringComparison.Ordinal)), "nor one this Rynth doesn't have");
+            }
+            before = Loaded();
+            using (LinkClient able = LinkClient.Connect(new Recorder(), "AdapterTests", "testaccount", "", new[] { "draw3d" }, PortFile, new[] { "Needy" }))
+            {
+                T.Check(Until(() => able.Ready && Loaded() == before + 2, () => { server.Tick(); able.Poll(); }), "a client that offers the need is ready");
+                T.Eq(string.Join(",", able.Plugins), "AdapterTests,Needy", "it gets the plugin that needs it");
+            }
+        }
+        finally
+        {
+            server.Dispose();
+        }
+    }
+
+    /// <summary>"/rynth off NAME" stops a plugin for the account, now and at the next connection; "/rynth on NAME" starts it.</summary>
+    private static void PluginSwitch()
+    {
+        // A plugin's name is its file's: a copy of this test plugin beside it, named Extra.
+        string me = typeof(Program).Assembly.Location;
+        string extra = Path.Combine(Path.GetDirectoryName(me)!, "Extra.dll");
+        File.Copy(me, extra, overwrite: true);
+        string file = Path.Combine(Path.GetTempPath(), $"rynth-switch-{Environment.ProcessId}.json");
+        File.Delete(file);
+        var log = new List<string>();
+        var server = new AdapterServer(new AdapterServerOptions
+        {
+            Plugins = new List<string> { me },
+            OptionalPlugins = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Extra"] = extra },
+            Switches = new PluginSwitches(file),
+            DiscoveryPath = PortFile,
+            CommandPrefixes = new[] { "/ra" },
+            Log = log.Add,
+            PluginLog = log.Add,
+        });
+        int Count(string text) => log.Count(l => l.Contains(text, StringComparison.Ordinal));
+        try
+        {
+            var first = new Recorder();
+            using (LinkClient c = LinkClient.Connect(first, "AdapterTests", "testaccount", "", Array.Empty<string>(), PortFile, new[] { "Extra" }))
+            {
+                T.Check(Until(() => c.Ready && Count(": loaded") == 2, () => { server.Tick(); c.Poll(); }), "a client asking for Extra is ready");
+                T.Check(c.CommandPrefixes.Contains("/rynth"), "the client is told /rynth is Rynth's");
+                T.Check(c.TryCommand("/rynth"), "/rynth is passed");
+                T.Check(Until(() => first.Printed.Any(l => l.Contains("Extra (on)")), () => { server.Tick(); c.Poll(); }), "/rynth lists the plugins, on or off");
+                T.Check(c.TryCommand("/rynth off extra"), "/rynth off extra is passed");
+                T.Check(Until(() => Count("stopped Extra") == 1, () => { server.Tick(); c.Poll(); }), "Extra stops at once");
+                T.Check(Until(() => first.Printed.Any(l => l.Contains("Extra is off")), () => { server.Tick(); c.Poll(); }), "and the player is told");
+                T.Check(c.TryCommand("/rynth off Nope"), "/rynth off Nope is passed");
+                T.Check(Until(() => first.Printed.Any(l => l.Contains("Nope isn't one")), () => { server.Tick(); c.Poll(); }), "a name it doesn't run is refused");
+            }
+            T.Check(new PluginSwitches(file).IsOff("testaccount", "EXTRA"), "the switch is saved for the account");
+            T.Check(!new PluginSwitches(file).IsOff("someoneelse", "Extra"), "and only for that account");
+
+            int loaded = Count(": loaded");
+            var second = new Recorder();
+            using (LinkClient c = LinkClient.Connect(second, "AdapterTests", "testaccount", "", Array.Empty<string>(), PortFile, new[] { "Extra" }))
+            {
+                T.Check(Until(() => c.Ready && Count(": loaded") == loaded + 1, () => { server.Tick(); c.Poll(); }), "the next connection is ready");
+                T.Eq(string.Join(",", c.Plugins), "AdapterTests", "Extra stays off though the client asks for it");
+                T.Check(Count("Extra: turned off by the player") == 1, "the log says why");
+                T.Check(c.TryCommand("/rynth on Extra"), "/rynth on Extra is passed");
+                T.Check(Until(() => Count(": loaded") == loaded + 2, () => { server.Tick(); c.Poll(); }), "Extra starts again");
+            }
+            T.Check(!new PluginSwitches(file).IsOff("testaccount", "Extra"), "and the switch is cleared");
+        }
+        finally
+        {
+            server.Dispose();
+            File.Delete(file);
+            try { File.Delete(extra); } catch (IOException) { } catch (UnauthorizedAccessException) { }   // still loaded: the next run overwrites it
+        }
+    }
+
     private static byte[] Frame(byte type, byte[] body)
     {
         var f = new byte[5 + body.Length];
@@ -157,6 +276,110 @@ internal static class Program
         f[4] = type;
         body.CopyTo(f, 5);
         return f;
+    }
+
+    /// <summary>The engine's Items, Monsters and Skills faces, opened by the dashboard's titles, draw with no plugin loaded.</summary>
+    private static void HostWindows()
+    {
+        if (!File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "segoeui.ttf")))
+        {
+            T.Info("skipped: the engine's fonts need Windows' own (Segoe UI)");
+            return;
+        }
+        var said = new List<string>();
+        Action<string> before = RynthCore.HostUi.HostBridge.Log;
+        IntPtr context = ImGuiNET.ImGui.CreateContext();
+        IntPtr previous = ImGuiNET.ImGui.GetCurrentContext();
+        ImGuiNET.ImGui.SetCurrentContext(context);
+        try
+        {
+            RynthCore.HostUi.HostBridge.Log = said.Add;
+            ImGuiNET.ImGuiIOPtr io = ImGuiNET.ImGui.GetIO();
+            unsafe { io.NativePtr->IniFilename = null; }   // no imgui.ini left in the working folder
+            io.DisplaySize = new System.Numerics.Vector2(1600, 900);
+            io.DeltaTime = 1 / 30f;
+            RynthCore.HostUi.HostDashboard.Start();
+            RynthCore.HostUi.HostDashboard.BuildFonts(io, 1f);
+            int Vertices()
+            {
+                int n = 0;
+                for (int i = 0; i < 5; i++)
+                {
+                    RynthCore.HostUi.HostDashboard.Step();
+                    ImGuiNET.ImGui.NewFrame();
+                    RynthCore.HostUi.HostDashboard.BeginFrame();
+                    RynthCore.HostUi.HostDashboard.EndFrame();
+                    ImGuiNET.ImGui.Render();
+                    n = ImGuiNET.ImGui.GetDrawData().TotalVtxCount;
+                }
+                return n;
+            }
+            int none = Vertices();
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Items", 1), 1, "the dashboard's Items button opens Items");
+            int items = Vertices();
+            T.Check(items > none, $"and it draws ({none} vertices before, {items} after)");
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Monsters", 1), 1, "its Monsters button opens Monsters");
+            int monsters = Vertices();
+            T.Check(monsters > items, $"and it draws ({monsters} vertices)");
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Monster Detail", 1), 1, "Monster Detail opens");
+            int detail = Vertices();
+            T.Check(detail > monsters, "and it draws");
+            // Skills: the engine's face, waiting for a character (none here).
+            T.Eq(RynthCore.HostUi.HostDashboard.EngineCommand("/rc skills"), "", "/rc skills is answered");
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Skills", -1), 1, "and opens Skills");
+            T.Check(Vertices() > detail, "and it draws");
+            T.Eq(RynthCore.HostUi.HostDashboard.EngineCommand("/rc skills hide"), "", "/rc skills hide is answered");
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Skills", -1), 0, "and closes it");
+            T.Check(RynthCore.HostUi.HostDashboard.EngineCommand("/rc skills sideways")?.StartsWith("Usage", StringComparison.Ordinal) == true,
+                "/rc skills with a word it doesn't take says how");
+            // RynthOracle's hand-off for its Skills / Attributes / Progress tabs.
+            T.Eq(RynthCore.HostUi.HostDashboard.EngineCommand("/rc oracle-skills attrs"), "", "/rc oracle-skills attrs is answered");
+            T.Eq(RynthCore.Engine.ImGuiBackend.Panels.OracleSkillsEmbed.ActiveTab, 1, "Oracle's window embeds Attributes");
+            T.Eq(RynthCore.HostUi.HostDashboard.EngineCommand("/rc oracle-skills off"), "", "/rc oracle-skills off");
+            T.Eq(RynthCore.Engine.ImGuiBackend.Panels.OracleSkillsEmbed.ActiveTab, -1, "embeds nothing");
+            T.Check(RynthCore.HostUi.HostDashboard.EngineCommand("/rc oracle-skills sideways")?.StartsWith("Usage", StringComparison.Ordinal) == true,
+                "a tab it doesn't know says how");
+            RynthCore.Engine.ImGuiBackend.Panels.OracleSkillsEmbed.Shutdown();
+            // Inventory: the engine's face, with no character (an empty view).
+            int beforeInventory = Vertices();
+            T.Eq(RynthCore.HostUi.HostDashboard.EngineCommand("/rc inv"), "", "/rc inv is answered");
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Inventory", -1), 1, "and opens Inventory");
+            T.Check(Vertices() > beforeInventory, "and it draws");
+            T.Check(RynthCore.HostUi.HostDashboard.EngineCommand("/rc inv ac")?.Contains("AC's own inventory", StringComparison.Ordinal) == true,
+                "/rc inv ac says AC's own bags are the game client's");
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Inventory", -1), 0, "and closed the window, as the engine does");
+            // Item Count and Item Tool: the engine's faces, waiting for a character and for RynthAi.
+            int beforeTools = Vertices();
+            T.Eq(RynthCore.HostUi.HostDashboard.EngineCommand("/rc itemcount"), "", "/rc itemcount is answered");
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Item Count", -1), 1, "and opens Item Count");
+            int itemCount = Vertices();
+            T.Check(itemCount > beforeTools, "and it draws");
+            T.Eq(RynthCore.HostUi.HostDashboard.EngineCommand("/rc itemtool"), "", "/rc itemtool is answered");
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Item Tool", -1), 1, "and opens Item Tool");
+            T.Check(Vertices() > itemCount, "and it draws");
+            T.Check(RynthCore.Engine.UI.Data.UiSources.ItemTool.Current == null, "Item Tool has nothing from RynthAi (not loaded)");
+            int beforeBar = Vertices();
+            T.Eq(RynthCore.HostUi.HostDashboard.EngineCommand("/rc spellbar"), "", "/rc spellbar is answered");
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Spell Bar", -1), 1, "and opens the Spell Bar");
+            T.Check(Vertices() > beforeBar, "and it draws");
+            T.Check(RynthCore.HostUi.HostDashboard.EngineCommand("/rc spellbar status")?.Contains("Log in first", StringComparison.Ordinal) == true,
+                "/rc spellbar status: no character, no favourites");
+            int beforeLua = Vertices();
+            T.Eq(RynthCore.HostUi.HostDashboard.EngineCommand("/rc lua"), "", "/rc lua is answered");
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Lua", -1), 1, "and opens Lua");
+            T.Check(Vertices() > beforeLua, "and it draws (\"RynthLua not connected\")");
+            T.Check(RynthCore.Engine.UI.Data.UiSources.Lua.Current == null, "Lua has nothing from RynthLua (not loaded)");
+            string? threw = said.FirstOrDefault(l => l.Contains(" threw ", StringComparison.Ordinal));
+            T.Check(threw == null, $"none of them threw ({threw})");
+            foreach (string title in new[] { "Items", "Monsters", "Monster Detail", "Skills", "Inventory", "Item Count", "Item Tool", "Spell Bar", "Lua" })
+                RynthCore.HostUi.HostDashboard.PanelOpen(title, 0);
+        }
+        finally
+        {
+            RynthCore.HostUi.HostBridge.Log = before;
+            ImGuiNET.ImGui.SetCurrentContext(previous);
+            ImGuiNET.ImGui.DestroyContext(context);
+        }
     }
 
     private static void Refused(AdapterServer server, List<string> log, string what, byte[] bytes, string reason)
@@ -172,6 +395,54 @@ internal static class Program
     }
 
     // ── a client playing a character ────────────────────────────────────────
+
+    /// <summary>
+    /// A client that offers draw3d gets the plugins' Nav3D shapes (DRAW3D, in the player's landblock, only when
+    /// they change, an empty set when they stop) and its CAMERA is what WorldToScreen projects with.
+    /// </summary>
+    private static void ShapesInTheWorld()
+    {
+        (List<byte[]> messages, ClientSession source) = Replay();
+        var log = new List<string>();
+        var client = new Recorder();
+        var server = NewServer(log);
+        using LinkClient link = Connect(client, "move", "draw3d");
+        void Tick() { server.Tick(); link.Poll(); }
+        try
+        {
+            T.Check(Until(() => link.Ready, Tick), "connected");
+            LogIn(server, link, messages, source, Tick);
+            link.Pose(0xA9B40019, 10f, 20f, 30f, 1f, 0f, 0f, 0f, true);
+            T.Check(Until(() => server.Connections[0].Context!.PlayerLandblock == 0xA9B40000u, Tick), "the player is in landblock A9B4");
+
+            Say(link, client, "/ra w2s 0 0 0", "w2s none", Tick);   // no camera yet
+            // A camera that is a plain scale: clip = (x/100, z/100, ., 1), so (50, ., 50) is the middle of an 800x600 view.
+            var m = new float[16];
+            m[0] = 0.01f; m[9] = 0.01f; m[15] = 1f; m[6] = 0.5f;
+            link.Camera(0xA9B40019, m, 800, 600);
+            Say(link, client, "/ra w2s 50 0 50", "w2s 600 150", Tick);
+            // The camera in the landblock to the east: the player's point is 192 m further west in the camera's frame.
+            link.Camera(0xAAB40000, m, 800, 600);
+            Say(link, client, "/ra w2s 242 0 50", "w2s 600 150", Tick);
+
+            int before = client.Shapes.Count;
+            Say(link, client, "/ra shapes 3", "shapes 3", Tick);
+            T.Check(Until(() => client.Shapes.Count > before && client.Shapes[^1].Shapes.Count == 3, Tick), "the plugin's three lines reach the client");
+            Draw3DData d = client.Shapes[^1];
+            T.Eq(d.Landblock, 0xA9B40000u, "in the player's landblock");
+            T.Check(d.Shapes.All(s => s.Kind == Frames.ShapeLine && s.Argb == 0xFF00FF00 && s.Values.Length == 7), "as lines, with their colour");
+            T.Check(d.Shapes[2].Values.SequenceEqual(new[] { 2f, 1f, 0f, 2f, 1f, 10f, 0.1f }), "with their points and thickness");
+            int sets = client.Shapes.Count;
+            for (int i = 0; i < 20; i++) { Tick(); Thread.Sleep(5); }
+            T.Eq(client.Shapes.Count, sets, "the same set isn't sent again");
+            Say(link, client, "/ra shapes 0", "shapes 0", Tick);
+            T.Check(Until(() => client.Shapes[^1].Shapes.Count == 0, Tick), "when the plugin stops drawing, an empty set clears them");
+        }
+        finally
+        {
+            server.Dispose();
+        }
+    }
 
     private static void ClientsCharacter()
     {
@@ -673,6 +944,285 @@ internal static class Program
         }
     }
 
+    /// <summary>
+    /// The engine's Skills face in a client's panels, with the captured character: its numbers are the
+    /// world model's (the same reads the plugin API's GetTrainingInfo makes), the dat's skill and XP
+    /// tables when this machine has the client's dats, and a raise from it goes out as the client's game action.
+    /// </summary>
+    private static void SkillsWindow()
+    {
+        if (!File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "segoeui.ttf")))
+        {
+            T.Info("skipped: the engine's fonts need Windows' own (Segoe UI)");
+            return;
+        }
+        (List<byte[]> messages, ClientSession source) = Replay();
+        var log = new List<string>();
+        var client = new Recorder();
+        var server = NewServer(log);
+        using LinkClient link = Connect(client, "ui");
+        void Tick() { server.Tick(); link.Poll(); }
+        void For(int milliseconds)
+        {
+            var clock = Stopwatch.StartNew();
+            while (clock.ElapsedMilliseconds < milliseconds)
+            {
+                Tick();
+                Thread.Sleep(1);
+            }
+        }
+        void Save(string name)
+        {
+            if (Environment.GetEnvironmentVariable("RYNTH_ADAPTER_UI_PNG") is not { Length: > 0 } dir || client.LastFrame == null) return;
+            var picture = new UiRaster(1280, 1000);
+            picture.Draw(client.LastFrame, client.Textures);
+            Directory.CreateDirectory(dir);
+            picture.Save(Path.Combine(dir, name));
+        }
+        try
+        {
+            T.Check(Until(() => link.Ready, Tick), "connected");
+            RemoteSession session = LogIn(server, link, messages, source, Tick);
+            HostContext context = server.Connections[0].Context!;
+            link.UiView(1280, 1000, 1f, true);
+            T.Check(Until(() => client.LastFrame != null, Tick), "the panels are drawn");
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Skills", 1), 1, "Skills opens");
+            For(1500);
+            RynthCore.Engine.Compatibility.PlayerProgress? snap = RynthCore.Engine.Compatibility.PlayerProgressHooks.Current;
+            T.Check(snap != null && snap.PlayerId == Me, "the panel has the character's numbers");
+            if (snap != null)
+            {
+                WorldObject me = session.World.PlayerObject!;
+                T.Eq(snap.Level, me.Ints.TryGetValue(25, out int level) ? level : 0, "its level");
+                T.Eq(snap.TotalXp, me.Int64s.TryGetValue(1, out long total) ? total : 0, "its total XP");
+                T.Eq(Enumerable.Range(1, 54).Count(i => snap.SkillInTable[i]), session.World.Player.SkillTable.Count, "its skills");
+                RynthCore.Headless.Messages.SkillInfo md = session.World.Player.SkillTable[6];
+                T.Eq(snap.SkillRanks[6], (uint)md.Ranks, "Melee Defense's ranks");
+                T.Eq(snap.SkillBuffed[6], context.Sheet().SkillBuffed(md), "and its buffed level, as the character sheet has it");
+                T.Eq(snap.AttrBase[1], session.World.Player.BaseAttribute(1), "Strength's base");
+                T.Eq(snap.VitalBuffed[1], context.PlayerMaxVital(1), "the health maximum");
+                T.Info($"the panel's character: level {snap.Level}, {snap.SkillCredits} credits, {snap.UnassignedXp:N0} unassigned XP, {snap.BuffCount} stat buffs");
+            }
+            if (RynthCore.Headless.Dat.DatFile.FindAcFolder() is { } ac)
+            {
+                var tables = RynthCore.Engine.ImGuiBackend.Panels.SkillDat.Tables;
+                T.Check(tables != null && tables.Skills.Count > 30 && tables.AttributeXp.Length > 100,
+                    $"the skill and XP tables from {ac} ({RynthCore.Engine.ImGuiBackend.Panels.SkillDat.Status})");
+            }
+            else T.Info("no AC install here: the panel waits for the skill names");
+            int frames = client.UiFrames.Count;
+            For(600);
+            Save("skills-window.png");
+            RynthCore.Engine.ImGuiBackend.Panels.SkillsFace.RequestTab(1);
+            For(800);
+            T.Check(client.UiFrames.Count > frames, "the Attributes & Vitals tab is drawn");
+            Save("skills-attributes.png");
+
+            // A raise from the panel goes out through rynth-host's training send, as the client's game action.
+            int mark = client.Actions.Count;
+            T.Check(RynthCore.Engine.Compatibility.PlayerTraining.Available, "raising is available");
+            T.Check(RynthCore.Engine.Compatibility.PlayerTraining.Raise(RynthCore.Engine.Compatibility.PlayerTraining.TrainKind.Attribute, 5, 1234, defer: true),
+                "the panel's raise (Focus, 1234 XP) is sent");
+            T.Check(Until(() => client.Actions.Count > mark, Tick), "the client is asked to send it");
+            var raise = client.Actions.Skip(mark).FirstOrDefault();
+            T.Check(raise.Type == 0x0045 && raise.Payload?.Length == 8 && BinaryPrimitives.ReadUInt32LittleEndian(raise.Payload) == 5
+                && BinaryPrimitives.ReadUInt32LittleEndian(raise.Payload.AsSpan(4)) == 1234, "as RaiseAttribute 0x0045 (Focus, 1234)");
+            T.Check(!RynthCore.Engine.Compatibility.PlayerTraining.Raise(RynthCore.Engine.Compatibility.PlayerTraining.TrainKind.Vital, 2, 10),
+                "a vital that isn't a maximum isn't sent");
+            RynthCore.HostUi.HostDashboard.PanelOpen("Skills", 0);
+            string? threw = log.FirstOrDefault(l => l.Contains(" threw ", StringComparison.Ordinal));
+            T.Check(threw == null, $"nothing threw ({threw})");
+        }
+        finally
+        {
+            server.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// The engine's Inventory face in a client's panels, with the captured character: InventoryModel's view
+    /// is the world's items (main pack, side packs in the server's order, worn), and an item action from it
+    /// goes out as the client's game action, one at a time.
+    /// </summary>
+    private static void InventoryWindow()
+    {
+        if (!File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "segoeui.ttf")))
+        {
+            T.Info("skipped: the engine's fonts need Windows' own (Segoe UI)");
+            return;
+        }
+        (List<byte[]> messages, ClientSession source) = Replay();
+        var log = new List<string>();
+        var client = new Recorder();
+        var server = NewServer(log);
+        using LinkClient link = Connect(client, "ui");
+        void Tick() { server.Tick(); link.Poll(); }
+        void For(int milliseconds)
+        {
+            var clock = Stopwatch.StartNew();
+            while (clock.ElapsedMilliseconds < milliseconds)
+            {
+                Tick();
+                Thread.Sleep(1);
+            }
+        }
+        void Save(string name)
+        {
+            if (Environment.GetEnvironmentVariable("RYNTH_ADAPTER_UI_PNG") is not { Length: > 0 } dir || client.LastFrame == null) return;
+            var picture = new UiRaster(1280, 1000);
+            picture.Draw(client.LastFrame, client.Textures);
+            Directory.CreateDirectory(dir);
+            picture.Save(Path.Combine(dir, name));
+        }
+        try
+        {
+            T.Check(Until(() => link.Ready, Tick), "connected");
+            RemoteSession session = LogIn(server, link, messages, source, Tick);
+            link.UiView(1280, 1000, 1f, true);
+            T.Check(Until(() => client.LastFrame != null, Tick), "the panels are drawn");
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Inventory", 1), 1, "Inventory opens");
+            For(1500);
+            RynthCore.Engine.Compatibility.InventoryView view = RynthCore.Engine.Compatibility.InventoryModel.Current;
+            T.Eq(view.PlayerId, Me, "the panel has the character's items");
+            WorldState world = session.World;
+            List<WorldObject> carried = world.Inventory().ToList();
+            var sidePacks = carried.Where(o => o.ContainerId == Me && o.WielderId == 0 && (o.Desc.ItemsCapacity ?? 0) > 0).ToList();
+            var worn = carried.Where(o => o.WielderId == Me).ToList();
+            int inPacks = carried.Count(o => o.WielderId == 0 && (o.Desc.ItemsCapacity ?? 0) == 0
+                && (o.ContainerId == Me || sidePacks.Any(p => p.Id == o.ContainerId)));
+            T.Eq(view.Packs.Length, 1 + sidePacks.Count, $"the main pack and the {sidePacks.Count} side packs");
+            T.Eq(view.Worn.Length, worn.Count, $"what the character wears ({worn.Count})");
+            T.Eq(view.ItemCount, inPacks, $"the items in the packs ({inPacks})");
+            T.Check(view.Packs.Skip(1).All(p => sidePacks.Any(s => s.Id == p.Id && p.Items.Length == world.Contents(s.Id).Count())),
+                "each side pack's items");
+            if (InventoryOrder.TryGetOrder(Me, true, out uint[] column) && column.Length > 0)
+                T.Check(view.Packs.Skip(1).Select(p => p.Id).SequenceEqual(column.Where(id => sidePacks.Any(s => s.Id == id))),
+                    "the side packs in the server's order (its login list)");
+            else T.Check(false, "the login's pack order was read (InventoryOrder)");
+            WorldObject me = world.PlayerObject!;
+            if (me.Ints.TryGetValue(5, out int burden)) T.Eq(view.Burden, burden, "burden");
+            if (me.Ints.TryGetValue(20, out int coins)) T.Eq(view.Pyreals, (long)coins, "pyreals");
+            T.Check(view.BurdenCapacity > 0, $"carrying capacity from Strength ({view.BurdenCapacity:N0}, {view.BurdenText})");
+            T.Info($"the panel: {view.ItemCount} items in {view.Packs.Length} packs, {view.Worn.Length} worn, {view.PyrealText} pyreals, burden {view.BurdenText}");
+            Save("inventory-window.png");
+
+            // Item Count: its lists are kept per character (item_huds.txt, read only here) and its counts are
+            // the Inventory view's, every stack with the name summed.
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Item Count", 1), 1, "Item Count opens");
+            For(600);
+            T.Check(RynthCore.Engine.UI.Data.ItemHudStore.HasCharacter, "it knows the character its list is for");
+            T.Check(RynthCore.Engine.UI.Data.ItemHudStore.CharacterKey.EndsWith("/" + world.PlayerObject!.Name, StringComparison.Ordinal)
+                && RynthCore.Engine.UI.Data.ItemHudStore.CharacterKey.StartsWith(session.WorldName, StringComparison.Ordinal),
+                "keyed <world>/<character>");
+            var hud = new RynthCore.Engine.UI.Data.HudItemCache().Get(view);
+            var stacked = carried.Where(o => o.StackSize > 1).GroupBy(o => o.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+            if (stacked != null)
+                T.Eq(RynthCore.Engine.UI.Data.ItemHudMath.Count(hud, stacked.Key), stacked.Sum(o => (long)o.StackSize),
+                    $"the count for a stacked item is its stacks summed ({stacked.Count()} stack(s))");
+            Save("item-count.png");
+            RynthCore.HostUi.HostDashboard.PanelOpen("Item Count", 0);
+
+            // Item actions from the panel. A move into a full pack of the character's own is refused before
+            // anything is sent (as the engine's helper refuses it); a move into a pack with room goes out as
+            // the client's game action.
+            RynthCore.Engine.Compatibility.InventoryPack? full = view.Packs.Skip(1).FirstOrDefault(p => p.Used >= p.Capacity);
+            RynthCore.Engine.Compatibility.InventoryPack? pack = view.Packs.FirstOrDefault(p => p.Used < p.Capacity);
+            RynthCore.Engine.Compatibility.InventoryItem? item = view.Packs.Where(p => p != pack && p != full).SelectMany(p => p.Items)
+                .FirstOrDefault(i => !i.RequiresPackSlot && !i.IsPack);
+            if (full != null && item != null && item.Container != full.Id)
+            {
+                int before = client.Actions.Count;
+                T.Check(RynthCore.Engine.Compatibility.InventoryModel.Request(new RynthCore.Engine.Compatibility.InventoryRequest
+                {
+                    Kind = RynthCore.Engine.Compatibility.InventoryActionKind.Move, ItemId = item.Id, TargetId = full.Id,
+                    ItemName = item.Name, TargetName = full.Name,
+                }, out _), "the panel asks to move an item into a full pack");
+                T.Check(Until(() => RynthCore.Engine.Compatibility.InventoryModel.LastResult?.Text.Contains("is full", StringComparison.Ordinal) == true, Tick),
+                    $"which ends at once: {RynthCore.Engine.Compatibility.InventoryModel.LastResult?.Text}");
+                T.Eq(client.Actions.Count, before, "and sends nothing");
+            }
+            T.Check(item != null && pack != null, $"a pack with room ({pack?.Name} {pack?.FillText}) and an item from another");
+            if (item != null && pack != null)
+            {
+                int mark = client.Actions.Count;
+                T.Check(RynthCore.Engine.Compatibility.InventoryModel.Request(new RynthCore.Engine.Compatibility.InventoryRequest
+                {
+                    Kind = RynthCore.Engine.Compatibility.InventoryActionKind.Move, ItemId = item.Id, TargetId = pack.Id,
+                    ItemName = item.Name, TargetName = pack.Name,
+                }, out string why), $"the panel asks to move the item there ({why})");
+                T.Check(Until(() => client.Actions.Count > mark, Tick), $"the client is asked to send it ({RynthCore.Engine.Compatibility.InventoryModel.LastResult?.Text})");
+                var move = client.Actions.Skip(mark).FirstOrDefault();
+                T.Check(move.Type == 0x0019 && move.Payload?.Length >= 8 && BinaryPrimitives.ReadUInt32LittleEndian(move.Payload) == item.Id
+                    && BinaryPrimitives.ReadUInt32LittleEndian(move.Payload.AsSpan(4)) == pack.Id, "as PutItemInContainer 0x0019 (the item, the pack)");
+                For(300);
+                T.Check(RynthCore.Engine.Compatibility.InventoryModel.Pending is { WaitingForGame: false },
+                    $"the status row waits for the server ({RynthCore.Engine.Compatibility.InventoryModel.Pending?.Label})");
+                T.Check(!RynthCore.Engine.Compatibility.InventoryModel.Request(new RynthCore.Engine.Compatibility.InventoryRequest
+                {
+                    Kind = RynthCore.Engine.Compatibility.InventoryActionKind.Drop, ItemId = item.Id, ItemName = item.Name,
+                }, out string refused), $"a second action meanwhile is refused, never queued ({refused})");
+                Save("inventory-moving.png");
+            }
+            RynthCore.HostUi.HostDashboard.PanelOpen("Inventory", 0);
+
+            // The Spell Bar: the server's favourites (its PlayerDescription), and a click casts as AC's bar does.
+            HostContext context = server.Connections[0].Context!;
+            List<uint>[] sent = world.Player.Description!.SpellBars;
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Spell Bar", 1), 1, "the Spell Bar opens");
+            For(600);
+            uint[][]? tabs = RynthCore.Engine.Compatibility.AcSpellFavorites.Tabs;
+            T.Check(tabs != null && tabs.Length == 8 && Enumerable.Range(0, 8).All(i => tabs[i].SequenceEqual(sent[i])),
+                $"its eight tabs are the login's favourites ({string.Join("/", sent.Select(t => t.Count))})");
+            T.Check(RynthCore.HostUi.HostDashboard.EngineCommand("/rc spellbar status")?.Contains("open", StringComparison.Ordinal) == true,
+                "/rc spellbar status describes them");
+            Save("spell-bar.png");
+            uint[] favourites = sent.SelectMany(t => t).Distinct().ToArray();
+            if (context.Spells != null && favourites.Length > 0)
+            {
+                uint self = favourites.FirstOrDefault(s => context.Spells.Get(s) is { SelfTargeted: true });
+                uint other = favourites.FirstOrDefault(s => context.Spells.Get(s) is { SelfTargeted: false });
+                T.Info($"the spell bar: {favourites.Length} favourites; casts checked with spell {self} (on yourself) and {other} (on others)");
+                if (self != 0)
+                {
+                    int mark = client.Actions.Count;
+                    T.Check(RynthCore.Engine.Compatibility.AcMainThreadQueue.EnqueueCast(0, self), $"a click on a spell cast on yourself ({self})");
+                    T.Check(Until(() => client.Actions.Count > mark, Tick), "is sent");
+                    var cast = client.Actions.Skip(mark).FirstOrDefault();
+                    T.Check(cast.Type == 0x0048 && cast.Payload?.Length == 4 && BinaryPrimitives.ReadUInt32LittleEndian(cast.Payload) == self,
+                        "as CastUntargeted 0x0048");
+                }
+                if (other != 0)
+                {
+                    context.ActSetSelected(0);
+                    int mark = client.Actions.Count, printed = client.Printed.Count;
+                    T.Check(RynthCore.Engine.Compatibility.AcMainThreadQueue.EnqueueCast(0, other), $"a click on a spell cast on others ({other}), nothing selected");
+                    T.Check(Until(() => client.Printed.Skip(printed).Any(l => l.Contains("select a suitable target", StringComparison.Ordinal)), Tick),
+                        "says to select a target, as AC does");
+                    T.Eq(client.Actions.Count, mark, "and sends nothing");
+                    WorldObject? creature = world.Objects.Values.FirstOrDefault(o => o.IsCreature && o.Id != Me);
+                    if (creature != null)
+                    {
+                        context.ActSetSelected(creature.Id);
+                        mark = client.Actions.Count;
+                        T.Check(RynthCore.Engine.Compatibility.AcMainThreadQueue.EnqueueCast(0, other), "with a creature selected");
+                        T.Check(Until(() => client.Actions.Skip(mark).Any(a => a.Type == 0x004A), Tick), "it is sent");
+                        var cast = client.Actions.Skip(mark).First(a => a.Type == 0x004A);
+                        T.Check(BinaryPrimitives.ReadUInt32LittleEndian(cast.Payload) == creature.Id
+                            && BinaryPrimitives.ReadUInt32LittleEndian(cast.Payload.AsSpan(4)) == other, "as CastTargeted 0x004A on the selected creature");
+                    }
+                }
+            }
+            else T.Info("no portal dat spell table here: the spell bar's casts aren't checked");
+            RynthCore.HostUi.HostDashboard.PanelOpen("Spell Bar", 0);
+            string? threw = log.FirstOrDefault(l => l.Contains(" threw ", StringComparison.Ordinal));
+            T.Check(threw == null, $"nothing threw ({threw})");
+        }
+        finally
+        {
+            server.Dispose();
+        }
+    }
+
     // ── a real plugin ───────────────────────────────────────────────────────
 
     private static void RealPlugin(string path)
@@ -785,6 +1335,13 @@ internal static class Program
                     "Settings has no Game Client or Hotkeys tab");
                 T.Check(Array.Exists(RynthCore.Engine.UI.Data.SettingsSchema.Tabs, t => t.Name == "Combat"), "and has RynthAi's Combat tab");
                 RynthCore.HostUi.HostDashboard.PanelOpen("Settings", 0);
+
+                // The engine's Item Tool face: RynthAi's chest looter and Quick give, read through its export.
+                T.Eq(RynthCore.HostUi.HostDashboard.EngineCommand("/rc itemtool"), "", "the host answers /rc itemtool");
+                For(3);
+                T.Check(RynthCore.Engine.UI.Data.UiSources.ItemTool.Current?.Value is { } tool && tool.Chest != null && tool.Give != null,
+                    "Item Tool shows RynthAi's chest looter and Quick give (RynthPluginGetItemToolJson)");
+                RynthCore.HostUi.HostDashboard.PanelOpen("Item Tool", 0);
                 T.Info($"its panels: {lastFrame.Lists.Sum(l => l.Commands.Length)} draw commands, {lastFrame.Lists.Sum(l => l.VertexCount)} vertices, {picture.Drawn()} pixels painted");
                 if (Environment.GetEnvironmentVariable("RYNTH_ADAPTER_UI_PNG") is { Length: > 0 } dir)
                 {
@@ -796,6 +1353,151 @@ internal static class Program
             var sent = wire.Actions(mark);
             T.Info("actions it had the client send: " + (sent.Count == 0 ? "none"
                 : string.Join(", ", sent.GroupBy(a => a.Type).Select(g => $"0x{g.Key:X4} x{g.Count()}"))));
+            if (Environment.GetEnvironmentVariable("RYNTH_ADAPTER_LOG") == "1")
+                foreach (string line in log) T.Info(line);
+        }
+        finally
+        {
+            server.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Every RynthSuite plugin but RynthAi and RynthNav, built x64 into <paramref name="dir"/>\&lt;Name&gt;\, offered as
+    /// optional plugins and asked for by one client: each starts and keeps running through the session, its
+    /// commands, and its script windows being drawn. The client offers draw3d, so RynthVision runs too.
+    /// </summary>
+    private static void SuitePlugins(string dir)
+    {
+        var optional = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string sub in Directory.GetDirectories(dir))
+        {
+            string name = Path.GetFileName(sub);
+            string dll = Path.Combine(sub, $"RynthCore.Plugin.{name}.dll");
+            if (name is not ("RynthAi" or "RynthNav") && File.Exists(dll)) optional[name] = dll;
+        }
+        T.Check(optional.Count > 0, $"plugins found in {dir}: {string.Join(", ", optional.Keys)}");
+        var log = new List<string>();
+        var server = new AdapterServer(new AdapterServerOptions
+        {
+            Plugins = new List<string>(),
+            OptionalPlugins = optional,
+            DiscoveryPath = PortFile,
+            CommandPrefixes = new[] { "/ra" },
+            Log = log.Add,
+            PluginLog = log.Add,
+        });
+        var wire = new Wire();
+        var session = wire.Session;
+        var lines = new List<string>();
+        using var relay = new HeadlessRelay(session, "testaccount", "", PortFile, lines.Add, new[] { "move", "jump", "ui", "draw3d" }, optional.Keys);
+        int frames = 0;
+        UiFrameData? lastFrame = null;
+        var textures = new Dictionary<ulong, (int Width, int Height, byte[] Rgba)>();
+        relay.UiFrameReceived += f => { frames++; lastFrame = f; };
+        relay.UiTextureReceived += (id, w, h, rgba) => textures[id] = (w, h, rgba);
+        void For(int seconds)
+        {
+            var clock = Stopwatch.StartNew();
+            while (clock.Elapsed.TotalSeconds < seconds)
+            {
+                wire.Now += 15;
+                session.Tick();
+                relay.Tick();
+                server.Tick();
+                Thread.Sleep(15);
+            }
+        }
+        try
+        {
+            wire.Replay(() => { relay.Tick(); server.Tick(); });
+            For(8);
+            List<PluginHost.Plugin> running = server.Connections[0].Plugins?.Plugins.ToList() ?? new();
+            string Report() => string.Join(", ", running.Select(p => $"{p.Name}{(p.Failed ? " FAILED " + p.FailReason : p.Initialized ? "" : " (not started)")}"));
+            T.Info("running: " + Report());
+            foreach (string name in optional.Keys)
+            {
+                PluginHost.Plugin? p = running.FirstOrDefault(r => r.Name == name);
+                T.Check(p is { Failed: false, Initialized: true }, $"{name} started ({p?.FailReason ?? "not loaded"})");
+            }
+            T.Check(relay.Rynth.Plugins.Count == running.Count, $"the client is told what runs ({string.Join(",", relay.Rynth.Plugins)})");
+            T.Check(relay.Rynth.CommandPrefixes.Contains("/rsort") && relay.Rynth.CommandPrefixes.Contains("/lua"),
+                $"and the words its plugins answer to ({string.Join(" ", relay.Rynth.CommandPrefixes)})");
+
+            foreach (string command in new[] { "/rsort", "/lua", "/ro", "/rn", "/rdef", "/ginv", "/rv" })
+            {
+                if (relay.Rynth.TryCommand(command)) For(2);
+                else T.Info($"{command}: not passed (its plugin isn't running)");
+            }
+            relay.Rynth.UiView(1280, 1000, 1f, true);
+            For(6);
+            var bar = RynthCore.HostUi.HostScripts.BarWindows();
+            T.Info("script windows on the bar: " + (bar.Count == 0 ? "none" : string.Join(", ", bar.Select(b => $"{b.Title}{(b.Open ? " (open)" : "")}"))));
+            T.Check(bar.Count > 0, "the plugins' script windows are on the host's bar");
+            foreach (var (key, _, open) in bar)
+                if (!open) RynthCore.HostUi.HostScripts.Toggle(key);
+            int before = frames;
+            For(8);
+            T.Check(frames > before, $"frames went out with every script window open ({frames - before} of {frames})");
+            // RynthOracle's Skills / Attributes tabs: its window embeds the engine's Skills body ("/rc oracle-skills").
+            if (relay.Rynth.Plugins.Contains("RynthOracle"))
+            {
+                T.Check(relay.Rynth.TryCommand("/ro skills"), "/ro skills is passed to Rynth");
+                For(3);
+                T.Eq(RynthCore.Engine.ImGuiBackend.Panels.OracleSkillsEmbed.ActiveTab, 0, "Oracle's window embeds the Skills body");
+                T.Check(RynthCore.Engine.ImGuiBackend.Panels.OracleSkillsEmbed.IsShown, "and draws it");
+                T.Check(RynthCore.Engine.ImGuiBackend.Panels.SkillsRouting.OracleTabsAvailable, "so Skills opens in Oracle's window (/rc skills, the bar)");
+                if (lastFrame != null && Environment.GetEnvironmentVariable("RYNTH_ADAPTER_UI_PNG") is { Length: > 0 } skillsDir)
+                {
+                    var picture = new UiRaster(1280, 1000);
+                    picture.Draw(lastFrame, textures);
+                    Directory.CreateDirectory(skillsDir);
+                    picture.Save(Path.Combine(skillsDir, "oracle-skills.png"));
+                }
+                T.Check(relay.Rynth.TryCommand("/ro attrs"), "/ro attrs is passed to Rynth");
+                For(2);
+                T.Eq(RynthCore.Engine.ImGuiBackend.Panels.OracleSkillsEmbed.ActiveTab, 1, "and Attributes after /ro attrs");
+            }
+            // The engine's Lua face over RynthLua's exports (read only here: no script is run or saved).
+            if (relay.Rynth.Plugins.Contains("RynthLua"))
+            {
+                T.Eq(RynthCore.HostUi.HostDashboard.EngineCommand("/rc lua"), "", "the host answers /rc lua");
+                int luaFrames = frames;
+                For(3);
+                RynthCore.Engine.UI.Data.LuaPayload? lua = RynthCore.Engine.UI.Data.UiSources.Lua.Current?.Value;
+                T.Check(lua != null, "the Lua window has RynthLua's state (RynthPluginGetLuaJson)");
+                T.Check(lua?.ScriptInfos != null, $"in RynthLua's v2 shape: the Scripts tab ({lua?.ScriptInfos?.Count} script(s), {lua?.RunningCount} running)");
+                T.Check(frames > luaFrames, "frames went out with it open");
+                if (lastFrame != null && Environment.GetEnvironmentVariable("RYNTH_ADAPTER_UI_PNG") is { Length: > 0 } luaDir)
+                {
+                    var picture = new UiRaster(1280, 1000);
+                    picture.Draw(lastFrame, textures);
+                    Directory.CreateDirectory(luaDir);
+                    picture.Save(Path.Combine(luaDir, "lua.png"));
+                }
+                RynthCore.HostUi.HostDashboard.PanelOpen("Lua", 0);
+            }
+            // Icons: from the portal dat of the AC install on this machine, when there is one.
+            if (RynthCore.Headless.Dat.DatFile.FindAcFolder() is { } acFolder)
+            {
+                int icons = textures.Keys.Count(id => id >= RynthCore.HostUi.HostIcons.FirstId);
+                T.Check(RynthCore.HostUi.HostIcons.Count > 0 && icons > 0,
+                    $"the windows' icons were made from {acFolder} and sent ({RynthCore.HostUi.HostIcons.Count} made, {icons} sent)");
+                T.Check(textures.Where(t => t.Key >= RynthCore.HostUi.HostIcons.FirstId).All(t => t.Value.Rgba.Length == t.Value.Width * t.Value.Height * 4),
+                    "each icon arrived whole");
+            }
+            else T.Info("no AC install here: the icons stay placeholders");
+            if (lastFrame != null && Environment.GetEnvironmentVariable("RYNTH_ADAPTER_UI_PNG") is { Length: > 0 } pngDir)
+            {
+                var picture = new UiRaster(1280, 1000);
+                picture.Draw(lastFrame, textures);
+                Directory.CreateDirectory(pngDir);
+                picture.Save(Path.Combine(pngDir, "suite-plugins.png"));
+            }
+            foreach (string line in RynthCore.Engine.UI.ScriptWindows.ScriptWindowRegistry.Describe()) T.Info(line);
+            running = server.Connections[0].Plugins?.Plugins.ToList() ?? new();
+            T.Check(running.All(p => !p.Failed), "none failed: " + Report());
+            foreach (string line in lines.Take(30)) T.Info(line);
             if (Environment.GetEnvironmentVariable("RYNTH_ADAPTER_LOG") == "1")
                 foreach (string line in log) T.Info(line);
         }
@@ -975,6 +1677,8 @@ internal sealed class Recorder : IRynthClient
     void IRynthClient.UiTexture(ulong id, int width, int height, ReadOnlySpan<byte> rgba) => Textures[id] = (width, height, rgba.ToArray());
     void IRynthClient.UiTextureDestroy(ulong id) => Textures.Remove(id);
     void IRynthClient.UiFrame(UiFrameData frame) => UiFrames.Add(frame);
+    public readonly List<Draw3DData> Shapes = new();
+    void IRynthClient.Draw3D(Draw3DData shapes) => Shapes.Add(shapes);
 }
 
 internal static class T

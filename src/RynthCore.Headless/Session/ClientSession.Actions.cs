@@ -14,9 +14,6 @@ public sealed partial class ClientSession
     /// <summary>Picks an item up into the main pack (the server asks us to walk over first if needed).</summary>
     public void PickUp(uint item) => MoveItem(item, PlayerId, 0);
 
-    /// <summary>A game action built elsewhere (an adapter relay), numbered like our own.</summary>
-    public void SendGameAction(uint type, ReadOnlySpan<byte> payload) => SendAction(type, payload);
-
     /// <summary>
     /// A position moved to (x, y) in <paramref name="p"/>'s landblock frame. Outdoors the cell
     /// (and, past an edge, the landblock) is recomputed; indoors the cell is kept.

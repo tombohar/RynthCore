@@ -143,6 +143,7 @@ public sealed unsafe class PluginHost : IDisposable
     {
         if (!_loginComplete) return;
         _loginComplete = false;
+        _ctx.Draw3DClear();   // out of the world: no shapes
         foreach (Plugin p in Live())
         {
             p.LoginDelivered = false;
@@ -157,6 +158,7 @@ public sealed unsafe class PluginHost : IDisposable
         foreach (PluginEvent e in _ctx.Events.Drain())
             foreach (Plugin p in Live())
                 Deliver(p, e);
+        _ctx.Draw3DClear();   // the plugins draw this tick's shapes afresh (the engine's Nav3D ClearFrame)
         foreach (Plugin p in Live())
             Call(p, "RynthPluginTick");
     }
@@ -318,6 +320,8 @@ public sealed unsafe class PluginHost : IDisposable
         float w = 0f, h = 0f;
         int result;
         using HostContext.Scope _ = _ctx.Enter();
+        Plugin? outer = _dispatching;
+        _dispatching = p;
         try
         {
             fixed (byte* s = name)
@@ -327,6 +331,10 @@ public sealed unsafe class PluginHost : IDisposable
         {
             _ctx.Log($"[host] {p.Name} could not draw '{surface}': {ex.GetType().Name}: {ex.Message}");   // the plugin keeps running
             return EmbedFailed;
+        }
+        finally
+        {
+            _dispatching = outer;
         }
         wantWidth = float.IsFinite(w) ? MathF.Max(0f, w) : 0f;
         wantHeight = float.IsFinite(h) ? MathF.Max(0f, h) : 0f;
@@ -348,6 +356,8 @@ public sealed unsafe class PluginHost : IDisposable
     private void Call(Plugin p, Action call)
     {
         using HostContext.Scope _ = _ctx.Enter();
+        Plugin? outer = _dispatching;
+        _dispatching = p;
         try
         {
             call();
@@ -357,10 +367,42 @@ public sealed unsafe class PluginHost : IDisposable
             p.Failed = true;
             p.FailReason = $"{ex.GetType().Name}: {ex.Message}";
             _ctx.Log($"[host] {p.Name} failed: {p.FailReason}");
+            RynthCore.HostUi.HostScripts.Drop(p.Name);   // its script windows go with it
+        }
+        finally
+        {
+            _dispatching = outer;
         }
     }
 
+    // The plugin being called on this thread (its tick, an event, Init, Shutdown or a draw), so the
+    // script-window calls (UiSubmit / UiPollEvents) know whose windows they are, as the engine's dispatch does.
+    [ThreadStatic] private static Plugin? _dispatching;
+
+    /// <summary>The name of the plugin being called on this thread, or null.</summary>
+    internal static string? DispatchingName => _dispatching?.Name;
+
     private IEnumerable<Plugin> Live() => _plugins.Where(p => p.Initialized && !p.Failed).ToList();
+
+    /// <summary>
+    /// Stops one plugin (the player turned it off): Shutdown, its script windows go, its load context unloads.
+    /// False when no plugin of that name is loaded.
+    /// </summary>
+    public bool Stop(string name)
+    {
+        Plugin? p = _plugins.FirstOrDefault(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (p == null) return false;
+        if (p.Initialized)
+        {
+            Call(p, "RynthPluginShutdown");
+            p.Initialized = false;
+        }
+        RynthCore.HostUi.HostScripts.Drop(p.Name);
+        _plugins.Remove(p);
+        p.Context?.Unload();
+        _ctx.Log($"[host] stopped {p.Name}");
+        return true;
+    }
 
     public void Dispose()
     {
@@ -368,6 +410,7 @@ public sealed unsafe class PluginHost : IDisposable
         {
             Call(p, "RynthPluginShutdown");
             p.Initialized = false;
+            RynthCore.HostUi.HostScripts.Drop(p.Name);
             p.Context?.Unload();
         }
         _plugins.Clear();

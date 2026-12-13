@@ -30,7 +30,39 @@ internal static unsafe partial class HostApi
         api->GetUiFontFn = (IntPtr)(delegate* unmanaged[Cdecl]<int, IntPtr>)&UiGetFont;
         api->RenderSettingsDrawerFn = (IntPtr)(delegate* unmanaged[Cdecl]<byte*, float, float, int, float>)&UiRenderSettingsDrawer;
         api->PanelScaleFn = (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, int, int>)&UiPanelScale;
+        // Script windows (v71): the windows plugins describe as display lists (RynthSort, RynthDefective,
+        // RynthInventory, RynthOracle, RynthLua), replayed by the engine's own code (HostUi's HostScripts).
+        api->UiSubmitFn = (IntPtr)(delegate* unmanaged[Cdecl]<byte*, int, int>)&UiSubmit;
+        api->UiPollEventsFn = (IntPtr)(delegate* unmanaged[Cdecl]<byte*, int, int*, int>)&UiPollEvents;
+        api->UiGetInfoFn = (IntPtr)(delegate* unmanaged[Cdecl]<UiInfoNative*, int>)&UiGetInfo;
+        api->GetIconTextureFn = (IntPtr)(delegate* unmanaged[Cdecl]<int, uint, IntPtr>)&UiGetIconTexture;
     }
+
+    /// <summary>
+    /// v90 GetIconTexture: an icon (0), an object's (1), a spell's (2), a retail UI picture (3) or a font's glyph
+    /// sheet (4) from the client's portal dat, as a texture id the client is sent with the first frame that uses
+    /// it; null while it is made or when it can't be (no dat, unknown id).
+    /// </summary>
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static IntPtr UiGetIconTexture(int kind, uint id)
+    {
+        try { return RynthCore.HostUi.HostIcons.TryGet(kind, id, out IntPtr texture) ? texture : IntPtr.Zero; }
+        catch { return IntPtr.Zero; }
+    }
+
+    /// <summary>v71 UiSubmit: the calling plugin's display list (-2 when no plugin is being called).</summary>
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int UiSubmit(byte* data, int length) =>
+        RynthCore.HostUi.HostScripts.Submit(PluginHost.DispatchingName, data, length);
+
+    /// <summary>v71 UiPollEvents: the calling plugin's window events.</summary>
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int UiPollEvents(byte* buffer, int capacity, int* remaining) =>
+        RynthCore.HostUi.HostScripts.PollEvents(PluginHost.DispatchingName, buffer, capacity, remaining);
+
+    /// <summary>v71 UiGetInfo: limits, the display size and whether the character is in the world.</summary>
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int UiGetInfo(UiInfoNative* info) => RynthCore.HostUi.HostScripts.GetInfo(info);
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static uint UiGetColor(int token) => RynthCore.HostUi.HostDashboard.UiColor(token);

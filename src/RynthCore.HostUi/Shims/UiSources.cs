@@ -22,6 +22,9 @@ internal static class UiSources
     public static readonly MonsterRulesSource MonsterRules = new();
     public static readonly MonsterDetailSource MonsterDetail = new();
     public static readonly LootEditSource LootEdit = new();
+    public static readonly ProgressionSource Progression = new();
+    public static readonly ItemToolSource ItemTool = new();
+    public static readonly LuaSource Lua = new();
 
     static UiSources()
     {
@@ -38,6 +41,9 @@ internal static class UiSources
         UiDataHub.Register(MonsterDetail);
         UiDataHub.Register(RynthAi);
         UiDataHub.Register(Patrol);
+        UiDataHub.Register(Progression);
+        UiDataHub.Register(ItemTool);
+        UiDataHub.Register(Lua);
     }
 
     /// <summary>Runs the static constructor, so the sources are registered before the first hub step.</summary>

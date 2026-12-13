@@ -360,7 +360,9 @@ internal sealed unsafe class RemoteUi : IDisposable
                 Put(cmd.ClipRect.Y);
                 Put(cmd.ClipRect.Z);
                 Put(cmd.ClipRect.W);
-                Put((ulong)(long)cmd.TextureId);
+                ulong texture = (ulong)(long)cmd.TextureId;
+                if (texture >= RynthCore.HostUi.HostIcons.FirstId && !_iconsSent.Contains(texture)) _iconsDue.Add(texture);
+                Put(texture);
                 Put(cmd.VtxOffset);
                 Put(cmd.IdxOffset);
                 Put(cmd.ElemCount);
@@ -370,6 +372,7 @@ internal sealed unsafe class RemoteUi : IDisposable
             lists++;
         }
         BinaryPrimitives.WriteUInt32LittleEndian(_buffer.AsSpan(listsAt), lists);
+        SendIcons();
 
         // Same picture and same wants as the last one: nothing to say.
         ReadOnlySpan<byte> body = _buffer.AsSpan(4, _length - 4);
@@ -379,6 +382,28 @@ internal sealed unsafe class RemoteUi : IDisposable
         _previousLength = body.Length;
         BinaryPrimitives.WriteUInt32LittleEndian(_buffer, ++_sequence);
         _link.Send(Frames.UiFrame, _buffer.AsSpan(0, _length));
+    }
+
+    // Icons (HostIcons) this client has been sent, and those the frame being built uses for the first time.
+    private readonly HashSet<ulong> _iconsSent = new();
+    private readonly List<ulong> _iconsDue = new();
+
+    /// <summary>Each icon the frame uses for the first time goes to the client before the frame (UI_TEXTURE, op 1).</summary>
+    private void SendIcons()
+    {
+        foreach (ulong id in _iconsDue)
+        {
+            if (!_iconsSent.Add(id)) continue;
+            if (!RynthCore.HostUi.HostIcons.TryRgba(id, out int w, out int h, out byte[] rgba) || rgba.Length != w * h * 4) continue;
+            var body = new byte[13 + rgba.Length];
+            BinaryPrimitives.WriteUInt64LittleEndian(body, id);
+            body[8] = 1;
+            BinaryPrimitives.WriteUInt16LittleEndian(body.AsSpan(9), (ushort)w);
+            BinaryPrimitives.WriteUInt16LittleEndian(body.AsSpan(11), (ushort)h);
+            rgba.CopyTo(body.AsSpan(13));
+            _link.Send(Frames.UiTexture, body);
+        }
+        _iconsDue.Clear();
     }
 
     private void Ensure(int more)

@@ -54,12 +54,12 @@ namespace RynthCore.Engine.Compatibility
         public static bool IsOnMainThread() => RynthCore.HostUi.HostDashboard.InFrame;
     }
 
-    internal static class ClientHelperHooks
+    internal static partial class ClientHelperHooks
     {
         public static uint GetSelectedItemId() => HostBridge.SelectedObject();
     }
 
-    internal static class ClientObjectHooks
+    internal static partial class ClientObjectHooks
     {
         public static bool TryGetSnapshotName(uint objectId, out string name)
         {
@@ -75,6 +75,13 @@ namespace RynthCore.Engine.Compatibility
             return false;
         }
         public static bool TryGetObjectWcid(uint objectId, out uint wcid) { wcid = 0; return false; }
+
+        /// <summary>The Skills panel's numbers (PlayerProgressHooks.Prefetch), from rynth-host's world model.</summary>
+        internal static bool ReadPlayerProgressLive(PlayerProgress dst)
+        {
+            dst.Clear();
+            return HostBridge.ReadPlayerProgress(dst);
+        }
         public static bool TryGetObjectInstanceIdProperty(uint objectId, uint stype, out uint value) { value = 0; return false; }
     }
 }

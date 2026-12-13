@@ -3,9 +3,14 @@
 //  connects over the loopback address and its character gets these plugins.
 //
 //    rynth-host --plugin RynthCore.Plugin.RynthAi.dll [--plugin more.dll]
+//                  [--optional-plugin RynthCore.Plugin.RynthSort.dll]...
 //                  [--suite-dir DIR] [--port N] [--discovery FILE] [--ac-folder DIR]
 //                  [--command-prefix /word]... [--plugin-log]
 //
+//  --plugin         a plugin every client gets
+//  --optional-plugin a plugin a client gets only when it asks for it by name in its hello
+//                   ("plugins": ["RynthSort"]; the name is the file's without
+//                   "RynthCore.Plugin." and ".dll")
 //  --suite-dir      where the plugins keep their files (RYNTHSUITE_DIR);
 //                   default %LOCALAPPDATA%\RynthCore\link
 //  --discovery      where to write the port and token clients connect with;
@@ -24,6 +29,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         var plugins = new List<string>();
+        var optional = new List<string>();
         var prefixes = new List<string>();
         string suiteDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RynthCore", "link");
         string discovery = Frames.DefaultDiscoveryPath;
@@ -40,6 +46,7 @@ internal static class Program
             switch (a)
             {
                 case "--plugin": plugins.Add(Path.GetFullPath(v)); break;
+                case "--optional-plugin": optional.Add(Path.GetFullPath(v)); break;
                 case "--suite-dir": suiteDir = Path.GetFullPath(v); break;
                 case "--discovery": discovery = Path.GetFullPath(v); break;
                 case "--ac-folder": acFolder = v; break;
@@ -49,7 +56,7 @@ internal static class Program
             }
         }
         if (plugins.Count == 0) return Usage("name at least one --plugin");
-        foreach (string p in plugins)
+        foreach (string p in plugins.Concat(optional))
             if (!File.Exists(p)) return Usage($"no such plugin: {p}");
 
         Directory.CreateDirectory(suiteDir);
@@ -68,6 +75,8 @@ internal static class Program
         using var server = new AdapterServer(new AdapterServerOptions
         {
             Plugins = plugins,
+            OptionalPlugins = AdapterPlugins.ByName(optional),
+            Switches = new PluginSwitches(Path.Combine(suiteDir, "plugins-off.json")),   // what each player turned off (/rynth off)
             DiscoveryPath = discovery,
             Port = port,
             AcFolder = acFolder,
@@ -75,6 +84,8 @@ internal static class Program
             Log = line => Write(line, console: true),
             PluginLog = line => Write(line, showPluginLog || line.Contains("[host]", StringComparison.Ordinal)),
         });
+        if (optional.Count > 0)
+            Write($"optional plugins (a client asks for them by name): {string.Join(" ", optional.Select(AdapterPlugins.Name))}", console: true);
         Write($"waiting for a client on 127.0.0.1:{server.Port} (port and token in {discovery}). Ctrl+C stops.", console: true);
 
         while (!stop.IsSet)
@@ -89,7 +100,7 @@ internal static class Program
     private static int Usage(string problem)
     {
         Console.Error.WriteLine(problem);
-        Console.Error.WriteLine("usage: rynth-host --plugin FILE.dll [--plugin ...] [--suite-dir DIR] [--port N] [--discovery FILE] [--ac-folder DIR] [--command-prefix /word]... [--plugin-log]");
+        Console.Error.WriteLine("usage: rynth-host --plugin FILE.dll [--plugin ...] [--optional-plugin FILE.dll]... [--suite-dir DIR] [--port N] [--discovery FILE] [--ac-folder DIR] [--command-prefix /word]... [--plugin-log]");
         return 2;
     }
 }

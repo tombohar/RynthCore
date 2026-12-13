@@ -80,6 +80,8 @@ namespace RynthCore.Engine.ImGuiBackend
             public required PanelSpec Spec;
             public required Func<IImGuiPanel> Factory;
             public required string WindowId;
+            public string? DisplayTitle;   // the header text when it isn't the title (SetDisplayTitle)
+            public bool Dynamic;           // a script window (RegisterDynamic), removed with Unregister
             public IImGuiPanel? Instance;
             public bool Open, Placed, NeedsPlacement, BodyScrolls;
             public Vector2 Pos, Size;
@@ -124,6 +126,43 @@ namespace RynthCore.Engine.ImGuiBackend
             Order.Add(e);
         }
 
+        /// <summary>The header text of a panel whose title (its key) isn't what the player knows it by.</summary>
+        public static void SetDisplayTitle(string key, string displayTitle)
+        {
+            if (Entries.TryGetValue(key, out Entry? e)) e.DisplayTitle = displayTitle;
+        }
+
+        /// <summary>
+        /// A face registered at run time: a plugin's script window (UI/ScriptWindows). <paramref name="key"/> is the
+        /// panel key, <paramref name="displayTitle"/> what the header shows. Never replaces a fixed panel.
+        /// </summary>
+        public static void RegisterDynamic(string key, string displayTitle, PanelSpec spec, Func<IImGuiPanel> factory)
+        {
+            if (Entries.TryGetValue(key, out Entry? e))
+            {
+                if (!e.Dynamic) return;
+                e.DisplayTitle = displayTitle;
+                e.Spec = spec;
+                e.Factory = factory;
+                return;
+            }
+            e = new Entry { Title = key, Spec = spec, Factory = factory, WindowId = key + "##rc_panel", DisplayTitle = displayTitle, Dynamic = true };
+            Entries[key] = e;
+            Order.Add(e);
+        }
+
+        /// <summary>Removes a face added with <see cref="RegisterDynamic"/> (it closes first).</summary>
+        public static void Unregister(string key)
+        {
+            if (!Entries.TryGetValue(key, out Entry? e) || !e.Dynamic) return;
+            Close(key);
+            Entries.Remove(key);
+            Order.Remove(e);
+        }
+
+        /// <summary>Opening and closing take effect at once here, so nothing is ever between the two.</summary>
+        public static bool IsTransitioning(string title) => false;
+
         public static bool HasFace(string title) => Entries.ContainsKey(title);
 
         public static bool IsOpen(string title) => Entries.TryGetValue(title, out Entry? e) && e.Open;
@@ -132,6 +171,8 @@ namespace RynthCore.Engine.ImGuiBackend
         {
             if (!Entries.TryGetValue(title, out Entry? e) || e.Open) return;
             e.Open = true;
+            // Back where it was, at its size: the ImGui context may be another client's since it closed.
+            if (e.Placed) e.NeedsPlacement = true;
             e.Failures = 0;
             e.Error = null;
             try
@@ -236,6 +277,7 @@ namespace RynthCore.Engine.ImGuiBackend
         internal static void DrawAll()
         {
             float s = PlacementScale();
+            Panels.OracleSkillsEmbed.Sweep(Environment.TickCount64);   // Oracle's Skills embed that stopped drawing
             foreach (Entry e in Order.ToArray())
                 if (e.Open) DrawPanel(e, s);
         }
@@ -419,8 +461,9 @@ namespace RynthCore.Engine.ImGuiBackend
             ImDrawListPtr dl = ImGui.GetWindowDrawList();
             dl.AddRectFilled(origin, origin + new Vector2(w, h), RynthTheme.PanelHeader, entry.Spec.Rounding, ImDrawFlags.RoundCornersTop);
             ImGui.PushFont(ImGuiFonts.Get(UiFont.UiBold11));
-            Vector2 text = ImGui.CalcTextSize(entry.Title);
-            dl.AddText(origin + new Vector2(8 * s, (h - text.Y) * 0.5f), RynthTheme.Text, entry.Title);
+            string shown = entry.DisplayTitle ?? entry.Title;
+            Vector2 text = ImGui.CalcTextSize(shown);
+            dl.AddText(origin + new Vector2(8 * s, (h - text.Y) * 0.5f), RynthTheme.Text, shown);
             ImGui.PopFont();
 
             float btn = 20f * s;
@@ -502,6 +545,8 @@ namespace RynthCore.Engine.ImGuiBackend
         public static void Close(string title) { }
         public static void ReplaceFontAtlas(IntPtr oldAtlas, IntPtr newAtlas) { }
         public static void RequestGather(Action<string, bool> reply) => reply("No pop-outs in RynthHost: every window is in the game window.", true);
+        /// <summary>The frame number script windows stamp their events with: the one ImGui context's.</summary>
+        public static int FrameNumber => ImGui.GetCurrentContext() != IntPtr.Zero ? ImGui.GetFrameCount() : 0;
     }
 
     internal static class Win32Backend
@@ -555,13 +600,3 @@ namespace RynthCore.Engine.UI
     }
 }
 
-namespace RynthCore.Engine.UI.ScriptWindows
-{
-    /// <summary>No script (Lua) windows in rynth-host yet.</summary>
-    internal static class ScriptWindowRegistry
-    {
-        public static bool Has(string key) => false;
-        public static bool IsOpen(string key) => false;
-        public static bool PlayerSetVisible(string key, bool visible) => false;
-    }
-}

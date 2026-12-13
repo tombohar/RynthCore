@@ -48,6 +48,12 @@ public sealed class WorldState
     /// <summary>An identify reply arrived (object, success).</summary>
     public event Action<uint, bool>? Identified;
     public event Action<Enchantment>? EnchantmentAdded;
+    /// <summary>
+    /// Every game event (0xF7B0), raw: its event type and the payload after it, before this state applies it.
+    /// For state kept beside the world (trade, vendor, salvage panel: Host/HostContext.*.cs). Don't keep the span.
+    /// </summary>
+    public event GameEventHandler? GameEvent;
+    public delegate void GameEventHandler(uint eventType, ReadOnlySpan<byte> body);
     public event Action<ushort>? EnchantmentRemoved;
     public event Action<string>? TransientMessage;
     public event Action? PlayerDescribed;
@@ -277,6 +283,7 @@ public sealed class WorldState
     private void ApplyEvent(ServerMessage msg, long now)
     {
         ReadOnlySpan<byte> e = msg.EventBody;
+        GameEvent?.Invoke(msg.EventType, e);
         var r = new NetReader(e);
         switch (msg.EventType)
         {

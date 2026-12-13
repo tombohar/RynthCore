@@ -73,6 +73,9 @@ public abstract class GameSession
     /// <summary>Sends a game action (type + payload; the sequence number is the sender's).</summary>
     protected abstract void SendAction(uint type, ReadOnlySpan<byte> payload);
 
+    /// <summary>A game action built elsewhere (an adapter relay, the trade and vendor calls), numbered like our own.</summary>
+    public void SendGameAction(uint type, ReadOnlySpan<byte> payload) => SendAction(type, payload);
+
     public void Use(uint obj) => SendAction(ActionType.Use, GameActions.Use(obj));
     public void UseOn(uint source, uint target) => SendAction(ActionType.UseWithTarget, GameActions.UseWithTarget(source, target));
     public void Identify(uint obj) => SendAction(ActionType.IdentifyObject, GameActions.Identify(obj));

@@ -36,38 +36,13 @@ namespace RynthCore.Engine.ImGuiBackend.Panels
 
     internal static class WorldMapFace { public const string Title = "World Map"; }
 
-    internal static class SkillsFace
-    {
-        public const string Title = "Skills";
-        public static void ShowProgression() => UI.PanelRouter.Toggle(Title);
-        public static void RequestTab(int tab) { }
-    }
 
-    internal static class DamageFace { public const string Title = "Damage"; }
 
-    internal static class DamageDetailFace
-    {
-        public const string Title = "Monster Detail";
-        public static void Show(uint wcid, string name) => ImGuiPanelHost.Open(Title);
-    }
 
-    internal static class InventoryFace
-    {
-        public const string Title = "Inventory";
-        internal const string UseAcBagsTip =
-            "Close this window and open the game's own inventory (its backpack, as AC's backpack button or key does).\n" +
-            "RynthCore never hides AC's bags: this window is an extra one. Open it again from the RynthCore bar or /rc inv.";
-        internal static (bool Ok, string Message) UseAcBags() => (false, "The inventory window is RynthCore's (in the game client).");
-    }
-
-    internal static class ItemCountFace { public const string Title = "Item Count"; }
-
-    internal static class ItemToolFace { public const string Title = "Item Tool"; }
-
-    internal static class SpellBarFace { public const string Title = "Spell Bar"; }
 
     internal static class LootWindowFace
     {
+        public const string Title = "Loot Window";
         internal const string HideTip = "Hide AC's loot window while the Rynth loot window shows (RynthCore, in the game client).";
         internal const string EnableTip = "The Rynth loot window (RynthCore, in the game client).";
     }
@@ -103,13 +78,6 @@ namespace RynthCore.Engine.ImGuiBackend.Panels
         public static void LaunchExternal(string? path) => UI.PanelRouter.Toggle(Title);
 
         internal static void AskLootWhy() => RynthAiCommands.ApplyRemoteCommand("lootwhy", "show");
-    }
-
-    internal static class OracleSkillsEmbed
-    {
-        public const string OraclePanelKeyFragment = "RynthOracle/Oracle";
-        public static int ActiveTab => 0;
-        public static bool TabsAvailable(bool oracleWindowRegistered) => false;
     }
 
     /// <summary>The Hotkeys settings row: hotkeys are the engine's (per PC, hotkeys.txt), not rynth-host's.</summary>
