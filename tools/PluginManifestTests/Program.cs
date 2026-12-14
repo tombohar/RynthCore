@@ -62,6 +62,7 @@ internal static class Program
             Run(nameof(WebPanelFieldsAppended), WebPanelFieldsAppended);
             Run(nameof(CameraFieldAppended), CameraFieldAppended);
             Run(nameof(PlayerPickFieldsAppended), PlayerPickFieldsAppended);
+            Run(nameof(ClientDataFolderAppended), ClientDataFolderAppended);
             Run(nameof(WebPanelStructsMatch), WebPanelStructsMatch);
             Run(nameof(WebPanelCodesMatch), WebPanelCodesMatch);
             Run(nameof(HasWebPanel_FalseOnOldOrPartialTable), HasWebPanel_FalseOnOldOrPartialTable);
@@ -611,8 +612,8 @@ internal static class Program
             prev = slot;
         }
         // v99's CameraActionFn and v100's two follow the four (see CameraFieldAppended, PlayerPickFieldsAppended).
-        Eq(typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).SkipLast(7).Last(), "GetMonsterHealthFn", "engine table: GetMonsterHealthFn precedes the four");
-        Eq(typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).SkipLast(7).Last(), "GetMonsterHealthFn", "SDK table: GetMonsterHealthFn precedes the four");
+        Eq(typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).SkipLast(8).Last(), "GetMonsterHealthFn", "engine table: GetMonsterHealthFn precedes the four");
+        Eq(typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).SkipLast(8).Last(), "GetMonsterHealthFn", "SDK table: GetMonsterHealthFn precedes the four");
     }
 
     // v99: CameraActionFn is appended right after v94's WebPanelGetStateFn, on both sides (v100's two follow it).
@@ -622,8 +623,8 @@ internal static class Program
            (int)Marshal.OffsetOf<RynthCore.Engine.Plugins.RynthCoreAPI>("WebPanelGetStateFn") + IntPtr.Size, "engine CameraActionFn right after WebPanelGetStateFn");
         Eq((int)Marshal.OffsetOf<RynthCore.PluginSdk.RynthCoreApiNative>("CameraActionFn"),
            (int)Marshal.OffsetOf<RynthCore.PluginSdk.RynthCoreApiNative>("WebPanelGetStateFn") + IntPtr.Size, "SDK CameraActionFn right after WebPanelGetStateFn");
-        Eq(typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).SkipLast(2).Last(), "CameraActionFn", "engine table: CameraActionFn before v100's two");
-        Eq(typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).SkipLast(2).Last(), "CameraActionFn", "SDK table: CameraActionFn before v100's two");
+        Eq(typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).SkipLast(3).Last(), "CameraActionFn", "engine table: CameraActionFn before v100's two and v102's one");
+        Eq(typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).SkipLast(3).Last(), "CameraActionFn", "SDK table: CameraActionFn before v100's two and v102's one");
     }
 
     // v100: GetPlayerPickFn and GetCreatureAttributesFn are appended right after v99's CameraActionFn and end the table.
@@ -638,8 +639,20 @@ internal static class Program
                (int)Marshal.OffsetOf<RynthCore.PluginSdk.RynthCoreApiNative>(prev) + IntPtr.Size, "SDK " + slot + " right after " + prev);
             prev = slot;
         }
-        Eq(typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).Last(), "GetCreatureAttributesFn", "engine table ends with GetCreatureAttributesFn");
-        Eq(typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).Last(), "GetCreatureAttributesFn", "SDK table ends with GetCreatureAttributesFn");
+        Eq(typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).SkipLast(1).Last(), "GetCreatureAttributesFn", "engine table: GetCreatureAttributesFn before v102's slot");
+        Eq(typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).SkipLast(1).Last(), "GetCreatureAttributesFn", "SDK table: GetCreatureAttributesFn before v102's slot");
+    }
+
+    // v102: GetClientDataFolderFn is appended right after v100's GetCreatureAttributesFn and ends the table.
+    private static void ClientDataFolderAppended()
+    {
+        Eq((int)Marshal.OffsetOf<RynthCore.Engine.Plugins.RynthCoreAPI>("GetClientDataFolderFn"),
+           (int)Marshal.OffsetOf<RynthCore.Engine.Plugins.RynthCoreAPI>("GetCreatureAttributesFn") + IntPtr.Size, "engine GetClientDataFolderFn right after GetCreatureAttributesFn");
+        Eq((int)Marshal.OffsetOf<RynthCore.PluginSdk.RynthCoreApiNative>("GetClientDataFolderFn"),
+           (int)Marshal.OffsetOf<RynthCore.PluginSdk.RynthCoreApiNative>("GetCreatureAttributesFn") + IntPtr.Size, "SDK GetClientDataFolderFn right after GetCreatureAttributesFn");
+        Eq(typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).Last(), "GetClientDataFolderFn", "engine table ends with GetClientDataFolderFn");
+        Eq(typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).Last(), "GetClientDataFolderFn", "SDK table ends with GetClientDataFolderFn");
+        Eq(RynthCore.Engine.Plugins.PluginContractVersion.Current, 102u, "API version 102");
     }
 
     private static void StructMirror(Type engine, Type sdk, int size)
@@ -788,11 +801,11 @@ internal static class Program
         Eq(RynthCore.PluginSdk.TrainingInfoFlags.Busy, RynthCore.Engine.Plugins.TrainingInfoFlags.Busy, "info flag bits");
         Eq(RynthCore.PluginSdk.TrainingEntryFlags.Trainable, RynthCore.Engine.Plugins.TrainingEntryFlags.Trainable, "entry flag bits");
         // The three v79 slots follow v78's, then v80's two and v81's GetMergeStackResultFn (v82-v91 follow:
-        // eleven slots to v89, then v90's thirteen, v91's two, v93's one, v94's four, v99's one and v100's two).
-        var names = typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).SkipLast(34).TakeLast(6).ToArray();
+        // eleven slots to v89, then v90's thirteen, v91's two, v93's one, v94's four, v99's one, v100's two and v102's one).
+        var names = typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).SkipLast(35).TakeLast(6).ToArray();
         Check(names.SequenceEqual(new[] { "GetTrainingInfoFn", "RaiseFn", "TrainSkillFn", "GetContainerOrderFn", "PutItemInContainerFn", "GetMergeStackResultFn" }),
             "v79, v80 then v81 slots last: " + string.Join(",", names));
-        var sdkNames = typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).SkipLast(34).TakeLast(6).ToArray();
+        var sdkNames = typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).SkipLast(35).TakeLast(6).ToArray();
         Check(sdkNames.SequenceEqual(names), "SDK v79, v80 and v81 slots in the same order");
     }
 
@@ -803,7 +816,12 @@ internal static class Program
     {
         var all = typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).ToArray();
         var sdkAll = typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).ToArray();
-        // v100: GetPlayerPickFn and GetCreatureAttributesFn end the table; the checks after them are on the table before.
+        // v102: GetClientDataFolderFn ends the table; the checks after it are on the table before.
+        Check(all.Last() == "GetClientDataFolderFn", "v102 slot last: " + all.Last());
+        Check(sdkAll.Last() == "GetClientDataFolderFn", "SDK v102 slot last: " + sdkAll.Last());
+        all = all.SkipLast(1).ToArray();
+        sdkAll = sdkAll.SkipLast(1).ToArray();
+        // v100: GetPlayerPickFn and GetCreatureAttributesFn come before it; the checks after them are on the table before.
         string[] v100 = { "GetPlayerPickFn", "GetCreatureAttributesFn" };
         Check(all.TakeLast(v100.Length).SequenceEqual(v100), "v100 slots last: " + string.Join(",", all.TakeLast(v100.Length)));
         Check(sdkAll.TakeLast(v100.Length).SequenceEqual(v100), "SDK v100 slots last: " + string.Join(",", sdkAll.TakeLast(v100.Length)));

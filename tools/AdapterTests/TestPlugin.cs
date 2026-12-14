@@ -114,6 +114,7 @@ public static unsafe class TestPlugin
             "select" => $"select {_host.SelectItem(Hex(2))}",
             "selected" => $"selected {_host.GetSelectedItemId():X8}",
             "stats" => $"stats creates={_creates} logins={_logins} up={_busyUp} down={_busyDown} history={_sawHistoryChat}",
+            "datdir" => $"datdir {(_host.HasClientDataFolder ? _host.GetClientDataFolder() : "none")}",
             "shapes" => $"shapes {_lines = (int)Number(2)}",
             "w2s" => _host.WorldToScreen(Number(2), Number(3), Number(4), out float sx, out float sy)
                 ? string.Create(CultureInfo.InvariantCulture, $"w2s {sx:F0} {sy:F0}") : "w2s none",

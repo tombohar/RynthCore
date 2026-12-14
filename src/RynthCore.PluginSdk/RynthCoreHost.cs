@@ -1994,6 +1994,30 @@ public readonly unsafe struct RynthCoreHost
         return ok == 1;
     }
 
+    /// <summary>v102: <see cref="GetClientDataFolder"/>. True only on a host at API 102 or newer that fills it.</summary>
+    public bool HasClientDataFolder => _api.Version >= 102 && _api.GetClientDataFolderFn != IntPtr.Zero;
+
+    /// <summary>
+    /// v102: the folder holding the client's .dat files (client_portal.dat, client_cell_1.dat). In the game that is
+    /// acclient.exe's folder; in rynth-host the folder the link client named (datDir), else rynth-host's --ac-folder or
+    /// the default install. "" when unknown or on an older host: then fall back to your own search. Any thread.
+    /// </summary>
+    public string GetClientDataFolder()
+    {
+        if (!HasClientDataFolder) return string.Empty;
+        var fn = (delegate* unmanaged[Cdecl]<byte*, int, int>)_api.GetClientDataFolderFn;
+        byte[] buffer = new byte[520];
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            int needed;
+            fixed (byte* b = buffer) needed = fn(b, buffer.Length);
+            if (needed <= 0) return string.Empty;
+            if (needed < buffer.Length) return System.Text.Encoding.UTF8.GetString(buffer, 0, needed);
+            buffer = new byte[needed + 1];
+        }
+        return string.Empty;
+    }
+
     // ── v94: a web panel over the game window (number provisional) ───────────
 
     /// <summary>

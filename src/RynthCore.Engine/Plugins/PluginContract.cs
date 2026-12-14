@@ -1114,6 +1114,12 @@ internal struct RynthCoreAPI
     /// and the profile's enchantment bits (low 9: enchanted, bits 16..24: upward). 1 known, 0 none (never assessed,
     /// or only failed rolls). Any thread. Requires API v100+.</summary>
     public IntPtr GetCreatureAttributesFn;
+
+    /// <summary>Function pointer: int GetClientDataFolder(byte* buffer, int length)
+    /// The folder holding the client's .dat files, UTF-8 and NUL-terminated in buffer (cut to fit); returns the
+    /// bytes the whole path needs (without the NUL), 0 when unknown. The engine answers acclient.exe's folder.
+    /// Any thread. Requires API v102+.</summary>
+    public IntPtr GetClientDataFolderFn;
 }
 
 /// <summary>v94 WebPanelOpen argument (Pack 4; 48 bytes on x86). Mirrors RynthCore.PluginSdk/WebPanelTypes.cs.</summary>
@@ -2050,6 +2056,9 @@ internal unsafe delegate int GetPlayerPickCallbackDelegate(uint* objectId, uint*
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal unsafe delegate int GetCreatureAttributesCallbackDelegate(uint objectId, uint* values, uint* enchantBits);
+
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal unsafe delegate int GetClientDataFolderCallbackDelegate(byte* buffer, int length);
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal unsafe delegate uint VendorBuyCallbackDelegate(uint vendorId, VendorTradeEntryNative* entries, int count);

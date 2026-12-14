@@ -20,7 +20,11 @@ namespace RynthCore.Headless.Host;
 
 internal static unsafe partial class HostApi
 {
-    public const uint ApiVersion = 92;
+    // The version plugins are told. Each change between 92 and 102 is either a slot this host leaves empty (the table is
+    // zeroed, and the SDK's Has* checks the slot too: v93 monster health, v94 web panel, v99 camera, v100 pick and
+    // attributes) or one a plugin can't tell apart here (v95 barMenu, v98 LootSdk, v101 the Appraise hotkey; v97's
+    // sticky confirmation flag is refused as bad arguments, as by an engine before v97). v102: GetClientDataFolder.
+    public const uint ApiVersion = 102;
 
     // Client hook flags the engine reports (bits 0..16); everything this host implements.
     private const uint AllClientHooks = 0x1FFFF;
@@ -57,8 +61,33 @@ internal static unsafe partial class HostApi
 
     // ── core ────────────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// v102: the folder with the client's .dat files: the one this connection's client named in HELLO (datDir), else
+    /// --ac-folder, else the default install (HostContext.DatFolder, as HostIcons uses). UTF-8, cut to fit; the bytes
+    /// the path needs, 0 when there is none.
+    /// </summary>
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int GetClientDataFolder(byte* buffer, int length)
+    {
+        try
+        {
+            string? folder = Ctx?.DatFolder;
+            if (string.IsNullOrEmpty(folder)) return 0;
+            byte[] bytes = System.Text.Encoding.UTF8.GetBytes(folder);
+            if (buffer != null && length > 0)
+            {
+                int n = Math.Min(bytes.Length, length - 1);
+                new ReadOnlySpan<byte>(bytes, 0, n).CopyTo(new Span<byte>(buffer, n));
+                buffer[n] = 0;
+            }
+            return bytes.Length;
+        }
+        catch { return 0; }
+    }
+
     private static void FillCore(RynthCoreApiNative* api)
     {
+        api->GetClientDataFolderFn = (IntPtr)(delegate* unmanaged[Cdecl]<byte*, int, int>)&GetClientDataFolder;
         api->LogFn = (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, void>)&Log;
         api->ProbeClientHooksFn = (IntPtr)(delegate* unmanaged[Cdecl]<void>)&Nop;
         api->GetClientHookFlagsFn = (IntPtr)(delegate* unmanaged[Cdecl]<uint>)&GetClientHookFlags;

@@ -57,6 +57,7 @@ internal static class Program
                 Run("the Inventory, Item Count and Spell Bar windows, from the character", InventoryWindow);
                 Run("the headless client", HeadlessClient);
                 Run("shapes in the world (draw3d)", ShapesInTheWorld);
+                Run("the client's data folder (v102)", ClientDataFolder);
                 if (Environment.GetEnvironmentVariable("RYNTH_ADAPTER_PLUGIN") is { Length: > 0 } real)
                     Run("a real plugin", () => RealPlugin(real));
                 if (Environment.GetEnvironmentVariable("RYNTH_ADAPTER_SUITE") is { Length: > 0 } suite)
@@ -441,6 +442,33 @@ internal static class Program
         finally
         {
             server.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// A plugin asks where the client's .dat files are (GetClientDataFolder, v102) and gets the folder the client
+    /// named in HELLO's datDir, as HostIcons uses it; one without a portal dat isn't taken.
+    /// </summary>
+    private static void ClientDataFolder()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "rynth-datdir-" + Guid.NewGuid().ToString("N")[..8], "Asheron's Call");
+        Directory.CreateDirectory(dir);
+        File.WriteAllBytes(Path.Combine(dir, "client_portal.dat"), Array.Empty<byte>());
+        (List<byte[]> messages, ClientSession source) = Replay();
+        var client = new Recorder();
+        var server = NewServer(new List<string>());
+        using LinkClient link = LinkClient.Connect(client, "AdapterTests", "testaccount", dir, new[] { "move" }, PortFile);
+        void Tick() { server.Tick(); link.Poll(); }
+        try
+        {
+            T.Check(Until(() => link.Ready, Tick), "connected");
+            LogIn(server, link, messages, source, Tick);
+            Say(link, client, "/ra datdir", $"datdir {dir}", Tick);
+        }
+        finally
+        {
+            server.Dispose();
+            try { Directory.Delete(Path.GetDirectoryName(dir)!, true); } catch { }
         }
     }
 
@@ -1420,6 +1448,15 @@ internal static class Program
                 PluginHost.Plugin? p = running.FirstOrDefault(r => r.Name == name);
                 T.Check(p is { Failed: false, Initialized: true }, $"{name} started ({p?.FailReason ?? "not loaded"})");
             }
+            // RynthVision reads the terrain from the client's dats: the host's folder (API v102), not rynth-host's own.
+            if (RynthCore.Headless.Dat.DatFile.FindAcFolder() != null && optional.ContainsKey("RynthVision"))
+            {
+                for (int i = 0; i < 10 && !log.Any(l => l.Contains("[RynthVision] Terrain data")); i++) For(1);
+                T.Check(log.Any(l => l.Contains("[RynthVision] Terrain data ready")),
+                    "RynthVision finds the client's dats through the host (" +
+                    (log.LastOrDefault(l => l.Contains("[RynthVision] Terrain data")) ?? "no terrain line") + ")");
+            }
+            else T.Info("no AC install here: RynthVision's terrain isn't checked");
             T.Check(relay.Rynth.Plugins.Count == running.Count, $"the client is told what runs ({string.Join(",", relay.Rynth.Plugins)})");
             T.Check(relay.Rynth.CommandPrefixes.Contains("/rsort") && relay.Rynth.CommandPrefixes.Contains("/lua"),
                 $"and the words its plugins answer to ({string.Join(" ", relay.Rynth.CommandPrefixes)})");

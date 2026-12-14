@@ -97,5 +97,15 @@ internal static class PluginContractVersion
     /// <summary>The API version with GetPlayerPick and GetCreatureAttributes.</summary>
     public const uint PlayerPick = 100;
 
-    public const uint Current = 100;
+    // v101 is the Appraise hotkey (no table change; release 2026.12.13.1).
+    // v102: GetClientDataFolder(buffer, length) -> bytes: the folder holding the client's .dat files (client_portal.dat,
+    //      client_cell_1.dat), UTF-8. The engine answers acclient.exe's own folder; rynth-host the folder its link client
+    //      named in HELLO's datDir (else --ac-folder, else the default install). For plugins that read the dats
+    //      themselves (RynthVision's terrain, RynthAi's line of sight and spell components), which used to take the
+    //      running program's folder: right in acclient.exe, wrong in rynth-host (2026-12-14). The SDK's
+    //      HasClientDataFolder / GetClientDataFolder. PROVISIONAL: whichever branch merges second renumbers.
+    /// <summary>The API version with GetClientDataFolder.</summary>
+    public const uint ClientDataFolder = 102;
+
+    public const uint Current = 102;
 }
