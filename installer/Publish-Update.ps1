@@ -307,7 +307,7 @@ if ($SkipTests) {
 # engine checks at load and what the launcher's EngineBlocker holds updates by. This used to force
 # -p:RynthPluginMinEngineApi=88 on every plugin, a constant that offered plugins calling v89 SDK
 # members to API-88 cores (structural audit 2026-10-21, F5 / #7).
-$suitePlugins = "RynthChat", "RynthTracker", "RynthNav", "RynthVision", "RynthLua", "RynthOracle", "RynthInventory", "RynthSort", "RynthNet", "RynthDefective"
+$suitePlugins = "RynthChat", "RynthTracker", "RynthNav", "RynthVision", "RynthLua", "RynthOracle", "RynthInventory", "RynthSort", "RynthNet", "RynthDefective", "EhRadar"
 # Server plugins (the RynthServers repository since 2026-10-21; ServerPack is SilentKelpie's): one per
 # game server, each loaded by the engine only for its own server. They go in the feed only, so the
 # launcher offers each one on its Server plugins tab for the player to install; not in
@@ -418,6 +418,7 @@ Extract this zip into C:\Games - it creates:
   C:\Games\RynthSuite\RynthNav\      RynthNav plugin
   C:\Games\RynthSuite\RynthTracker\  RynthTracker plugin
   C:\Games\RynthSuite\RynthVision\   RynthVision plugin
+  C:\Games\RynthSuite\EhRadar\       EhRadar plugin (a round radar that is also the map; EmpyreanHand's)
   C:\Games\RynthSuite\RynthLua\      RynthLua plugin (Lua scripting; was part of RynthAi)
   C:\Games\RynthSuite\RynthOracle\   RynthOracle plugin (quests, character, titles; based on Oracle of Dereth by Advis Eveldan)
   C:\Games\RynthSuite\RynthInventory\ RynthInventory plugin (search every character's items)
@@ -563,6 +564,7 @@ $pluginDescriptions = @{
     RynthThreads   = "DreamWeave only: records Fragment Press results and works out what each component brings."
     RynthNet       = "Links your characters on this PC: broadcast commands (/ub bc), shared vitals and the Characters panel."
     RynthDefective = "A shortcut bar with AC's own keys, buttons for AC's panels and the Selection, in place of the retail toolbar."
+    EhRadar        = "A round radar that is also the map: monsters, players, doors and portals, dungeon floors, day/night and a gold arrow to coordinates you post."
 }
 # Plugin manifests (embedded in each DLL by the SDK's build targets): each plugin's minEngineApi
 # goes into its feed entry, and the core entry says its engine's API ("engineApi"), so launchers

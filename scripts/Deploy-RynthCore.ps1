@@ -80,6 +80,7 @@ $rynthVisionSourceRoot = Join-Path $pluginSourceRoot "RynthCore.Plugin.RynthVisi
 $rynthTrackerSourceRoot = Join-Path $pluginSourceRoot "RynthCore.Plugin.RynthTracker"
 $rynthNavSourceRoot    = Join-Path $pluginSourceRoot "RynthCore.Plugin.RynthNav"
 $rynthLuaSourceRoot    = Join-Path $pluginSourceRoot "RynthCore.Plugin.RynthLua"
+$ehRadarSourceRoot     = Join-Path $pluginSourceRoot "RynthCore.Plugin.EhRadar"
 $pluginProjects = @(
     @{
         Project    = Join-Path $rynthAiSourceRoot "RynthCore.Plugin.RynthAi.csproj"
@@ -122,6 +123,13 @@ $pluginProjects = @(
         Publish    = Join-Path $rynthLuaSourceRoot "bin\Release\net10.0-windows\win-x86\publish"
         DllName    = "RynthCore.Plugin.RynthLua.dll"
         DestSubdir = "RynthLua"
+    },
+    # EhRadar (2026-12-15): EmpyreanHand's round radar. Publishes straight to its deploy home via <PublishDir>, like RynthVision.
+    @{
+        Project    = Join-Path $ehRadarSourceRoot "RynthCore.Plugin.EhRadar.csproj"
+        Publish    = Join-Path $PluginsDestination "EhRadar"
+        DllName    = "RynthCore.Plugin.EhRadar.dll"
+        DestSubdir = "EhRadar"
     }
 )
 
