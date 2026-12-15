@@ -104,6 +104,7 @@ internal static class ViewObjectContentsHooks
             return;
 
         ClientHelperHooks.NotifyViewObjectContents(objectId);
+        LootWindowCloseProbe.NoteContainerOpened(objectId);
         try { GroundContentsRelease.OnViewContents(objectId); } catch { }
 
         int count = Interlocked.Increment(ref _viewDispatchCount);

@@ -28,11 +28,27 @@ internal static class Program
         CopyCut();
         SelectAll();
         Edges();
+        ClickOff();
 
         Console.WriteLine();
         Console.WriteLine($"{_checks - _failed}/{_checks} checks passed.");
         Console.WriteLine(_failed == 0 ? "ALL CHAT INPUT TESTS PASSED." : $"{_failed} FAILED.");
         return _failed == 0 ? 0 : 1;
+    }
+
+    // ── clicking off the chat while typing (ChatClickOff.cs) ───────────────
+
+    private static void ClickOff()
+    {
+        Case("a click off the chat ends typing");
+        // (typing, clicked, overUi, overChat, overNameplate)
+        Check(ChatClickOff.Ends(true, true, true, false, false), "a click on another RynthCore window ends it");
+        Check(!ChatClickOff.Ends(true, true, true, true, false), "a click on a chat window (or its popup) keeps it");
+        Check(ChatClickOff.Ends(true, true, false, false, true), "a click on a monster nameplate ends it");
+        Check(!ChatClickOff.Ends(true, true, true, true, true), "a chat window over a nameplate keeps it");
+        Check(!ChatClickOff.Ends(true, true, false, false, false), "a click on the game is the WndProc's, not this rule's");
+        Check(!ChatClickOff.Ends(true, false, true, false, true), "no click: typing goes on");
+        Check(!ChatClickOff.Ends(false, true, true, false, true), "not typing: nothing to end");
     }
 
     // ── notation ────────────────────────────────────────────────────────────

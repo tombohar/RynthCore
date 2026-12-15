@@ -6,8 +6,8 @@
 //  of the whole copy (RynthAi saves it to the profile). A newer fetch replaces
 //  the copy unless a control is being typed in or dragged.
 //
-//  Also the number-box rows (label | box) and gem rows the Main tab draws for
-//  schema rows. AC's render thread only.
+//  Also the number-box rows (label | box, or label over box) and toggle-light
+//  rows the Options and Vitals tabs draw for schema rows. AC's render thread only.
 // ============================================================================
 
 using System;
@@ -66,6 +66,15 @@ internal sealed class ClassicSettings
 
     public double Get(SettingRow row) => _data != null && row.Get != null ? row.Get(_data) : 0;
 
+    /// <summary>Changes the copy with <paramref name="change"/> and saves it whole (for a value no single row sets).</summary>
+    public void Edit(Action<RynthAiSettings> change)
+    {
+        Sync(force: true);
+        if (_data == null) return;
+        change(_data);
+        SettingsCommands.Save(_data.Clone());
+    }
+
     /// <summary>A schema row by its Settings label; null when the schema doesn't have it (left out of the tab).</summary>
     public static SettingRow? Row(string label)
     {
@@ -92,7 +101,64 @@ internal sealed class ClassicSettings
         public bool IsInt => Setting?.Kind == SettingKind.Int;
     }
 
-    /// <summary>Draws a number row (h retail px high); true while it's typed in.</summary>
+    /// <summary>
+    /// Draws a number setting as its label over its box (the Options tab's first column): the label
+    /// <paramref name="labelH"/> high, the 17 px box under it, <paramref name="boxW"/> wide. True while it's typed in.
+    /// </summary>
+    public bool DrawNumberStacked(NumberRow r, Vector2 pos, float boxW, float labelH = 15)
+    {
+        if (r.Setting == null || _data == null) return false;
+        var dl = ImGuiNET.ImGui.GetWindowDrawList();
+        SettingRow s = r.Setting;
+        bool usable = s.IsVisible(_data);
+        TextMid(dl, pos.X + Px(1), pos.Y, Px(labelH), r.Label, usable ? Text : Faint);
+        var boxPos = new Vector2(pos.X, pos.Y + Px(labelH));
+        if (!usable)
+        {
+            FieldFrame(dl, boxPos, boxPos + new Vector2(Px(boxW), Px(17)));
+            ImGuiNET.ImGui.SetCursorScreenPos(pos);
+            ImGuiNET.ImGui.InvisibleButton("##na_" + r.Label, new Vector2(Px(boxW), Px(labelH + 17)));
+            SafeImGui.SetItemTooltip(NeedsNewer);
+            return false;
+        }
+        double value = Math.Clamp(Get(s), s.Min, s.Max);
+        if (!r.Typing && r.Shown != value) Write(r, value);
+        ImGuiNET.ImGui.PushID(r.Label);
+        bool done = NumberBox("##n", r.Buffer, boxPos, Px(boxW), out bool active);
+        r.Typing = active;
+        SafeImGui.SetItemTooltip(s.Tooltip ?? r.Label);
+        ImGuiNET.ImGui.PopID();
+        if (done) Commit(r, s, value);
+        return r.Typing;
+    }
+
+    private void Commit(NumberRow r, SettingRow s, double value)
+    {
+        if (TryParse(r.Buffer, out double typed))
+        {
+            double v = Math.Clamp(r.IsInt ? Math.Round(typed) : typed, s.Min, s.Max);
+            Set(s, v);
+            Write(r, v);
+        }
+        else Write(r, value);   // bad input reverts
+    }
+
+    /// <summary>
+    /// A switch RynthAi doesn't have: its light dark and its label dim, not clickable, the tooltip saying so.
+    /// Keeps a familiar spot in the layout.
+    /// </summary>
+    public static void DrawUnavailable(string label, Vector2 pos, float w, string tip, float h = 18)
+    {
+        var dl = ImGuiNET.ImGui.GetWindowDrawList();
+        float rh = Px(h);
+        GemPicture(dl, new Vector2(pos.X + Px(3), pos.Y + (rh - Px(13)) * 0.5f), false);
+        TextClip(dl, pos.X + Px(21), pos.Y, rh, pos.X + w, label, Faint);
+        ImGuiNET.ImGui.SetCursorScreenPos(pos);
+        ImGuiNET.ImGui.InvisibleButton("##na_" + label, new Vector2(Math.Max(1, w), rh));
+        SafeImGui.SetItemTooltip(tip);
+    }
+
+    /// <summary>Draws a number row (h layout px high); true while it's typed in.</summary>
     public bool DrawNumber(NumberRow r, Vector2 pos, float w, float boxW = 40, float h = 20)
     {
         if (r.Setting == null || _data == null) return false;
@@ -117,20 +183,11 @@ internal sealed class ClassicSettings
         r.Typing = active;
         SafeImGui.SetItemTooltip(s.Tooltip ?? r.Label);
         ImGuiNET.ImGui.PopID();
-        if (done)
-        {
-            if (TryParse(r.Buffer, out double typed))
-            {
-                double v = Math.Clamp(r.IsInt ? Math.Round(typed) : typed, s.Min, s.Max);
-                Set(s, v);
-                Write(r, v);
-            }
-            else Write(r, value);   // bad input reverts
-        }
+        if (done) Commit(r, s, value);
         return r.Typing;
     }
 
-    /// <summary>Draws a schema bool row as a gem (h retail px high).</summary>
+    /// <summary>Draws a schema bool row as a toggle light (h layout px high).</summary>
     public void DrawGem(SettingRow? row, string label, Vector2 pos, float w, float h = 18)
     {
         if (row == null || _data == null) return;
@@ -144,6 +201,12 @@ internal sealed class ClassicSettings
             ImGuiNET.ImGui.SetCursorScreenPos(pos);
             ImGuiNET.ImGui.InvisibleButton("##na_" + label, new Vector2(Math.Max(1, w), rh));
             SafeImGui.SetItemTooltip(NeedsNewer);
+            return;
+        }
+        if (row.IsDisabled(_data))
+        {
+            // Greyed out and shown off while something else owns it (Auto Cram while RynthSort sorts).
+            DrawUnavailable(label, pos, w, row.DisabledTip ?? label, h);
             return;
         }
         bool on = Get(row) != 0;

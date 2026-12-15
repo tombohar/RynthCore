@@ -38,6 +38,8 @@ internal static class Program
         XpPerKill();
         CorpseTime();
         ShieldTaken();
+        WeaponUses();
+        ExpandedRows();
         Console.WriteLine($"DamageRowStatsTests: {_checks} checks, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
     }
@@ -210,5 +212,61 @@ internal static class Program
         Check(Row("{\"mstats\":{\"hsf\":-3,\"dsf\":50}}") == null, "negative hits read as 0");
         Eq(Row("{\"mstats\":{\"hsf\":2,\"dsf\":-50}}")!.Line(), "Hits taken: shield 0 avg (front 100%)", "negative damage read as 0");
         Check(Row("{\"mstats\":{\"hsf\":1.5,\"dsf\":50}}") == null, "fractional hits read as 0");
+    }
+
+    // ── Weapons used (DamageWeaponUse.cs): the "wuse" RynthAi writes on an expanded row ──
+
+    private static List<DamageWeaponUse>? Uses(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return DamageWeaponUse.Parse(doc.RootElement);
+    }
+
+    private static void WeaponUses()
+    {
+        Check(Uses("{\"wcid\":7,\"name\":\"Rampager\"}") == null, "no wuse: null (not asked for, or an older RynthAi)");
+        Check(Uses("{\"wuse\":{}}") == null, "wuse not an array: null");
+        var none = Uses("{\"wuse\":[]}");
+        Check(none != null && none.Count == 0, "an empty wuse: an empty list (nothing used yet)");
+
+        var u = Uses("{\"wuse\":[{\"id\":2147484674,\"weapon\":\"Sword\",\"hits\":2,\"misses\":0,\"sec\":8,\"secN\":1},"
+            + "{\"id\":2147484673,\"weapon\":\"Wand (Fire)\",\"hits\":41,\"misses\":9,\"sec\":12.44,\"secN\":6},"
+            + "{\"id\":2147484675,\"weapon\":\"\",\"hits\":1,\"misses\":3,\"sec\":-1,\"secN\":0}]}")!;
+        Eq(u.Count, 3, "three weapons");
+        Eq(string.Join(",", u.ConvertAll(x => x.Id)), "2147484674,2147484673,2147484675", "in RynthAi's order (best first)");
+        Eq((u[1].Hits, u[1].Misses, u[1].SecN), (41, 9, 6), "counts");
+        Eq(u[1].HitText, "82%", "hit % of hits + misses");
+        Eq(u[1].CountText, "(41/9)", "hits/misses");
+        Eq(u[1].SecText, "12.4 s", "sec/kill");
+        Eq(u[1].Name, "Wand (Fire)", "the plugin's name");
+        Eq(u[2].Name, "Weapon 2147484675", "no name: Weapon <id>");
+        Eq(u[2].Sec, -1.0, "sec -1: none timed");
+        Eq(u[2].SecText, "\u2014", "shown as a dash");
+        Eq(u[2].HitText, "25%", "1 of 4");
+
+        var odd = Uses("{\"wuse\":[{\"id\":0,\"weapon\":\"\"},{\"id\":-4,\"weapon\":\"Bow\",\"hits\":-2,\"misses\":\"x\",\"sec\":5,\"secN\":0},"
+            + "7,{\"id\":9,\"hits\":0,\"misses\":0}]}")!;
+        Eq(odd.Count, 2, "no id and no name: skipped; a number: skipped");
+        Eq((odd[0].Id, odd[0].Hits, odd[0].Misses), (0u, 0, 0), "a bad id and bad counts read as 0");
+        Eq(odd[0].Sec, -1.0, "a sec without timed kills is not shown");
+        Eq(odd[1].HitText, "\u2014", "no attacks: a dash");
+    }
+
+    private static void ExpandedRows()
+    {
+        Eq(DamageWeaponUse.ExpandedJson(Array.Empty<string>()), "[]", "none open: []");
+        Eq(DamageWeaponUse.ExpandedJson(new[] { "Rampager", "drudge skulker", "rampager", "" }), "[\"drudge skulker\",\"Rampager\"]",
+            "sorted, case-insensitive duplicates and empty names dropped");
+        Eq(DamageWeaponUse.ExpandedJson(new[] { "Mosswart", "Banderling" }), DamageWeaponUse.ExpandedJson(new[] { "Banderling", "Mosswart" }),
+            "the same set is the same text (so it is sent once)");
+        string q = DamageWeaponUse.ExpandedJson(new[] { "Tusker \"Guard\"", "Gol\u00e9m" });
+        Check(q.Contains("\\u0022") || q.Contains("\\\""), "quotes escaped");
+        Check(!q.Contains('\u00e9') && q.Contains("\\u00E9", StringComparison.OrdinalIgnoreCase), "non-ASCII escaped (the ANSI hand-off keeps it): " + q);
+        using (var doc = JsonDocument.Parse(q))
+            Eq(doc.RootElement[0].GetString(), "Gol\u00e9m", "and it reads back");
+        var many = new List<string>();
+        for (int i = 0; i < 100; i++) many.Add("M" + i);
+        using (var doc = JsonDocument.Parse(DamageWeaponUse.ExpandedJson(many)))
+            Eq(doc.RootElement.GetArrayLength(), 64, "at most 64 names");
     }
 }

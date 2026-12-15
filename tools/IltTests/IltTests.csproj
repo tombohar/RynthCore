@@ -19,6 +19,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\IltDetect.cs" Link="Engine\IltDetect.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\AelrynthWire.cs" Link="Engine\AelrynthWire.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\Compatibility\WorldNameCarry.cs" Link="Engine\WorldNameCarry.cs" />
   </ItemGroup>
 
 </Project>

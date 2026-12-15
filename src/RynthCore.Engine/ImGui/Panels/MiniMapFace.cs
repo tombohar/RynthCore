@@ -26,7 +26,7 @@ internal sealed class MiniMapFace : IImGuiPanel
     }
 
     private readonly WorldMapView _view = new(mini: true);
-    private bool _charsSub;
+    private bool _charsSub, _mobsSub;
 
     public void OnShown() => WorldMapFeeds.Subscribe();
 
@@ -34,11 +34,13 @@ internal sealed class MiniMapFace : IImGuiPanel
     {
         WorldMapFeeds.Unsubscribe();
         WorldMapFeeds.ReleaseCharacters(ref _charsSub);
+        WorldMapFeeds.ReleaseMobs(ref _mobsSub);
     }
 
     public void Draw()
     {
         WorldMapFeeds.SyncCharacters(ref _charsSub);
+        WorldMapFeeds.SyncMobs(ref _mobsSub);
         Vector2 origin = ImGuiNET.ImGui.GetCursorScreenPos();
         Vector2 size = ImGuiNET.ImGui.GetContentRegionAvail();
         if (size.X < 40 || size.Y < 40) return;

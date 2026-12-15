@@ -4,28 +4,9 @@
 //  learned per-monster combat data and the monster rules; the dashboard's
 //  Monsters button opens it. (The basic Monsters panel was retired
 //  2026-10-01; its rule editing moved here and into Monster Detail.)
-//
-//  Top bar: weapon filter, monster/wcid search, Reset stats (confirmed),
-//  status. Name rules (folded): every rule but Default, by name (one can
-//  cover many monsters, e.g. Olthoi, or one not met yet): priority,
-//  expression, open, delete; and an add line. Table: a DEFAULT line (default
-//  weapon, offhand, pet, Default's priority; its name opens the Default
-//  settings), then one row per monster: D Monster | Priority | M HP | Weak to |
-//  Weapon | Offhand | Pet | Kills | Sec/Kill | Debuffs | x. Priority edits the
-//  monster's rule (- / + or type a number). Click a header to sort, a monster's name for its
-//  Monster Detail panel (weaknesses, accuracy, damage, summons, damage taken,
-//  its rule). x removes the monster (confirmed). Gold = set by you, dim =
-//  automatic.
-//  Under a monster's row, when the plugin sends them (the row's "mstats",
-//  UI/Data/DamageRowStats.cs, 2026-10-30): how often it evades and resists you
-//  and you it since login, the full numbers on hover; "XP/kill" first when the
-//  plugin counts XP ("xp"/"xk", 2026-11-08), then "corpse 2.1 s" when it times
-//  the death animation ("cd"/"cn"), then "Hits taken: shield 11 avg (front 95%),
-//  no shield 54 avg" when the plugin has learned its hits by shield and facing
-//  ("h/d/m" + sf..nu, 2026-11-08; kept across logins, not since login).
-//  Where the server plugin reports difficulty tiers: a tier chip after Reset stats
-//  (DamageView.Tier) - which tier the numbers are for, and a picker; "~" marks an
-//  HP estimated from tier 0's. Hidden elsewhere.
+//  Two views, switched at the top: DamageFace.Full.cs draws the Full one's table,
+//  DamageFace.Simple.cs the Simple one (the rules only). This file holds what they
+//  share: the data, each row's strings, the popups and the widgets.
 //
 //  Data: UiSources.Damage and UiSources.MonsterRules (hub); every change goes
 //  through DamageCommands on the pump thread. Rows are drawn only while on
@@ -39,11 +20,13 @@ using System.Numerics;
 using System.Text;
 using ImGuiNET;
 using RynthCore.Engine.UI.Data;
+using static RynthCore.Engine.UI.Data.MonsterColumns;
+using static RynthCore.Engine.UI.Data.MonsterFullView;
 using Rule = RynthCore.Engine.UI.Panels.MonstersPanel.Rule;
 
 namespace RynthCore.Engine.ImGuiBackend.Panels;
 
-internal sealed class DamageFace : IImGuiPanel
+internal sealed partial class DamageFace : IImGuiPanel
 {
     public const string Title = "Damage";
     /// <summary>
@@ -56,16 +39,17 @@ internal sealed class DamageFace : IImGuiPanel
     public static void Register()
     {
         ImGuiPanelHost.Register(Title,
-            new PanelSpec(new Vector2(1060, 460), new Vector2(480, 200), EdgeToEdge: true),
+            // 1280x600 shows the whole Full table. 1060x460 was the default before it.
+            new PanelSpec(new Vector2(1280, 600), new Vector2(480, 200), EdgeToEdge: true, GripInBody: true,
+                FormerDefaultSize: new Vector2(1060, 460)),
             () => new DamageFace());
         ImGuiPanelHost.SetDisplayTitle(Title, DisplayTitle);
     }
 
     // ── Palette (MonsterDamagePanel's, a little brighter) ───────────────
     private static readonly uint Gold = C(0xFFFFD16A), HeaderBg = C(0xFF121C26), PanelBg = C(0xF0081018),
-        RowBg = C(0x40203040), PickerBg = C(0xFF0A141E), SearchBg = C(0xFF16222E), ToggleOn = C(0xFF33CC66),
-        ToggleOff = C(0xFF4D4D4D), DeleteRed = C(0xFFFF8A8A), FilterBg = C(0xFF203A52), NearbyBg = C(0x3833CC66),
-        NearbyBar = C(0xFF33CC66), ResetBg = C(0xFF5A2020), ResetBorder = C(0xFFFF8A8A), ClearBg = C(0xFF6E1E1E);
+        RowBg = C(0x40203040), PickerBg = C(0xFF0A141E), SearchBg = C(0xFF16222E), DeleteRed = C(0xFFFF8A8A),
+        ResetBorder = C(0xFFFF8A8A), ClearBg = C(0xFF6E1E1E);
     private static uint Teal => RynthTheme.Accent;
     private static uint Dim => RynthTheme.MuteAlt;
     private static uint White => RynthTheme.Text;
@@ -75,62 +59,54 @@ internal sealed class DamageFace : IImGuiPanel
     private static uint TargetBg => RynthTheme.WithAlpha(RynthTheme.Accent, 0x50);
     private static uint C(uint argb) => RynthTheme.Argb(argb);
 
-    // Column widths (the Avalonia grid's) and their left edges.
-    // Widths are the user's (dragged in the header, saved per PC), else these defaults.
-    private static readonly float[] DefaultColW = { 210, 72, 84, 92, 150, 84, 130, 120, 84, 56, 70, 96, 26 };
-    // Saved width keys: the columns keep the keys they had before Priority was added (2026-10-03),
-    // so a saved layout still fits them; Priority and Element (2026-12-08) have their own.
-    private static readonly string[] ColKeys =
-        { "col0", "colPrio", "col1", "col2", "col3", "colElement", "col4", "col5", "colPrefer", "col6", "col7", "col8", "col9" };
-    private static readonly float[] ColW = LoadColW();
-    private static float[] ColX = BuildColX();
-
-    private static float[] LoadColW()
-    {
-        var w = (float[])DefaultColW.Clone();
-        for (int i = 0; i < w.Length; i++)
-            w[i] = RynthCore.Engine.UI.PanelColumnStore.Get("Damage2." + ColKeys[i], w[i]);
-        return w;
-    }
-    private static readonly string[] Headers =
-        { "Monster", "Priority", "HP", "Weak to", "Weapon", "Element", "Offhand", "Pet", "Prefer", "Kills", "Sec/Kill", "Debuffs", "" };
-    private const int ColMonster = 0, ColPrio = 1, ColHp = 2, ColWeak = 3, ColWeapon = 4, ColElement = 5, ColOffhand = 6, ColPet = 7, ColPrefer = 8,
-        ColKills = 9, ColSec = 10, ColDebuffs = 11, ColDel = 12;
-    private const float RowH = 22;
-    private static float TableW => ColX[^1] + ColW[^1];
-
-    private static float[] BuildColX()
-    {
-        var x = new float[ColW.Length];
-        for (int i = 1; i < x.Length; i++) x[i] = x[i - 1] + ColW[i - 1];
-        return x;
-    }
-
     // ── Snapshot + per-row display strings ───────────────────────────────
     private sealed class RowText
     {
-        public string Wcid = "", Tier = "", Crit = "", NonCrit = "", Casts = "", Kills = "";
         /// <summary>The name as shown: "Rampager (2 kinds)" for a row of several wcids.</summary>
-        public string NameShown = "", NameTip = "";
-        public string Weapon = "", Offhand = "", Pet = "", WeakTop = "", Sec = "", SecTip = "";
+        public string NameShown = "";
+        // The tooltips below are kept as SafeImGui.Escape returns them: asking for one on every
+        // frame then makes no new string, whatever '%' is in it.
+        /// <summary>The monster has a rule of its own.</summary>
+        public bool Custom;
+        public string Kills = "", Hp = Unknown, Weapon = "", Offhand = "", Pet = "", WeakTop = "", Sec = Unknown;
         public string Prefer = "Auto";
-        /// <summary>The Element cell (the rule's damage type, 2026-12-08): its value, gold when the monster's
-        /// own rule (or the DEFAULT line's own) sets it, and where a value shown dim comes from.</summary>
-        public string Element = "Auto", ElementTip = "";
-        public bool ElementGold;
-        /// <summary>The name rule covering this monster (not its own rule), "" for none: the Weapon picker
-        /// offers it as a second scope ("rule '...' (all matches)").</summary>
-        public string CoverName = "";
-        /// <summary>The line under the row (the plugin's evades and resists since login) and its tooltip; "" for none.</summary>
-        public string Stats = "", StatsTip = "";
-        public bool CritSet, NonCritSet, WeaponGold, OffhandGold, PetGold, PreferGold;
-        public string[] TierLines = Array.Empty<string>();
-        /// <summary>Priority shown (int.MinValue = rules not loaded), whether it's the monster's own
-        /// (gold), the rule an edit copies when it has none (a name rule covering it), and the tip.</summary>
+        /// <summary>The Element cell (2026-12-08): the Damage type the monster's rules give it
+        /// (MonsterRuleLogic.Element), and its tooltip.</summary>
+        public string Element = Unknown, ElementTip = "Monster rules not loaded yet.";
+        /// <summary>The Rule cell: which rule applies (MonsterRuleLogic.RuleCell) and its tooltip.</summary>
+        public string RuleName = Unknown, RuleTip = "Monster rules not loaded yet.";
+        /// <summary>A rule's condition decides which rule applies: the Rule cell marks it.</summary>
+        public bool RuleIf;
+        /// <summary>The debuffs the monster is given, as words, and where the rules inherit the
+        /// colour of each (else null: all are <see cref="DebuffTone"/>).</summary>
+        public string[] Debuffs = Array.Empty<string>();
+        public Tone[]? DebuffTones;
+        /// <summary>The rules that can give the monster a field, found once for the row's cells.</summary>
+        public MonsterInherit.Chain? From;
+        /// <summary>The Spells cell; null while the rules aren't loaded.</summary>
+        public ShapeText? Spells;
+        /// <summary>The rule the Weapon cell's value comes from.</summary>
+        public MonsterRuleLogic.AppliedRule? WeaponRule;
+        public string DebuffTip = "", OffhandTip = "", PreferTip = DefaultPreferTip;
+        /// <summary>Where each value comes from, which is its colour.</summary>
+        public Tone RuleTone = Tone.Inherited, PrioTone = Tone.Inherited, HpTone = Tone.Inherited, WeaponTone = Tone.Inherited,
+            OffhandTone = Tone.Inherited, PetTone = Tone.Inherited, PreferTone = Tone.Inherited, DebuffTone = Tone.Inherited,
+            ElementTone = Tone.Inherited;
+        /// <summary>Priority shown (int.MinValue = rules not loaded), as text, and the tip.</summary>
         public int Prio = int.MinValue;
-        public bool PrioGold;
-        public string? PrioCopyFrom;
-        public string PrioTip = "";
+        public string PrioText = "", PrioTip = "";
+        /// <summary>The rule that applies: the monster's own, else the name rule covering it, else
+        /// Default (the DEFAULT row: itself). Null while the rules aren't loaded.</summary>
+        public MonsterRuleLogic.AppliedRule? Applied;
+        // Built when first pointed at, and kept until the rows are rebuilt, which new rules or a
+        // new view do. Drops is what the row menu's "Back to" drops (naming the other monsters a
+        // rule covers searches every row against every rule).
+        public string? NameTip, HpTip, WeakTip, SecTip, WeaponTip, PetTip, Drops;
+        /// <summary>The priority stepper's change, made the first time it shows.</summary>
+        public Action<int>? SetPrio;
+        /// <summary>The weapons-used drawer's lines (DamageFace.WeaponsUsed.cs) and its note ("Loading…", "+2 more…").</summary>
+        public WeaponUseLine[] WeaponUses = Array.Empty<WeaponUseLine>();
+        public string WeaponUseNote = "";
     }
 
     private DamageView? _view;
@@ -138,7 +114,14 @@ internal sealed class DamageFace : IImGuiPanel
     private MonsterRulesSnapshot? _rules;
     private readonly List<DamageRow> _shown = new();
     private readonly Dictionary<DamageRow, RowText> _text = new();
+    // What RynthAi's rows say of the rule covering each monster, by name; empty with an older plugin.
+    private readonly Dictionary<string, MonsterRuleLogic.SentRule> _sentRules = new(StringComparer.OrdinalIgnoreCase);
     private string _status = "Binding to RynthAi…";
+
+    // The DEFAULT line's weapon, and how a monster's Auto weapon tooltip names it ("" = none):
+    // worked out once per rebuild.
+    private uint _defaultWeapon;
+    private string _defaultWeaponNote = "";
 
     // Filters.
     private uint _filterWid;
@@ -152,25 +135,154 @@ internal sealed class DamageFace : IImGuiPanel
     private bool _sortDesc;
     private static bool _nearbyFirst = true;
 
+    // The rows stay where they are while the pointer is over the table, or a popup opened from it
+    // is up: new numbers must not move a row from under the click. _holdOrder is last frame's
+    // answer; _orderStale means rows were kept in place and want sorting once the hold ends.
+    private bool _holdOrder, _orderStale;
+    // New rules or a new view arrived since the Full table's rows were built. They are built only
+    // while it shows: the Simple view reads none of them.
+    private bool _fullStale;
+    private bool _inTable, _pickFromTable, _tablePopupOpen;
+
     // Debuffs popup: whose rule, where, and the typed-in debuffs being edited.
     private string _debuffFor = "";
     private bool _debuffOpen;
     private Vector2 _debuffPos;
     private readonly byte[] _customBuf = new byte[256];
+    private DebuffShown? _debuffShown;
+    private bool _debuffTyping;
+
+    /// <summary>What the debuff popup shows of one monster, built when the rules or the view
+    /// change. Fields are in MonsterSimpleView.DebuffFields' order.</summary>
+    private sealed class DebuffShown
+    {
+        public (long Rules, long View, string Name) For;
+        public MonsterRuleLogic.AppliedRule? Applied;
+        /// <summary>What a change in the popup changes (RowTarget).</summary>
+        public MonsterSimpleView.RuleTarget Target;
+        /// <summary>The debuffs the monster is given.</summary>
+        public Rule? Rule;
+        /// <summary>The rules inherit, and this is not the DEFAULT line.</summary>
+        public bool Inherits;
+        public string Says = "";
+        /// <summary>The title and the way back from the monster's own rule; the tooltip is
+        /// SafeImGui.Escape'd.</summary>
+        public string Title = "", Back = "", BackTip = "";
+        /// <summary>Each field's colour, whether a right-click lets it go, and its tooltip
+        /// (SafeImGui.Escape).</summary>
+        public Tone[] Tones = Array.Empty<Tone>();
+        public bool[] Release = Array.Empty<bool>();
+        public string[] Tips = Array.Empty<string>();
+    }
+
+    private const string ExVulnTip = "A vulnerability of another element, on top of Vuln (which follows the attack's element).";
+
+    private DebuffShown DebuffsOf(string name)
+    {
+        var now = (_seenRulesVersion, _seenVersion, name);
+        if (_debuffShown != null && _debuffShown.For == now) return _debuffShown;
+        var shown = new DebuffShown { For = now, Applied = Applying(name), Title = "Debuffs · " + name };
+        _debuffShown = shown;
+        if (shown.Applied is not { } applied) return shown;
+        List<Rule> rules = _rules!.Parsed.Rules;
+        bool isDefault = name.Equals("Default", StringComparison.OrdinalIgnoreCase);
+        bool own = applied.Origin == MonsterRuleLogic.RuleOrigin.Own;
+        shown.Target = RowTarget(name);
+        shown.Rule = isDefault ? applied.Rule : MonsterInherit.Effective(rules, name, applied.Rule);
+        shown.Inherits = !isDefault && MonsterInherit.Inherits(rules);
+        MonsterSimpleView.DebuffPopupText texts = MonsterSimpleView.DebuffPopup(rules, name, own);
+        shown.Title = texts.Title;
+        shown.Back = texts.Back;
+        shown.BackTip = SafeImGui.Escape(texts.BackTip);
+        bool named = applied.Origin == MonsterRuleLogic.RuleOrigin.NameRule;
+        shown.Says = isDefault ? "Every monster set to Default uses these."
+            : shown.Inherits
+                ? own ? "Gold: set on this monster's own rule. The rest is inherited; right-click a gold one to inherit it again."
+                    : "Inherited" + (named ? " from rule \"" + applied.Rule.Name + "\" and Default" : " from Default")
+                        + ": a change here sets it on this monster's own rule."
+            : own ? "This monster's own debuffs."
+            : named ? "From rule \"" + applied.Rule.Name + "\": a change here gives this monster its own rule, a copy of that one."
+            : "Following Default: a change here gives it its own.";
+        int count = MonsterSimpleView.DebuffFields.Length;
+        shown.Tones = new Tone[count];
+        shown.Release = new bool[count];
+        shown.Tips = new string[count];
+        MonsterInherit.Origin[]? origins = shown.Inherits ? DebuffOrigins(MonsterInherit.For(rules, name), applied) : null;
+        for (int i = 0; i < count; i++)
+        {
+            string tip = DebuffTipOf(i);
+            if (origins != null)
+            {
+                MonsterInherit.Origin o = origins[i];
+                shown.Tones[i] = ToneOf(o);
+                shown.Release[i] = o.Set;
+                tip += o.Set ? "\nSet here. Right-click: use " + o.From.Name + "'s value." : "\nInherited from " + o.From.Name + ".";
+            }
+            shown.Tips[i] = SafeImGui.Escape(tip);
+        }
+        if (!_debuffTyping) WriteUtf8(_customBuf, shown.Rule.CustomDebuffs ?? "");
+        return shown;
+    }
+
+    private static string DebuffTipOf(int field)
+    {
+        int ticked = DamageCommands.DebuffDefs.Length, voids = DamageCommands.VoidDebuffDefs.Length;
+        return field < ticked ? DamageCommands.DebuffDefs[field].Tip
+            : field < ticked + voids ? DamageCommands.VoidDebuffDefs[field - ticked].Tip
+            : field == ticked + voids ? ExVulnTip
+            : "Debuffs of your own.";
+    }
+
+    /// <summary>After the item of debuff field <paramref name="i"/>: its tooltip, and a right-click
+    /// that lets a field set here be inherited again.</summary>
+    private static void DebuffItem(DebuffShown shown, int i)
+    {
+        SafeImGui.SetItemTooltipEscaped(shown.Tips[i]);
+        if (shown.Release[i] && ImGuiNET.ImGui.IsItemClicked(ImGuiMouseButton.Right))
+            DamageCommands.Inherit(shown.Target, MonsterSimpleView.DebuffFields[i]);
+    }
+
+    /// <summary>The popup's check boxes, in MonsterSimpleView.DebuffFields' order: the ticked
+    /// debuffs, then the Void ones.</summary>
+    private static readonly string[] DebuffBoxIds = BuildDebuffBoxIds();
+
+    private static string[] BuildDebuffBoxIds()
+    {
+        var ids = new List<string>();
+        foreach (var (field, label, _) in DamageCommands.DebuffDefs) ids.Add(label + "##db_" + field);
+        foreach (var (field, label, _) in DamageCommands.VoidDebuffDefs) ids.Add(label + "##db_" + field);
+        return ids.ToArray();
+    }
+
+    private static void DebuffBox(DebuffShown shown, int i, string field)
+    {
+        bool on = shown.Rule!.GetToggle(field);
+        if (shown.Inherits) ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, ToneColour(shown.Tones[i]));
+        if (ImGuiNET.ImGui.Checkbox(DebuffBoxIds[i], ref on)) SetDebuff(shown.Target, field, on);
+        if (shown.Inherits) ImGuiNET.ImGui.PopStyleColor();
+        DebuffItem(shown, i);
+    }
+
+    // In methods of their own: a lambda in a drawing method would cost an allocation every frame.
+    private static void SetDebuff(MonsterSimpleView.RuleTarget target, string field, bool on) =>
+        DamageCommands.Edit(target, rule => rule.SetToggle(field, on));
+
+    private static void SetDebuffExVuln(MonsterSimpleView.RuleTarget target, string pick) =>
+        DamageCommands.Edit(target, rule => rule.ExVuln = pick, "ExVuln");
+
+    private static void SetDebuffCustom(MonsterSimpleView.RuleTarget target, string typed) =>
+        DamageCommands.Edit(target, rule => rule.CustomDebuffs = typed);
 
     // Remove-monster confirmation.
     private uint _removeWcid;
     private string _removeName = "";
     private bool _removeOpen;
 
-    // HP boxes, per row key.
-    private sealed class HpEdit
-    {
-        public readonly byte[] Buffer = new byte[16];
-        public int Shown = int.MinValue;
-        public bool Active, ForceManual, FocusNext;
-    }
-    private readonly Dictionary<string, HpEdit> _hp = new();
+    // A reset asked about first (the D button, or the debuff popup's "Back to"): which monster and
+    // what it will drop. _dropPick: the weapon picked for it goes too (the D button).
+    private uint _dropWcid;
+    private string _dropName = "", _dropText = "";
+    private bool _dropOpen, _dropPick;
 
     // Priority boxes, per row key ("default" for the DEFAULT line).
     private sealed class PrioEdit
@@ -178,6 +290,10 @@ internal sealed class DamageFace : IImGuiPanel
         public readonly byte[] Buffer = new byte[8];
         public int Shown = int.MinValue;
         public bool Active;
+        /// <summary>The box's tooltip and the text it was made from, kept so that holding the
+        /// pointer on it allocates nothing.</summary>
+        public string? TipFrom;
+        public string Tip = "";
     }
     private readonly Dictionary<string, PrioEdit> _prio = new();
 
@@ -188,21 +304,28 @@ internal sealed class DamageFace : IImGuiPanel
     private Vector2 _pickPos;
     private bool _pickOpen, _resetOpen;
 
-    // Ellipsized text cache (per text and width).
-    private readonly Dictionary<string, (float Width, string Shown)> _fit = new();
+    // Ellipsized text cache (per text, width and font: one text is shown in places of different
+    // widths and weights).
+    private readonly Dictionary<(string Text, int Width, nint Font), string> _fit = new();
 
     public void OnShown()
     {
         UiSources.Damage.Subscribe();
         UiSources.MonsterRules.Subscribe();
+        UiSources.Settings.Subscribe();   // the ranges the Spells column speaks of
+        UiSources.Damage.SetWeaponUseRows(_weaponUseOpen);   // the rows still open from before
         UiSources.Damage.RequestRefresh();
         UiSources.MonsterRules.RequestRefresh();
+        UiSources.Settings.RequestRefresh();
     }
 
     public void OnHidden()
     {
+        _holdOrder = false;
         UiSources.Damage.Unsubscribe();
         UiSources.MonsterRules.Unsubscribe();
+        UiSources.Settings.Unsubscribe();
+        UiSources.Damage.SetWeaponUseRows(Array.Empty<string>());   // nothing to send while closed
     }
 
     // =====================================================================
@@ -220,29 +343,28 @@ internal sealed class DamageFace : IImGuiPanel
 
         ImGuiNET.ImGui.PushFont(ImGuiFonts.Get(UiFont.Ui11));
         ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(6, 4));
-        ImGuiNET.ImGui.SetCursorScreenPos(origin + new Vector2(6, 5));
-        ImGuiNET.ImGui.Indent(6);
 
-        TopBar();
-        ImGuiNET.ImGui.Dummy(new Vector2(0, 2));
-        NameRules(origin.X + size.X - 4 - ImGuiNET.ImGui.GetCursorScreenPos().X);
-        ImGuiNET.ImGui.Dummy(new Vector2(0, 2));
+        bool overTable = false;
+        if (_simple) SimpleView(origin, size);
+        else overTable = FullView(origin, size);
 
-        Vector2 tableAt = ImGuiNET.ImGui.GetCursorScreenPos();
-        Vector2 tableSize = new(origin.X + size.X - 4 - tableAt.X, origin.Y + size.Y - 4 - tableAt.Y);
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.ChildBg, 0);
-        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(0, 1));
-        ImGuiNET.ImGui.BeginChild("##dmg_table", Vector2.Max(tableSize, new Vector2(50, 40)), ImGuiChildFlags.None,
-            ImGuiWindowFlags.HorizontalScrollbar);
-        Table();
-        ImGuiNET.ImGui.EndChild();
-        ImGuiNET.ImGui.PopStyleVar();
-        ImGuiNET.ImGui.PopStyleColor();
-
-        ImGuiNET.ImGui.Unindent(6);
+        _tablePopupOpen = false;
         Popups();
+        _holdOrder = !_simple && (overTable || _tablePopupOpen);
         ImGuiNET.ImGui.PopStyleVar();
         ImGuiNET.ImGui.PopFont();
+    }
+
+    /// <summary>The top bar, the table and its colour key; true = the pointer is over the table.</summary>
+    private bool FullView(Vector2 origin, Vector2 size)
+    {
+        ImGuiNET.ImGui.PushFont(ImGuiFonts.Get(UiFont.Ui14));
+        float tableY = origin.Y + TopBar(origin, size.X);
+        float footY = origin.Y + size.Y - FootH;
+        bool over = TableArea(new Vector2(origin.X, tableY), new Vector2(size.X, MathF.Max(0, footY - tableY)));
+        FullFooter(origin.X, footY, origin.X + size.X);
+        ImGuiNET.ImGui.PopFont();
+        return over;
     }
 
     private void TakeSnapshots()
@@ -262,21 +384,31 @@ internal sealed class DamageFace : IImGuiPanel
             _view = snap.Value;
             dirty = true;
         }
-        if (dirty) Rebuild();
+        _fullStale |= dirty;
+        if (_simple || _hosted) return;   // built when the player switches to Full; Monster Detail's editor has no table
+        if (_fullStale) Rebuild(keepOrder: _holdOrder);
+        else if (_orderStale && !_holdOrder) SortShown();
     }
 
-    /// <summary>The filtered row list, the status line and every row's display strings. Once per snapshot/filter change.</summary>
-    private void Rebuild()
+    /// <summary>The Full view's filtered row list, status line and every row's display strings. Once per snapshot/filter change.
+    /// <paramref name="keepOrder"/>: rows already shown keep their places (HeldOrder); a change the
+    /// player asks for (filter, search) sorts at once.</summary>
+    private void Rebuild(bool keepOrder = false)
     {
+        _fullStale = false;
+        DamageRow[] before = keepOrder ? _shown.ToArray() : Array.Empty<DamageRow>();
         _shown.Clear();
         _text.Clear();
+        _sentRules.Clear();
         _fit.Clear();
-        _metByName.Clear();
         if (_view == null) { _status = "Binding to RynthAi…"; return; }
         if (!_view.Bound) { _status = "Waiting for RynthAi plugin…"; return; }
-        foreach (DamageRow r in _view.Rows)
-            if (!r.IsDefault) _metByName.TryAdd(r.Name, r.Wcid);
 
+        foreach (DamageRow r in _view.Rows)
+            if (r.Rule != null) _sentRules[r.Name] = r.Rule;   // by name: every row of a name says the same
+        _defaultWeapon = DefaultWeaponId(null);
+        _defaultWeaponNote = _defaultWeapon == 0 ? ""
+            : "DEFAULT's weapon (" + WeaponLabel(_defaultWeapon, null) + ") is used here when it can be.";
         if (_filterWid != 0 && !_view.LearnedWeapons.Exists(w => w.Id == _filterWid)) SetFilter(0, "All weapons");
         foreach (DamageRow r in _view.Rows)
         {
@@ -293,14 +425,22 @@ internal sealed class DamageFace : IImGuiPanel
             _text[r] = BuildText(r);
         }
         SortShown();
-        _status = _view.Rows.Count == 0 ? "No kills recorded yet." : $"{_view.Rows.Count} rows · {_view.LearnedWeapons.Count} weapon(s)";
+        if (before.Length > 0)
+        {
+            HeldOrder.Keep(_shown, before, r => r.Key, r => r.Name);
+            _orderStale = true;
+        }
+        _status = "";
+        BuildBarText();
     }
 
     private void SortShown()
     {
+        _orderStale = false;
         int col = _sortCol;
         Comparison<DamageRow> cmp = col switch
         {
+            ColRule => (a, b) => string.Compare(_text[a].RuleName, _text[b].RuleName, StringComparison.OrdinalIgnoreCase),
             ColPrio => (a, b) => _text[a].Prio.CompareTo(_text[b].Prio),
             ColHp => (a, b) => a.Hp.CompareTo(b.Hp),
             ColWeak => (a, b) => string.Compare(_text[a].WeakTop, _text[b].WeakTop, StringComparison.OrdinalIgnoreCase),
@@ -309,6 +449,7 @@ internal sealed class DamageFace : IImGuiPanel
             ColOffhand => (a, b) => string.Compare(_text[a].Offhand, _text[b].Offhand, StringComparison.OrdinalIgnoreCase),
             ColPet => (a, b) => string.Compare(_text[a].Pet, _text[b].Pet, StringComparison.OrdinalIgnoreCase),
             ColPrefer => (a, b) => string.Compare(_text[a].Prefer, _text[b].Prefer, StringComparison.OrdinalIgnoreCase),
+            ColSpells => (a, b) => string.Compare(_text[a].Spells?.Sort, _text[b].Spells?.Sort, StringComparison.OrdinalIgnoreCase),
             ColKills => (a, b) => a.Kills.CompareTo(b.Kills),
             ColSec => (a, b) => (a.SecKill > 0 ? a.SecKill : double.MaxValue).CompareTo(b.SecKill > 0 ? b.SecKill : double.MaxValue),
             _ => (a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase),
@@ -328,224 +469,252 @@ internal sealed class DamageFace : IImGuiPanel
     private RowText BuildText(DamageRow r)
     {
         var inv = CultureInfo.InvariantCulture;
-        var t = new RowText();
+        // The rule the row's cells read, looked up once.
+        var t = new RowText { Applied = Applying(r.IsDefault ? "Default" : r.Name) };
         if (r.IsDefault)
         {
-            t.WeaponGold = r.AssignedWid != 0;
-            t.Weapon = t.WeaponGold ? Trunc(r.AssignedWeapon.Length > 0 ? r.AssignedWeapon : "Weapon " + r.AssignedWid, 16) : "Auto (per monster)";
-            if (_rules != null && _rules.Parsed.Rules.Count > 0)
-            {
-                t.Prio = _rules.DefaultRule().Priority;
-                t.PrioGold = true;
-            }
-            t.PrioTip = "Default's priority: a monster or name rule you add starts with it.\n" +
-                "Targeting adds a bonus for priority above 1 (+5 a step) to monsters with a rule of their own or a name rule.";
-            BuildElement("Default", t);
+            BuildDefaultText(t);
             return t;
         }
+        t.Custom = _rules?.HasCustomRule(r.Name) ?? false;
+        // Monsters of one name with several weenies are one row.
+        t.NameShown = r.Wcids.Length > 1 ? r.Name + " (" + r.Wcids.Length.ToString(inv) + " kinds)" : r.Name;
         BuildPrio(r.Name, t);
-        BuildElement(r.Name, t);
-        t.Wcid = r.Wcid.ToString(inv);
-        const string DetailTip = "Details: weaknesses, accuracy, damage, summons, damage taken and spell settings (wcid ";
-        if (r.Wcids.Length > 1)
-        {
-            // Monsters of one name with several weenies (retail has five Rampagers): one row.
-            t.NameShown = r.Name + " (" + r.Wcids.Length.ToString(inv) + " kinds)";
-            t.NameTip = r.Wcids.Length.ToString(inv) + " kinds of " + r.Name + ": wcids " + string.Join(", ", r.Wcids) + ".\n"
-                + "Kills and fights are added up; a weapon, offhand, pet or HP set here applies to all of them.\n"
-                + DetailTip + t.Wcid + ", the one with the most kills).";
-        }
-        else
-        {
-            t.NameShown = r.Name;
-            t.NameTip = DetailTip + t.Wcid + ").";
-        }
-        t.Tier = DamageSource.FormatTier(r.Tier);
-        t.CritSet = r.CritN > 0;
-        t.Crit = t.CritSet ? r.Crit.ToString("0", inv) : "—";
-        t.NonCritSet = r.NonCritN > 0;
-        t.NonCrit = t.NonCritSet ? r.NonCrit.ToString("0", inv) : "—";
-        t.Casts = r.Kills > 0 ? r.Casts.ToString("0.00", inv) : "—";
-        t.Kills = r.Kills.ToString(inv);
-        t.WeaponGold = r.AssignedWid != 0;
-        // No pick of its own: the weapon its rule (own or the covering name rule) sets, shown dim.
-        Rule? weaponRule = RuleFor(r.Name, out _);
-        int ruleWid = weaponRule != null && !weaponRule.Name.Equals("Default", StringComparison.OrdinalIgnoreCase) ? weaponRule.WeaponId : 0;
-        t.Weapon = t.WeaponGold
-            ? Trunc(r.AssignedWeapon.Length > 0 ? r.AssignedWeapon : "Weapon " + r.AssignedWid, 16)
-            : ruleWid != 0 ? "Rule: " + Trunc(WeaponName(unchecked((uint)ruleWid)), 10)
-            : r.BestWid != 0 ? "Auto: " + Trunc(r.BestWeapon, 12) : "Auto";
-        // What applies: the item picked here, else the monster's own rule (a mode, or an old item pick), else Auto.
-        int ruleOff = _rules?.FindRule(r.Name)?.OffhandId ?? 0;
-        t.OffhandGold = r.AssignedOff != 0 || ruleOff != 0;
-        t.Offhand = r.AssignedOff != 0 ? Trunc(r.AssignedOffName.Length > 0 ? r.AssignedOffName : "Offhand " + r.AssignedOff, 16)
-            : ruleOff is >= 1 and <= 4 ? DamageCommands.OffhandModeNames[ruleOff]
-            : ruleOff != 0 ? Trunc(WeaponName(unchecked((uint)ruleOff)), 16)
-            : "Auto";
-        string pref = RuleFor(r.IsDefault ? "Default" : r.Name, out _)?.PreferredDamage ?? "";
-        t.PreferGold = pref.Length > 0 && !pref.Equals("Auto", StringComparison.OrdinalIgnoreCase);
-        t.Prefer = t.PreferGold ? pref : "Auto";
-        t.PetGold = r.Pet.Length > 0;
-        t.Pet = Trunc(t.PetGold ? r.PetLabel : "Auto", 16);
+        BuildRule(t);
+        t.Hp = HpText(r.Hp, r.HpManual, r.HpEst);
+        t.HpTone = r.HpManual ? Tone.Own : r.Hp <= 0 || r.HpEst ? Tone.Inherited : Tone.Plain;
         int comma = r.Weak.IndexOf(',');
         string firstWeak = comma > 0 ? r.Weak.Substring(0, comma) : r.Weak;   // "Bludgeon 1.0"
         int sp = firstWeak.IndexOf(' ');
         t.WeakTop = sp > 0 ? firstWeak.Substring(0, sp) : firstWeak;
-        t.Sec = r.SecKill > 0 ? r.SecKill.ToString("0.0", inv) : "—";
-        t.SecTip = (r.SecKill > 0 ? $"{r.SecKill:0.0} s from engaging to the kill (average of timed kills)." : "No timed kills yet.")
-            + (r.HitRate >= 0 ? $"\nHits: {r.HitRate * 100:0}% of attacks and casts landed." : "");
-        if (r.Stats != null)
-        {
-            t.Stats = r.Stats.Line();
-            t.StatsTip = r.Stats.Tip();
-        }
-        t.TierLines = new string[r.Tiers.Count];
-        for (int i = 0; i < r.Tiers.Count; i++)
-        {
-            DamageTierStat s = r.Tiers[i];
-            string crit = s.CritN > 0 ? s.Crit.ToString("0", inv) : "—";
-            string nc = s.NonCritN > 0 ? s.NonCrit.ToString("0", inv) : "—";
-            string ck = s.Kills > 0 ? s.Casts.ToString("0.00", inv) : "—";
-            t.TierLines[i] = $"{DamageSource.FormatTier(s.Tier),-4} {s.Elem,-8} kills {s.Kills,-4} crit {crit,-5} non-crit {nc,-5} casts/kill {ck}";
-        }
+        BuildWeapon(r, t);
+        BuildElement(r.Name, t, isDefault: false);
+        BuildOffhand(r, t);
+        BuildPet(r, t);
+        BuildPrefer(r.Name, t, isDefault: false);
+        t.Kills = r.Kills.ToString("N0", inv);
+        t.Sec = r.SecKill > 0 ? r.SecKill.ToString("0.0", inv) : Unknown;
+        BuildDebuffs(r.Name, t, isDefault: false);
+        BuildShapes(r.Name, t, isDefault: false);
+        if (_view != null) BuildWeaponUse(r, _view, t);
         return t;
     }
 
-    // =====================================================================
-    //  Top bar
-    // =====================================================================
+    /// <summary>Which rule applies to <paramref name="name"/> ("Default": the DEFAULT line), as
+    /// RynthAi's row says when it does (MonsterRuleLogic.Applying); null while the rules aren't
+    /// loaded.</summary>
+    private MonsterRuleLogic.AppliedRule? Applying(string name) =>
+        _rules == null || _rules.Parsed.Rules.Count == 0 ? null
+            : MonsterRuleLogic.Applying(_rules.Parsed.Rules, name, _sentRules.GetValueOrDefault(name));
 
-    private void TopBar()
+    /// <summary>What a change to the monster <paramref name="name"/>'s row changes
+    /// (RuleTarget.OfRow); asked by the click that changes.</summary>
+    private MonsterSimpleView.RuleTarget RowTarget(string name) =>
+        MonsterSimpleView.RuleTarget.OfRow(_rules!.Parsed.Rules, name, Applying(name));
+
+    /// <summary>Where <paramref name="field"/> of the monster <paramref name="name"/> comes from
+    /// (MonsterRuleLogic.Giving).</summary>
+    private MonsterRuleLogic.AppliedRule Giving(string name, MonsterRuleLogic.AppliedRule applied, string field) =>
+        MonsterRuleLogic.Giving(_rules!.Parsed.Rules, name, applied, field);
+
+    /// <summary>Where the rules inherit, each debuff field's origin for the monster
+    /// <paramref name="from"/> was made for, in MonsterSimpleView.DebuffFields' order.</summary>
+    private static MonsterInherit.Origin[] DebuffOrigins(MonsterInherit.Chain from, MonsterRuleLogic.AppliedRule a)
     {
-        var dl = ImGuiNET.ImGui.GetWindowDrawList();
-        Vector2 p = ImGuiNET.ImGui.GetCursorScreenPos();
-        float x = p.X;
-
-        float fw = Math.Max(120, ImGuiNET.ImGui.CalcTextSize(_filterLabel).X + 18);
-        if (Button("##filter", _filterLabel, new Vector2(x, p.Y), new Vector2(fw, 22), White, FilterBg, FilterBg) && _view != null)
-        {
-            _pickItems.Clear();
-            _pickItems.Add((0, "All weapons"));
-            _pickItems.AddRange(_view.LearnedWeapons);
-            OpenPicker(new Vector2(x, p.Y + 22), _filterWid, id =>
-            {
-                string name = id == 0 ? "All weapons" : "Weapon " + id;
-                foreach (var w in _view!.LearnedWeapons) if (w.Id == id) name = w.Name;
-                SetFilter(id, name);
-                Rebuild();
-            });
-        }
-        x += fw + 6;
-
-        // Search (monster name or wcid).
-        ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(x, p.Y));
-        ImGuiNET.ImGui.SetNextItemWidth(160);
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.FrameBg, SearchBg);
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Border, EntryBorder);
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, White);
-        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1f);
-        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(4, (22 - ImGuiNET.ImGui.GetFontSize()) * 0.5f));
-        if (ImGuiNET.ImGui.InputText("##dmg_search", _search, (uint)_search.Length))
-        {
-            string t = Utf8(_search).Trim();
-            if (t != _searchText) { _searchText = t; Rebuild(); }
-        }
-        bool searching = ImGuiNET.ImGui.IsItemActive();
-        ImGuiNET.ImGui.PopStyleVar(2);
-        ImGuiNET.ImGui.PopStyleColor(3);
-        if (_search[0] == 0 && !searching)
-            dl.AddText(new Vector2(x + 5, p.Y + (22 - ImGuiNET.ImGui.GetFontSize()) * 0.5f), Dim, SearchHint);
-        x += 166;
-
-        float nw = ImGuiNET.ImGui.CalcTextSize("Nearby first").X + 26;
-        Vector2 np = new(x, p.Y);
-        if (Button("##nearby", "", np, new Vector2(nw, 22), White, EntryBg, _nearbyFirst ? ToggleOn : EntryBorder))
-        {
-            _nearbyFirst = !_nearbyFirst;
-            SortShown();
-        }
-        dl.AddRectFilled(np + new Vector2(5, 6), np + new Vector2(15, 16), _nearbyFirst ? ToggleOn : ToggleOff, 2);
-        dl.AddText(np + new Vector2(20, (22 - ImGuiNET.ImGui.GetFontSize()) * 0.5f), White, "Nearby first");
-        ImGuiNET.ImGui.SetItemTooltip("Keep the monster you're fighting (teal) and the ones on this landblock (green) at the top.");
-        x += nw + 6;
-
-        x = PreferChip(x, p.Y);
-
-        if (Button("##reset", ResetLabel, new Vector2(x, p.Y), new Vector2(84, 22), White, ResetBg, ResetBorder))
-            _resetOpen = true;
-        ImGuiNET.ImGui.SetItemTooltip("Clear all learned damage statistics (keeps monster names + your manual settings).");
-        x += 90;
-
-        x = TierChip(x, p.Y);
-
-        dl.AddText(new Vector2(x + 4, p.Y + (22 - ImGuiNET.ImGui.GetFontSize()) * 0.5f), Dim, _status);
-        ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(p.X, p.Y + 22));
-        ImGuiNET.ImGui.Dummy(new Vector2(0, 0));
+        var origins = new MonsterInherit.Origin[MonsterSimpleView.DebuffFields.Length];
+        for (int i = 0; i < origins.Length; i++)
+            origins[i] = from.Of(a.Rule, a.Origin == MonsterRuleLogic.RuleOrigin.Own, MonsterSimpleView.DebuffFields[i]);
+        return origins;
     }
 
-    // ── Preferred damage (2026-10-16) ────────────────────────────────────
-    // The Default rule's PreferredDamage: the kind of damage RynthAi fights with when the character
-    // uses more than one (Auto = the first listed weapon's kind). A monster's own rule can differ
-    // (Rule section of its detail drawer); one left on Auto follows this.
-
-    /// <summary>The "Prefer" chip at <paramref name="x"/>; returns the x after it.</summary>
-    private float PreferChip(float x, float y)
+    /// <summary>The debuffs the monster is given, and where they come from.</summary>
+    private void BuildDebuffs(string name, RowText t, bool isDefault)
     {
-        string current = _rules?.DefaultRule()?.PreferredDamage ?? "Auto";
-        int cur = Math.Max(0, Array.FindIndex(DamageCommands.PreferredDamages, v => v.Equals(current, StringComparison.OrdinalIgnoreCase)));
-        string label = "Prefer: " + DamageCommands.PreferredDamages[cur] + " " + PhosphorIcons.CaretDown;
-        float w = ImGuiNET.ImGui.CalcTextSize(label).X + 16;
-        if (Button("##prefer", label, new Vector2(x, y), new Vector2(w, 22), cur > 0 ? Gold : White, FilterBg, cur > 0 ? Gold : EntryBorder))
+        if (t.Applied is not { } a) return;
+        List<Rule> rules = _rules!.Parsed.Rules;
+        bool inherits = !isDefault && MonsterInherit.Inherits(rules);
+        MonsterInherit.Chain? from = inherits ? t.From ??= MonsterInherit.For(rules, name) : null;
+        Rule given = from == null ? a.Rule : from.Effective(a.Rule);
+        var words = MonsterSimpleView.Debuffs(given);
+        t.Debuffs = words.ConvertAll(static w => w.Word).ToArray();
+        t.DebuffTone = isDefault ? Tone.Plain : ToneOf(a.Origin);
+        if (from != null)
         {
-            _pickItems.Clear();
-            for (int i = 0; i < DamageCommands.PreferredDamages.Length; i++)
-                _pickItems.Add(((uint)i, DamageCommands.PreferredDamages[i]));
-            OpenPicker(new Vector2(x, y + 22), (uint)cur,
-                id => DamageCommands.EditRule("Default", r => r.PreferredDamage = DamageCommands.PreferredDamages[Math.Min((int)id, DamageCommands.PreferredDamages.Length - 1)]));
+            MonsterInherit.Origin[] origins = DebuffOrigins(from, a);
+            t.DebuffTone = Said(origins).Tone;
+            t.DebuffTones = words.ConvertAll(w => ToneOf(origins[Array.IndexOf(MonsterSimpleView.DebuffFields, w.Field)])).ToArray();
         }
-        SafeImGui.SetItemTooltip(
-            "The kind of damage to fight with, for a character who uses more than one kind.\n" +
-            "Auto = the kind of the first weapon in the Items list.\n" +
-            "Melee / Missile / War Magic / Void Magic = only weapons of that kind are wielded;\n" +
-            "with none listed (or usable) it falls back to Auto.\n" +
-            "A monster with its own Prefer setting (its drawer) keeps it; a weapon you set for it still wins.");
-        return x + w + 6;
+        string list = DebuffList(given);
+        t.DebuffTip = SafeImGui.Escape((list.Length > 0 ? list : "No debuffs.")
+            + (isDefault ? "" : inherits ? "\nGold: set on this monster's rule. Teal: from a name rule. Dim: from Default."
+                : "\n" + MonsterRuleLogic.OriginText(a))
+            + "\nClick to change them.");
     }
 
-    // ── Difficulty tier (2026-10-03; any server whose plugin reports tiers, 2026-10-21) ──
-    // Some servers scale the same monsters by a percent a tier, and RynthAi keeps each tier's
-    // numbers apart. The chip says which tier the table shows and opens a picker; it is drawn only
-    // when the data source says so (the server plugin reports a tier).
-
-    private const uint FollowTier = uint.MaxValue;   // the picker's "where I am" entry
-
-    private static string TierName(int tier) => tier <= 0 ? "Tier 0 (unscaled)" : "Tier " + tier.ToString(CultureInfo.InvariantCulture);
-
-    /// <summary>The tier chip at <paramref name="x"/>; returns the x after it (unchanged when hidden).</summary>
-    private float TierChip(float x, float y)
+    /// <summary>The Offhand cell: the item picked for this monster, else what the applying rule or
+    /// Default gives.</summary>
+    private void BuildOffhand(DamageRow r, RowText t)
     {
-        DifficultyTierView? t = _view?.Tier;
-        if (t == null || !t.Show) return x;
-        string label = TierName(t.View) + (t.View == t.Current ? " " + PhosphorIcons.MapPin : "") + " " + PhosphorIcons.CaretDown;
-        float w = ImGuiNET.ImGui.CalcTextSize(label).X + 16;
-        bool here = t.View == t.Current;
-        if (Button("##tier", label, new Vector2(x, y), new Vector2(w, 22), here ? Teal : Gold, FilterBg, here ? EntryBorder : Gold))
+        int value = 0;
+        Tone tone = Tone.Inherited;
+        string from = "";
+        if (t.Applied is { } applied)
         {
-            _pickItems.Clear();
-            _pickItems.Add((FollowTier, "Where I am: " + TierName(t.Current)));
-            foreach (int tier in t.Tiers)
-                _pickItems.Add(((uint)tier, tier <= 0 ? TierName(0)
-                    : $"{TierName(tier)} (+{(tier * t.Percent).ToString("0", CultureInfo.InvariantCulture)}%)"));
-            OpenPicker(new Vector2(x, y + 22), t.Following ? FollowTier : (uint)t.View, id =>
-                DamageCommands.SetViewTier(id == FollowTier ? -1 : (int)id));
+            var (v, source) = MonsterRuleLogic.Offhand(Giving(r.Name, applied, "OffhandId"), _rules!.DefaultRule());
+            value = v;
+            tone = ToneOf(source.Origin);
+            from = MonsterRuleLogic.OriginText(source);
         }
-        SafeImGui.SetItemTooltip(
-            "This server scales its monsters by difficulty tier: the same monsters, with " +
-            $"{t.Percent.ToString("0.#", CultureInfo.InvariantCulture)}% more health per tier.\n" +
-            "HP, kills, casts to kill, seconds per kill and hit rate here are this tier's; damage per cast,\n" +
-            "weaknesses and your settings are the same at every tier.\n" +
-            (here ? "Showing the tier where you are (pin)." : $"You are in {TierName(t.Current)}; pick \"Where I am\" to follow it."));
-        return x + w + 6;
+        if (r.AssignedOff != 0 && value != MonsterRuleLogic.OffhandNone)
+        {
+            t.Offhand = r.AssignedOffName.Length > 0 ? r.AssignedOffName : "Offhand " + r.AssignedOff;
+            tone = Tone.Own;
+            from = "Picked for this monster.";
+        }
+        else
+        {
+            t.Offhand = value == 0 ? "Auto"
+                : value is >= 1 and <= MonsterRuleLogic.OffhandNone ? DamageCommands.OffhandModeNames[value]
+                : WeaponName(unchecked((uint)value));
+            if (r.AssignedOff != 0) from += "\nThe item picked for this monster is not used while the off hand is None.";
+        }
+        t.OffhandTone = tone;
+        t.OffhandTip = SafeImGui.Escape((from.Length > 0 ? from + "\n" : "")
+            + "Off hand against this monster. Auto = the DEFAULT line's.\n"
+            + "Shield; Dual wield (needs the skill); None = leave the off hand alone; or a listed item.");
+    }
+
+    private const string DefaultPreferTip =
+        "Default preferred damage: the kind of damage used against every monster without its own.\n"
+        + "Auto = the kind of the first weapon in the Items list. Same as the Prefer chip above.";
+
+    /// <summary>The Rule cell: the rule the row's other cells read.</summary>
+    private static void BuildRule(RowText t)
+    {
+        if (t.Applied is not { } applied) return;
+        t.RuleName = MonsterRuleLogic.RuleCell(applied);
+        t.RuleTip = SafeImGui.Escape(MonsterRuleLogic.OriginText(applied));
+        t.RuleTone = ToneOf(applied.Origin);
+        t.RuleIf = applied.Conditional;
+    }
+
+    private const string WeaponHelp = "Click to pick a weapon for this monster. Auto = its rule's weapon, else DEFAULT's, else one for "
+        + "its rule's Damage type or what it's weakest to, else the learned best.";
+
+    /// <summary>The Weapon cell: the weapon picked for the monster, else its own or covering rule's,
+    /// else "Auto" with the learned best.</summary>
+    private void BuildWeapon(DamageRow r, RowText t)
+    {
+        t.WeaponRule = t.Applied is { } applied ? Giving(r.Name, applied, "WeaponId") : null;
+        MonsterRuleLogic.WeaponShown shown = MonsterRuleLogic.Weapon(r.AssignedWid, t.WeaponRule);
+        t.WeaponTone = ToneOf(shown.From);
+        t.Weapon = shown.From switch
+        {
+            MonsterRuleLogic.WeaponFrom.Pick => r.AssignedWeapon.Length > 0 ? r.AssignedWeapon : "Weapon " + shown.Id,
+            MonsterRuleLogic.WeaponFrom.Auto => AutoWeapon(r.BestWid != 0 ? r.BestWeapon : ""),
+            _ => WeaponLabel(shown.Id, null),
+        };
+    }
+
+    /// <summary>The Weapon cell's tooltip: where what it shows comes from.</summary>
+    private string WeaponTipFor(DamageRow r, RowText t)
+    {
+        string from = MonsterRuleLogic.Weapon(r.AssignedWid, t.WeaponRule).From switch
+        {
+            MonsterRuleLogic.WeaponFrom.Pick => "Picked for this monster.",
+            MonsterRuleLogic.WeaponFrom.OwnRule => "The weapon of this monster's own rule.",
+            MonsterRuleLogic.WeaponFrom.NameRule => "The weapon of rule \"" + t.WeaponRule!.Value.Rule.Name + "\".",
+            _ => _defaultWeaponNote,
+        };
+        if (t.Applied is { Instead.Length: > 0 } a) from += (from.Length > 0 ? "\n" : "") + a.Instead;
+        if (t.Applied is { Origin: MonsterRuleLogic.RuleOrigin.NameRule } covered)
+            from += (from.Length > 0 ? "\n" : "") + "Rule \"" + covered.Rule.Name
+                + "\" covers it: a click picks for this monster only, or the rule's weapon (every monster it covers).";
+        return (from.Length > 0 ? from + "\n" : "") + WeaponHelp;
+    }
+
+    /// <summary>The Element cell: the Damage type of the rule that gives it, coloured by where that
+    /// rule is (the monster's own, a name rule, Default); the DEFAULT line's own (plain) there.</summary>
+    private void BuildElement(string name, RowText t, bool isDefault)
+    {
+        if (t.Applied is not { } applied) return;
+        MonsterRuleLogic.AppliedRule given = isDefault ? applied : Giving(name, applied, "DamageType");
+        t.Element = MonsterRuleLogic.Element(given);
+        t.ElementTone = isDefault ? Tone.Plain : ToneOf(given.Origin);
+        t.ElementTip = SafeImGui.Escape(MonsterFullView.ElementTip(given, isDefault, applied.Origin == MonsterRuleLogic.RuleOrigin.Own));
+    }
+
+    /// <summary>The DEFAULT line's weapon (MonsterRuleLogic.DefaultWeapon); <paramref name="row"/> is
+    /// its row when the caller has it.</summary>
+    private uint DefaultWeaponId(DamageRow? row)
+    {
+        row ??= _view?.Rows.Find(static r => r.IsDefault);
+        uint kept = row?.AssignedWid ?? 0;
+        return _rules == null || _rules.Parsed.Rules.Count == 0 ? kept : MonsterRuleLogic.DefaultWeapon(kept, _rules.DefaultRule());
+    }
+
+    /// <summary>A weapon's name from the carried list or the rules' item list; <paramref name="row"/>
+    /// supplies the name RynthAi sent with a row's own weapon.</summary>
+    private string WeaponLabel(uint id, DamageRow? row)
+    {
+        if (row != null && row.AssignedWid == id && row.AssignedWeapon.Length > 0) return row.AssignedWeapon;
+        if (_view != null)
+            foreach (var c in _view.WeaponChoices)
+                if (c.Id == id) return c.Name;
+        if (_rules != null)
+            foreach (var item in _rules.Parsed.Items)
+                if (unchecked((uint)item.Id) == id) return item.Name;
+        return "unlisted weapon";
+    }
+
+    private static void PickDefaultWeapon(uint id) =>
+        DamageCommands.SetRuleWeapon(MonsterSimpleView.RuleTarget.Listed(MonsterSimpleView.DefaultKey), id);
+
+    private const string PetHelp = "Summon for this monster. Auto = an essence of the element it takes most damage from (Weak to), "
+        + "or the Summons settings' Pet element when set; or pick an element or a specific essence.";
+
+    /// <summary>The Pet cell: the monster's own pick, else the element its rules give.</summary>
+    private void BuildPet(DamageRow r, RowText t)
+    {
+        if (r.Pet.Length > 0)
+        {
+            t.Pet = r.PetLabel;
+            t.PetTone = Tone.Own;
+            return;
+        }
+        t.Pet = "Auto";
+        if (t.Applied is not { } applied) return;
+        MonsterRuleLogic.PetShown pet = RulePet(r.Name, applied);
+        if (pet.Element.Length == 0) return;
+        t.Pet = pet.Element;
+        t.PetTone = ToneOf(pet.From.Origin);
+    }
+
+    private MonsterRuleLogic.PetShown RulePet(string name, MonsterRuleLogic.AppliedRule applied) =>
+        MonsterRuleLogic.Pet(Giving(name, applied, "PetDamage"), Giving(name, applied, "DamageType"), _rules!.DefaultRule());
+
+    /// <summary>The Pet cell's tooltip: where what it shows comes from.</summary>
+    private string PetTipFor(DamageRow r, RowText t)
+    {
+        if (r.Pet.Length > 0) return "Picked for this monster.\n" + PetHelp;
+        if (t.Applied is not { } applied) return PetHelp;
+        return MonsterRuleLogic.PetOriginText(RulePet(r.Name, applied)) + "\n" + PetHelp;
+    }
+
+    /// <summary>The Prefer cell: what the applying rule gives, else the DEFAULT line's.</summary>
+    private void BuildPrefer(string name, RowText t, bool isDefault)
+    {
+        const string Help = "The kind of damage to fight this monster with (Melee, Missile, War Magic, Void Magic).\n"
+            + "Auto = the DEFAULT line's. A weapon picked in the Weapon column still wins.";
+        t.Prefer = "Auto";
+        t.PreferTone = isDefault ? Tone.Plain : Tone.Inherited;
+        t.PreferTip = isDefault ? DefaultPreferTip : Help;
+        if (t.Applied is not { } applied) return;
+        var (value, from) = MonsterRuleLogic.Preferred(Giving(name, applied, "PreferredDamage"), _rules!.DefaultRule());
+        t.Prefer = value;
+        if (isDefault) return;
+        if (MonsterRuleLogic.IsPreferSet(value)) t.PreferTone = ToneOf(from.Origin);
+        t.PreferTip = SafeImGui.Escape(MonsterRuleLogic.OriginText(from) + "\n" + Help);
     }
 
     private void SetFilter(uint wid, string name)
@@ -554,601 +723,63 @@ internal sealed class DamageFace : IImGuiPanel
         _filterLabel = "Weapon: " + Trunc(name, 22) + " " + PhosphorIcons.CaretDown;
     }
 
-    private const string SearchHint = PhosphorIcons.MagnifyingGlass + " Search monster / wcid…";
-    private const string RulesHint = "one rule for many monsters (e.g. Olthoi), or for one you haven't met yet";
-    private const string ResetLabel = PhosphorIcons.ArrowCounterClockwise + " Reset stats";
-    private const string SortDown = " " + PhosphorIcons.CaretDown, SortUp = " " + PhosphorIcons.CaretUp;
-
-    // =====================================================================
-    //  Name rules (folded by default): every rule but Default, and an add line
-    // =====================================================================
-
-    private static bool _rulesOpen;
-    private readonly byte[] _newRuleName = new byte[128], _newRuleExpr = new byte[512];
-    private string _armedDelete = "";   // a rule whose x was clicked once: the second click deletes it
-    // Monsters met (rows in the table) by name: their rule opens their full Monster Detail.
-    private readonly Dictionary<string, uint> _metByName = new(StringComparer.OrdinalIgnoreCase);
-
-    private static bool IsDefaultRule(Rule r) => r.Name.Equals("Default", StringComparison.OrdinalIgnoreCase);
-
-    private void NameRules(float w)
-    {
-        var dl = ImGuiNET.ImGui.GetWindowDrawList();
-        Vector2 p = ImGuiNET.ImGui.GetCursorScreenPos();
-        List<Rule>? all = _rules?.Parsed.Rules;
-        int count = 0;
-        if (all != null) foreach (Rule r in all) if (!IsDefaultRule(r)) count++;
-
-        string label = (_rulesOpen ? PhosphorIcons.CaretDown : PhosphorIcons.CaretRight) + "  Name rules (" + count + ")";
-        if (Button("##rules", label, p, new Vector2(w, 22), White, HeaderBg, EntryBorder, leftAlign: true))
-        {
-            _rulesOpen = !_rulesOpen;
-            _armedDelete = "";
-        }
-        ImGuiNET.ImGui.SetItemTooltip("Rules by name: a rule covers every monster whose name contains it, met or not.\n" +
-            "The first one that matches, top to bottom, is used; a monster's own settings are rules here too.");
-        float lw = ImGuiNET.ImGui.CalcTextSize(label).X;
-        if (w - lw - 30 > 40)
-            dl.AddText(new Vector2(p.X + lw + 20, p.Y + (22 - ImGuiNET.ImGui.GetFontSize()) * 0.5f), Dim, Fit(RulesHint, w - lw - 30));
-        ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(p.X, p.Y + 22));
-        ImGuiNET.ImGui.Dummy(new Vector2(0, 0));
-        if (!_rulesOpen) return;
-
-        float listH = Math.Min(Math.Max(1, count), 6) * (RowH + 1) + 2;
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.ChildBg, 0);
-        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(0, 1));
-        ImGuiNET.ImGui.BeginChild("##name_rules", new Vector2(w, listH));
-        if (all == null || count == 0)
-        {
-            ImGuiNET.ImGui.Dummy(new Vector2(0, 3));
-            SafeImGui.TextColored(RynthTheme.VecOf(RynthTheme.MuteAlt), all == null
-                ? "  Monster rules not loaded yet." : "  No name rules yet: add one below.");
-        }
-        else
-        {
-            int i = 0;
-            foreach (Rule r in all)
-                if (!IsDefaultRule(r)) NameRuleRow(r, i++);
-        }
-        ImGuiNET.ImGui.EndChild();
-        ImGuiNET.ImGui.PopStyleVar();
-        ImGuiNET.ImGui.PopStyleColor();
-        AddRuleLine(w);
-    }
-
-    // Name | P | expression | edit | x. The name (or the edit button) opens its Monster Detail.
-    private void NameRuleRow(Rule r, int index)
-    {
-        const float prioW = 34, btnW = 24;
-        float iw = ImGuiNET.ImGui.GetContentRegionAvail().X;
-        float exprW = Math.Min(240, iw * 0.35f);
-        float nameW = Math.Max(60, iw - prioW - exprW - 2 * btnW - 4);
-        var dl = ImGuiNET.ImGui.GetWindowDrawList();
-        Vector2 p = ImGuiNET.ImGui.GetCursorScreenPos();
-        float ty = p.Y + (RowH - ImGuiNET.ImGui.GetFontSize()) * 0.5f;
-        dl.AddRectFilled(p, p + new Vector2(iw, RowH), index % 2 == 0 ? RowBg : HeaderBg);
-        ImGuiNET.ImGui.PushID(r.Name);
-
-        bool met = _metByName.TryGetValue(r.Name, out uint wcid);
-        string name = r.Name;
-        if (NameLink("##rn", name, new Vector2(p.X + 4, p.Y), nameW - 8, met ? White : Gold, ImGuiFonts.Get(UiFont.Ui11)))
-            OpenRule(name);
-        SafeImGui.SetItemTooltip(met
-            ? "This monster's own settings (wcid " + wcid.ToString(CultureInfo.InvariantCulture) + "). Click for its details."
-            : "Click to edit this rule.");
-        float x = p.X + nameW;
-
-        dl.AddText(new Vector2(x + 4, ty), White, r.Priority.ToString(CultureInfo.InvariantCulture));
-        ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(x, p.Y));
-        ImGuiNET.ImGui.InvisibleButton("##rp", new Vector2(prioW, RowH));
-        ImGuiNET.ImGui.SetItemTooltip("Target priority (higher is attacked first)");
-        x += prioW;
-
-        bool hasExpr = !string.IsNullOrWhiteSpace(r.MatchExpression);
-        dl.AddText(new Vector2(x + 4, ty), hasExpr ? White : Dim, hasExpr ? Fit(r.MatchExpression, exprW - 8) : "by name only");
-        if (hasExpr)
-        {
-            ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(x, p.Y));
-            ImGuiNET.ImGui.InvisibleButton("##rx", new Vector2(exprW, RowH));
-            SafeImGui.SetItemTooltip("Match expression: " + r.MatchExpression);
-        }
-        x += exprW;
-
-        if (IconButton("##ro", PhosphorIcons.PencilSimple, new Vector2(x + 2, p.Y + 2), new Vector2(btnW - 4, 18), White, EntryBg, EntryBorder))
-            OpenRule(name);
-        ImGuiNET.ImGui.SetItemTooltip("Edit: priority, damage, expression, spells");
-        x += btnW;
-
-        bool armed = _armedDelete.Equals(name, StringComparison.OrdinalIgnoreCase);
-        if (IconButton("##rd", armed ? PhosphorIcons.Trash : PhosphorIcons.X, new Vector2(x + 2, p.Y + 2), new Vector2(btnW - 4, 18),
-                armed ? White : DeleteRed, armed ? ClearBg : 0, armed ? ResetBorder : 0))
-        {
-            if (armed) { DamageCommands.ResetRule(name); _armedDelete = ""; }
-            else _armedDelete = name;
-        }
-        SafeImGui.SetItemTooltip(armed ? "Click again to delete " + name : "Delete this rule (click twice)");
-
-        ImGuiNET.ImGui.PopID();
-        ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(p.X, p.Y + RowH));
-        ImGuiNET.ImGui.Dummy(new Vector2(iw, 0));
-    }
-
-    /// <summary>A rule's Monster Detail: the monster's full page when it was met, else the rule alone.</summary>
-    private void OpenRule(string name)
-    {
-        if (_metByName.TryGetValue(name, out uint wcid)) DamageDetailFace.Show(wcid, name);
-        else DamageDetailFace.Show(0, name);
-    }
-
-    // Name | Match expression | Target | Add
-    private void AddRuleLine(float w)
-    {
-        ImGuiNET.ImGui.Dummy(new Vector2(0, 1));
-        Vector2 p = ImGuiNET.ImGui.GetCursorScreenPos();
-        const float tgtW = 74, addW = 64;
-        float nameW = Math.Clamp((w - tgtW - addW - 12) * 0.4f, 80, 240);
-        float exprW = Math.Max(60, w - nameW - tgtW - addW - 12);
-        bool enter = HintInput("##newrule", _newRuleName, p.X, p.Y, nameW, "Name part, e.g. Olthoi…");
-        ImGuiNET.ImGui.SetItemTooltip("Every monster whose name contains this. Enter to add.");
-        enter |= HintInput("##newexpr", _newRuleExpr, p.X + nameW + 4, p.Y, exprW, "Match expression (optional)…");
-        ImGuiNET.ImGui.SetItemTooltip("Only when this is true as well: it narrows the rule, it never stops attacks (Priority 0 does).\n" +
-            "Variables: name, range, typeid, maxhp, metastate\nExamples: range>5, maxhp>1000, name==\"Olthoi Larvae\"");
-        float x = p.X + nameW + exprW + 8;
-        if (Button("##ruletarget", PhosphorIcons.Crosshair + " Target", new Vector2(x, p.Y), new Vector2(tgtW, 22), White, EntryBg, EntryBorder))
-        {
-            string target = _rules?.Parsed.CurrentTargetName ?? "";
-            if (target.Length > 0) WriteUtf8(_newRuleName, target);
-        }
-        ImGuiNET.ImGui.SetItemTooltip("Fill in the monster you have selected");
-        x += tgtW + 4;
-        if (Button("##ruleadd", PhosphorIcons.Plus + " Add", new Vector2(x, p.Y), new Vector2(addW, 22), Teal, EntryBg, Teal) | enter)
-        {
-            string name = Utf8(_newRuleName).Trim();
-            if (name.Length > 0)
-            {
-                DamageCommands.AddRule(name, Utf8(_newRuleExpr));
-                Array.Clear(_newRuleName);
-                Array.Clear(_newRuleExpr);
-            }
-        }
-        ImGuiNET.ImGui.SetItemTooltip("Add the rule. It starts as a copy of Default: click its name to set it up.");
-        ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(p.X, p.Y + 22));
-        ImGuiNET.ImGui.Dummy(new Vector2(0, 0));
-    }
-
-    /// <summary>An edit box with a grey hint while empty; true when Enter was pressed in it.</summary>
-    private static bool HintInput(string id, byte[] buffer, float x, float y, float width, string hint)
+    /// <summary>An edit box, <paramref name="height"/> high, with a grey hint while empty; true when
+    /// Enter was pressed in it (with <paramref name="flags"/> None: when its text changed).</summary>
+    private static bool HintInput(string id, byte[] buffer, float x, float y, float width, string hint,
+        ImGuiInputTextFlags flags = ImGuiInputTextFlags.EnterReturnsTrue, float height = 22, uint colour = 0)
     {
         ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(x, y));
         ImGuiNET.ImGui.SetNextItemWidth(width);
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.FrameBg, SearchBg);
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Border, EntryBorder);
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, White);
+        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.FrameBg, FieldFill);
+        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Border, FieldLine);
+        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, colour == 0 ? FullText : colour);
         ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1f);
-        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(4, (22 - ImGuiNET.ImGui.GetFontSize()) * 0.5f));
-        bool enter = ImGuiNET.ImGui.InputText(id, buffer, (uint)buffer.Length, ImGuiInputTextFlags.EnterReturnsTrue);
+        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 4f);
+        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(8, (height - ImGuiNET.ImGui.GetFontSize()) * 0.5f));
+        bool enter = ImGuiNET.ImGui.InputText(id, buffer, (uint)buffer.Length, flags);
         bool active = ImGuiNET.ImGui.IsItemActive();
-        ImGuiNET.ImGui.PopStyleVar(2);
+        ImGuiNET.ImGui.PopStyleVar(3);
         ImGuiNET.ImGui.PopStyleColor(3);
         if (buffer[0] == 0 && !active)
-            ImGuiNET.ImGui.GetWindowDrawList().AddText(new Vector2(x + 5, y + (22 - ImGuiNET.ImGui.GetFontSize()) * 0.5f), Dim, hint);
+            ImGuiNET.ImGui.GetWindowDrawList().AddText(new Vector2(x + 8, y + (height - ImGuiNET.ImGui.GetFontSize()) * 0.5f), InheritedText, hint);
         return enter;
-    }
-
-    // =====================================================================
-    //  Table
-    // =====================================================================
-
-    private void Table()
-    {
-        var dl = ImGuiNET.ImGui.GetWindowDrawList();
-        Vector2 clipMin = ImGuiNET.ImGui.GetWindowPos();
-        Vector2 clipMax = clipMin + ImGuiNET.ImGui.GetWindowSize();
-
-        // Header.
-        Vector2 p = ImGuiNET.ImGui.GetCursorScreenPos();
-        dl.AddRectFilled(p, p + new Vector2(TableW, RowH), HeaderBg);
-        ImFontPtr bold = ImGuiFonts.Get(UiFont.UiBold11);
-        for (int c = 0; c < Headers.Length; c++)
-        {
-            if (Headers[c].Length == 0) continue;
-            ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(p.X + ColX[c], p.Y));
-            ImGuiNET.ImGui.SetNextItemAllowOverlap();
-            if (ImGuiNET.ImGui.InvisibleButton("##sort" + c, new Vector2(Math.Max(1, ColW[c] - 4), RowH)))
-            {
-                if (_sortCol == c) _sortDesc = !_sortDesc;
-                else { _sortCol = c; _sortDesc = c is ColKills or ColHp or ColPrio; }   // numbers: biggest first
-                SortShown();
-            }
-            if (ImGuiNET.ImGui.IsItemHovered()) ImGuiNET.ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            SafeImGui.SetItemTooltip("Sort by " + Headers[c]);
-            string label = Headers[c] + (_sortCol == c ? (_sortDesc ? SortDown : SortUp) : "");
-            dl.AddText(bold, bold.FontSize, new Vector2(p.X + ColX[c] + 4, p.Y + (RowH - bold.FontSize) * 0.5f),
-                _sortCol == c ? Teal : White, label);
-        }
-        ImGuiNET.ImGui.SetCursorScreenPos(p);
-        // Drag a column's right edge in the header to resize it.
-        for (int c = 0; c < ColW.Length - 1; c++)
-        {
-            int col = c;
-            if (FaceKit.ColumnDivider($"##dcol{c}", p.X + ColX[c] + ColW[c], p.Y, RowH, ref ColW[c], 18,
-                    v => RynthCore.Engine.UI.PanelColumnStore.Set("Damage2." + ColKeys[col], v)))
-                ColX = BuildColX();
-        }
-        ImGuiNET.ImGui.Dummy(new Vector2(TableW, RowH));
-
-        bool anyMonster = false;
-        foreach (DamageRow r in _shown)
-        {
-            anyMonster |= !r.IsDefault;
-            DrawRow(r, clipMin, clipMax);
-        }
-
-        if (!anyMonster && _view != null && _view.Bound)
-        {
-            bool filtering = _filterWid != 0 || _searchText.Length > 0;
-            bool anyData = _view.Rows.Exists(r => !r.IsDefault);
-            ImGuiNET.ImGui.Dummy(new Vector2(0, 4));
-            SafeImGui.TextColored(RynthTheme.VecOf(RynthTheme.MuteAlt), anyData && filtering
-                ? "  No monsters match the current filter."
-                : "  No monsters yet: fight some and they show up here.");
-        }
-    }
-
-    // The line under a monster's row: the plugin's evades and resists since login (DamageRowStats).
-    private const float StatsH = 16;
-
-    private void DrawRow(DamageRow r, Vector2 clipMin, Vector2 clipMax)
-    {
-        Vector2 p = ImGuiNET.ImGui.GetCursorScreenPos();
-        RowText t = _text[r];
-        float h = RowH + (t.Stats.Length > 0 ? StatsH : 0);
-        if (p.Y + h < clipMin.Y || p.Y > clipMax.Y)
-        {
-            ImGuiNET.ImGui.Dummy(new Vector2(TableW, h));   // off screen: keep the layout, skip the drawing
-            return;
-        }
-        var dl = ImGuiNET.ImGui.GetWindowDrawList();
-        dl.AddRectFilled(p, p + new Vector2(TableW, h), r.IsDefault ? HeaderBg : RowBg);
-        if (r.Targeted)
-        {
-            // The monster being fought (or selected): teal wash, a bar on the left, an outline.
-            dl.AddRectFilled(p, p + new Vector2(TableW, h), TargetBg);
-            dl.AddRectFilled(p, p + new Vector2(3, h), Teal);
-            dl.AddRect(p, p + new Vector2(TableW, h), Teal);
-        }
-        else if (r.Nearby)
-        {
-            // On the player's landblock: a green wash and bar.
-            dl.AddRectFilled(p, p + new Vector2(TableW, h), NearbyBg);
-            dl.AddRectFilled(p, p + new Vector2(3, h), NearbyBar);
-        }
-        ImGuiNET.ImGui.PushID(r.IsDefault ? "default" : r.Key);
-        float ty = p.Y + (RowH - ImGuiNET.ImGui.GetFontSize()) * 0.5f;
-
-        if (r.IsDefault)
-        {
-            ImFontPtr bold = ImGuiFonts.Get(UiFont.UiBold11);
-            if (NameLink("##dname", "DEFAULT", new Vector2(p.X + ColX[ColMonster] + 4, p.Y), ColW[ColMonster] - 8, Teal, bold))
-                DamageDetailFace.Show(0, "Default");
-            ImGuiNET.ImGui.SetItemTooltip("Default spell settings (debuffs, shapes): every monster set to Default uses them.");
-            PrioCell("default", "Default", null, t, p);
-            dl.AddText(new Vector2(p.X + ColX[ColWeak] + 4, ty), Dim, "weapon →");
-            if (CellPicker("##dw", t.Weapon, t.WeaponGold, p, ColWeapon))
-            {
-                _pickItems.Clear();
-                _pickItems.Add((0, "Auto (per monster)"));
-                _pickItems.AddRange(_view!.WeaponChoices);
-                OpenPicker(new Vector2(p.X + ColX[ColWeapon], p.Y + RowH), r.AssignedWid, DamageCommands.SetDefaultWeapon);
-            }
-            ImGuiNET.ImGui.SetItemTooltip("Default weapon: used by every monster that has no weapon of its own.");
-            ElementCell("Default", true, t, p);
-            DefaultOffhandAndPet(p);
-            PreferCell("Default", true, t, p);
-            DebuffCell("Default", p, ty);
-            ImGuiNET.ImGui.PopID();
-            ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(p.X, p.Y + RowH));
-            ImGuiNET.ImGui.Dummy(new Vector2(TableW, 0));
-            return;
-        }
-
-        // Monster: D (follows Default), then the name, which opens Monster Detail.
-        bool custom = _rules?.HasCustomRule(r.Name) ?? false;
-        bool onDefault = !custom && r.AssignedWid == 0;
-        if (Button("##d", "D", new Vector2(p.X + ColX[ColMonster] + 2, p.Y + 2), new Vector2(16, 18), onDefault ? ToggleOn : Dim, EntryBg,
-                onDefault ? ToggleOn : EntryBorder))
-        {
-            if (onDefault) DamageCommands.EditRule(r.Name, static _ => { });   // off Default: an editable rule of its own
-            else
-            {
-                DamageCommands.ResetRule(r.Name);                             // back on Default
-                DamageCommands.SetWeapon(r.Wcid, 0);
-            }
-        }
-        ImGuiNET.ImGui.SetItemTooltip(t.CoverName.Length > 0
-            ? "Follow the name rule \"" + t.CoverName + "\" (spells, element, weapon). Uncheck to customize this monster (a copy of that rule)."
-            : "Follow the Default config (spells, weapon). Uncheck to customize this monster.");
-        if (NameLink("##name", t.NameShown, new Vector2(p.X + ColX[ColMonster] + 22, p.Y), ColW[ColMonster] - 24, custom ? Gold : White,
-                ImGuiFonts.Get(UiFont.Ui11)))
-            DamageDetailFace.Show(r.Wcid, r.Name);
-        SafeImGui.SetItemTooltip(t.NameTip);
-
-        PrioCell(r.Key, r.Name, t.PrioCopyFrom, t, p);
-        HpCell(r, p);
-
-        if (t.WeakTop.Length > 0)
-        {
-            dl.AddText(new Vector2(p.X + ColX[ColWeak] + 4, ty), White, Fit(t.WeakTop, ColW[ColWeak] - 8));
-            ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(p.X + ColX[ColWeak], p.Y));
-            ImGuiNET.ImGui.InvisibleButton("##weak", new Vector2(ColW[ColWeak], RowH));
-            SafeImGui.SetItemTooltip(r.Weak + "\nDamage taken: 1.0 = full, 0.5 = half. From " + r.WeakSrc
-                + ".\nAuto spells, weapons and summons use the first element this character has.");
-        }
-        else
-            dl.AddText(new Vector2(p.X + ColX[ColWeak] + 4, ty), Dim, "—");
-
-        if (CellPicker("##w", t.Weapon, t.WeaponGold, p, ColWeapon))
-            OpenWeaponPicker(r, t, new Vector2(p.X + ColX[ColWeapon], p.Y + RowH));
-        ImGuiNET.ImGui.SetItemTooltip("Weapon to use on this monster. Auto = its rule's weapon, else its rule's Element, else an Items weapon of the element it's weakest to, else the learned best."
-            + (t.CoverName.Length > 0 ? "\nCovered by the name rule \"" + t.CoverName + "\": pick this monster only, or the rule (every monster it covers)." : ""));
-
-        ElementCell(r.Name, false, t, p);
-
-        if (CellPicker("##o", t.Offhand, t.OffhandGold, p, ColOffhand))
-            OpenOffhandPicker(r, new Vector2(p.X + ColX[ColOffhand], p.Y + RowH));
-        ImGuiNET.ImGui.SetItemTooltip("Off hand against this monster. Auto = the DEFAULT line's.\n" +
-            "Shield; Dual wield (needs the skill); None = leave the off hand alone; or a listed item.");
-
-        if (CellPicker("##p", t.Pet, t.PetGold, p, ColPet))
-        {
-            List<(string Key, string Name)> pets = _view!.PetChoices;
-            _pickItems.Clear();
-            uint sel = 0;
-            for (int i = 0; i < pets.Count; i++)
-            {
-                _pickItems.Add(((uint)i, pets[i].Name));
-                if (pets[i].Key == r.Pet) sel = (uint)i;
-            }
-            uint wcid = r.Wcid;
-            OpenPicker(new Vector2(p.X + ColX[ColPet], p.Y + RowH), sel, i =>
-            {
-                if (i < pets.Count) DamageCommands.SetPet(wcid, pets[(int)i].Key);
-            });
-        }
-        ImGuiNET.ImGui.SetItemTooltip("Summon for this monster. Auto = an essence of the element it takes most damage from (Weak to); or pick an element or a specific essence.");
-
-        PreferCell(r.Name, false, t, p);
-
-        dl.AddText(new Vector2(p.X + ColX[ColKills] + 4, ty), White, t.Kills);
-        dl.AddText(new Vector2(p.X + ColX[ColSec] + 4, ty), r.SecKill > 0 ? White : Dim, t.Sec);
-        ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(p.X + ColX[ColSec], p.Y));
-        ImGuiNET.ImGui.InvisibleButton("##sec", new Vector2(ColW[ColSec], RowH));
-        SafeImGui.SetItemTooltip(t.SecTip);
-
-        DebuffCell(r.Name, p, ty);
-
-        if (IconButton("##del", PhosphorIcons.X, new Vector2(p.X + ColX[ColDel] + 2, p.Y + 2), new Vector2(22, 18), DeleteRed, 0, 0))
-        {
-            _removeWcid = r.Wcid;
-            _removeName = r.Name;
-            _removeOpen = true;
-        }
-        SafeImGui.SetItemTooltip("Remove " + r.Name + " from this list (asks first).");
-
-        if (t.Stats.Length > 0)
-        {
-            // Under the monster: its evades and resists both ways since login, the full numbers on hover.
-            ImFontPtr small = ImGuiFonts.Get(UiFont.Ui10);
-            var at = new Vector2(p.X + ColX[ColMonster] + 22, p.Y + RowH + (StatsH - small.FontSize) * 0.5f - 2);
-            dl.PushClipRect(new Vector2(p.X, p.Y + RowH), new Vector2(p.X + TableW, p.Y + h), true);
-            dl.AddText(small, small.FontSize, at, Dim, t.Stats);
-            dl.PopClipRect();
-            ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(p.X + ColX[ColMonster] + 22, p.Y + RowH));
-            ImGuiNET.ImGui.InvisibleButton("##stats", new Vector2(Math.Max(1, TableW - ColX[ColMonster] - 26), StatsH));
-            SafeImGui.SetItemTooltip(t.StatsTip);
-        }
-
-        ImGuiNET.ImGui.PopID();
-        ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(p.X, p.Y + h));
-        ImGuiNET.ImGui.Dummy(new Vector2(TableW, 0));
-    }
-
-    // The DEFAULT line's Offhand and Pet: the Default monster rule's OffhandId (1-4 a mode, else an
-    // item id; 0 = Auto) and PetDamage ("PAuto" or an element). Every monster without its own uses them.
-    private static readonly (uint Id, string Name)[] OffhandModeChoices =
-        { (1, "Auto"), (2, "Shield"), (3, "Dual wield"), (4, "None") };
-    private static readonly string[] PetElements = { "Fire", "Cold", "Lightning", "Acid", "Nether", "Slash", "Pierce", "Bludgeon" };
-
-    /// <summary>
-    /// The Element cell (2026-12-08): the damage type of the rule the monster follows (Auto = its weakness).
-    /// Gold = set on its own rule (or the DEFAULT line's); dim = from the name rule that covers it, or Default.
-    /// A pick goes in the monster's own rule, made as a copy of the covering name rule when it has none
-    /// (DamageCommands.EditRule), so its other settings stay. Picking what it already follows makes no rule.
-    /// </summary>
-    private void ElementCell(string name, bool isDefault, RowText t, Vector2 p)
-    {
-        if (CellPicker("##elem", t.Element, t.ElementGold, p, ColElement))
-        {
-            string[] choices = DamageCommands.DamageTypes;
-            _pickItems.Clear();
-            for (int i = 0; i < choices.Length; i++) _pickItems.Add(((uint)i, choices[i]));
-            int cur = Math.Max(0, Array.FindIndex(choices, v => v.Equals(t.Element, StringComparison.OrdinalIgnoreCase)));
-            bool hasOwn = isDefault || (_rules?.FindRule(name) != null);
-            string shown = t.Element;
-            OpenPicker(new Vector2(p.X + ColX[ColElement], p.Y + RowH), (uint)cur, id =>
-            {
-                string pick = choices[Math.Min((int)id, choices.Length - 1)];
-                if (!hasOwn && pick.Equals(shown, StringComparison.OrdinalIgnoreCase)) return;   // already what it follows
-                DamageCommands.EditRule(name, r => r.DamageType = pick);
-            });
-        }
-        SafeImGui.SetItemTooltip(t.ElementTip);
-    }
-
-    /// <summary>
-    /// The Weapon picker of a monster row. A row a name rule covers (2026-12-08) asks first: this monster
-    /// only (its Damage tab pick, by wcid, as before) or the rule (MonsterRule.WeaponId: every monster whose
-    /// name it covers; this row's own pick is cleared so the rule's applies here too).
-    /// </summary>
-    private void OpenWeaponPicker(DamageRow r, RowText t, Vector2 at)
-    {
-        uint wcid = r.Wcid;
-        void PickFor(uint selected, Action<uint> onPick)
-        {
-            _pickItems.Clear();
-            _pickItems.Add((0, "Auto"));
-            _pickItems.AddRange(_view!.WeaponChoices);
-            OpenPicker(at, selected, onPick);
-        }
-        if (t.CoverName.Length == 0)
-        {
-            PickFor(r.AssignedWid, id => DamageCommands.SetWeapon(wcid, id));
-            return;
-        }
-        string cover = t.CoverName;
-        uint ruleWid = unchecked((uint)(_rules?.FindRule(cover)?.WeaponId ?? 0));
-        _pickItems.Clear();
-        _pickItems.Add((1, "This monster only"));
-        _pickItems.Add((2, "Rule '" + Trunc(cover, 18) + "' (all matches)"));
-        OpenPicker(at, 0, scope =>
-        {
-            if (scope == 1) PickFor(r.AssignedWid, id => DamageCommands.SetWeapon(wcid, id));
-            else if (scope == 2)
-                PickFor(ruleWid, id =>
-                {
-                    DamageCommands.EditRule(cover, rule => rule.WeaponId = unchecked((int)id));
-                    if (r.AssignedWid != 0) DamageCommands.SetWeapon(wcid, 0);
-                });
-        });
-    }
-
-    /// <summary>The Element cell's text: the own rule's damage type (gold), else the covering name rule's, else Default's.</summary>
-    private void BuildElement(string monster, RowText t)
-    {
-        if (_rules == null || _rules.Parsed.Rules.Count == 0) { t.Element = "—"; t.ElementTip = "Rules not loaded yet."; return; }
-        const string What = "\nThe element to fight with: the weapon of it in your Items list, and its spells. Auto = the element it is weakest to.";
-        if (monster.Equals("Default", StringComparison.OrdinalIgnoreCase))
-        {
-            t.Element = Shown(_rules.DefaultRule().DamageType);
-            t.ElementGold = !t.Element.Equals("Auto", StringComparison.OrdinalIgnoreCase);
-            t.ElementTip = "Default element: every monster without its own (or a name rule's) uses it." + What;
-            return;
-        }
-        Rule? own = _rules.FindRule(monster);
-        if (own != null)
-        {
-            t.Element = Shown(own.DamageType);
-            t.ElementGold = true;
-            t.ElementTip = "This monster's own element." + What;
-            return;
-        }
-        Rule? cover = DamageCommands.CoveringRule(_rules.Parsed.Rules, monster);
-        if (cover != null)
-        {
-            t.CoverName = cover.Name;
-            t.Element = Shown(cover.DamageType);
-            t.ElementTip = "From the name rule \"" + cover.Name + "\"" + (string.IsNullOrWhiteSpace(cover.MatchExpression) ? "" : " (when its match expression is true)")
-                + ". A pick here gives this monster its own rule, copied from "
-                + (string.IsNullOrWhiteSpace(cover.MatchExpression) ? "that one." : "Default.") + What;
-            return;
-        }
-        t.Element = Shown(_rules.DefaultRule().DamageType);
-        t.ElementTip = "Following Default. A pick here gives this monster its own rule (a copy of Default)." + What;
-
-        static string Shown(string? v) => string.IsNullOrWhiteSpace(v) ? "Auto" : v;
-    }
-
-    /// <summary>The Prefer cell: Auto, Melee, Missile, War Magic or Void Magic for a monster's rule (or the DEFAULT line's).</summary>
-    private void PreferCell(string name, bool isDefault, RowText t, Vector2 p)
-    {
-        if (CellPicker("##pref", t.Prefer, t.PreferGold, p, ColPrefer))
-        {
-            string[] choices = DamageCommands.PreferredDamages;
-            _pickItems.Clear();
-            for (int i = 0; i < choices.Length; i++) _pickItems.Add(((uint)i, choices[i]));
-            int cur = Math.Max(0, Array.FindIndex(choices, v => v.Equals(t.Prefer, StringComparison.OrdinalIgnoreCase)));
-            bool hasOwn = isDefault || (_rules?.FindRule(name) != null);
-            OpenPicker(new Vector2(p.X + ColX[ColPrefer], p.Y + RowH), (uint)cur, id =>
-            {
-                string pick = choices[Math.Min((int)id, choices.Length - 1)];
-                // Auto on a monster with no rule of its own is already what it does: don't make one.
-                if (!hasOwn && pick == "Auto") return;
-                DamageCommands.EditRule(name, r => r.PreferredDamage = pick);
-            });
-        }
-        ImGuiNET.ImGui.SetItemTooltip(isDefault
-            ? "Default preferred damage: the kind of damage used against every monster without its own.\nAuto = the kind of the first weapon in the Items list. Same as the Prefer chip above."
-            : "The kind of damage to fight this monster with (Melee, Missile, War Magic, Void Magic).\nAuto = the DEFAULT line's. A weapon picked in the Weapon column still wins.");
-    }
-
-    private void DefaultOffhandAndPet(Vector2 p)
-    {
-        Rule? def = _rules?.DefaultRule();
-        int offId = def?.OffhandId ?? 0;
-        string offText = offId is 0 or 1 ? "Auto" : offId is >= 2 and <= 4 ? OffhandModeChoices[offId - 1].Name : "";
-        if (offText.Length == 0)
-        {
-            foreach (var c in _view!.WeaponChoices)
-                if (c.Id == unchecked((uint)offId)) { offText = Trunc(c.Name, 16); break; }
-            if (offText.Length == 0) offText = "Offhand " + unchecked((uint)offId);
-        }
-        if (CellPicker("##doff", offText, offId > 1, p, ColOffhand))
-        {
-            _pickItems.Clear();
-            _pickItems.AddRange(OffhandModeChoices);
-            _pickItems.AddRange(_view!.WeaponChoices);
-            OpenPicker(new Vector2(p.X + ColX[ColOffhand], p.Y + RowH), offId == 0 ? 1u : unchecked((uint)offId),
-                id => DamageCommands.EditRule("Default", r => r.OffhandId = unchecked((int)id)));
-        }
-        ImGuiNET.ImGui.SetItemTooltip("Default offhand: used by every monster without its own.\n" +
-            "Auto = a listed shield (dual wield only with Prefer dual wield on); Shield; Dual wield (needs the skill);\n" +
-            "None = leave the off hand alone; or a specific item. Thrown weapons get a shield too.");
-
-        string pet = def?.PetDamage ?? "PAuto";
-        int petIdx = Array.FindIndex(PetElements, e => e.Equals(pet, StringComparison.OrdinalIgnoreCase));
-        if (CellPicker("##dpet", petIdx >= 0 ? PetElements[petIdx] : "Auto", petIdx >= 0, p, ColPet))
-        {
-            _pickItems.Clear();
-            _pickItems.Add((0, "Auto"));
-            for (int i = 0; i < PetElements.Length; i++) _pickItems.Add(((uint)(i + 1), PetElements[i]));
-            OpenPicker(new Vector2(p.X + ColX[ColPet], p.Y + RowH), (uint)(petIdx + 1),
-                i => DamageCommands.EditRule("Default", r => r.PetDamage = i == 0 || i > PetElements.Length ? "PAuto" : PetElements[i - 1]));
-        }
-        ImGuiNET.ImGui.SetItemTooltip("Default pet element: used by every monster without its own.\nAuto = an essence of the element the monster takes most damage from.");
     }
 
     // A monster's Offhand picker: Auto, the modes, then the listed items. Modes go in the monster's
     // own rule (made if needed) and drop the item picked here; Auto drops both, so the DEFAULT line
     // applies; an item is kept per monster (wcid), and lifts a None in its rule (None ignores items).
+    // "Its rule" is the one that gives it: clearing or lifting a name rule's off hand gives the
+    // monster its own rule (MonsterRuleLogic.EnsureOwnRule).
     private static readonly (uint Id, string Name)[] RowOffhandModes =
         { (0, "Auto"), (2, "Shield"), (3, "Dual wield"), (4, "None") };
 
     private void OpenOffhandPicker(DamageRow r, Vector2 at)
     {
-        Rule? own = _rules?.FindRule(r.Name);
-        int ruleOff = own?.OffhandId ?? 0;
+        // The monster's own rule or the name rule covering it; the DEFAULT line is "Auto" here.
+        MonsterRuleLogic.AppliedRule? given = Applying(r.Name) is { } applied ? Giving(r.Name, applied, "OffhandId") : null;
+        int ruleOff = given is { Origin: not MonsterRuleLogic.RuleOrigin.Default } g ? g.Rule.OffhandId : 0;
         uint sel = r.AssignedOff != 0 ? r.AssignedOff : ruleOff is 0 or 1 ? 0u : unchecked((uint)ruleOff);
         _pickItems.Clear();
         _pickItems.AddRange(RowOffhandModes);
-        _pickItems.AddRange(_view!.WeaponChoices);
+        _pickItems.AddRange(_view!.OffHandChoices);
         uint wcid = r.Wcid, item = r.AssignedOff;
-        string name = r.Name;
+        MonsterSimpleView.RuleTarget target = RowTarget(r.Name);
         OpenPicker(at, sel, id =>
         {
             if (id is >= 2 and <= 4)
             {
-                DamageCommands.EditRule(name, rule => rule.OffhandId = (int)id);
+                DamageCommands.Edit(target, rule => rule.OffhandId = (int)id, "OffhandId");
                 if (item != 0) DamageCommands.SetOffhand(wcid, 0);
             }
             else if (id == 0)
             {
                 if (item != 0) DamageCommands.SetOffhand(wcid, 0);
-                if (own != null && ruleOff != 0) DamageCommands.EditRule(name, rule => rule.OffhandId = 0);
+                if (ruleOff != 0) DamageCommands.Edit(target, rule => rule.OffhandId = 0, "OffhandId");
             }
             else
             {
                 DamageCommands.SetOffhand(wcid, id);
-                if (own != null && ruleOff == 4) DamageCommands.EditRule(name, rule => rule.OffhandId = 0);
+                if (ruleOff == MonsterRuleLogic.OffhandNone) DamageCommands.Edit(target, rule => rule.OffhandId = 0);
             }
         });
     }
@@ -1161,44 +792,31 @@ internal sealed class DamageFace : IImGuiPanel
         return "Offhand " + id;
     }
 
-    /// <summary>The rule a monster uses: its own, else the name rule covering it, else Default. custom = it has its own.</summary>
-    private Rule? RuleFor(string name, out bool custom)
+    /// <summary>The row menu's "Give its own rule" tooltip.</summary>
+    private string FollowingTip(string name)
     {
-        custom = false;
-        if (_rules == null || _rules.Parsed.Rules.Count == 0) return null;
-        if (name.Equals("Default", StringComparison.OrdinalIgnoreCase)) return _rules.DefaultRule();
-        Rule? exact = _rules.FindRule(name);
-        custom = exact != null;
-        // No rule of its own: the name rule that covers it (what RynthAi uses, 2026-12-08), else Default.
-        return exact ?? DamageCommands.CopySourceFor(_rules.Parsed.Rules, name) ?? _rules.DefaultRule();
+        string follows = "Default", instead = "";
+        if (Applying(name) is { } a) { follows = MonsterRuleLogic.BackTo(a); instead = a.Instead.Length > 0 ? "\n" + a.Instead : ""; }
+        string made = _rules != null && MonsterInherit.Inherits(_rules.Parsed.Rules)
+            ? "\nClick to give this monster its own rule: it follows " + follows + " until something is changed on it."
+            : "\nClick to give this monster its own rule, a copy of that one.";
+        return "Follows " + follows + " (nothing of its own: spells, weapon)." + instead + made;
     }
 
-    /// <summary>Debuffs: a caret that opens the debuff popup, then the active ones as letters.</summary>
-    private void DebuffCell(string name, Vector2 p, float ty)
+    /// <summary>What the row menu's "Back to" drops (MonsterRuleLogic.ResetText), built once for the
+    /// row's text <paramref name="t"/>.</summary>
+    private string ResetText(DamageRow r, RowText t) => t.Drops ??= BuildResetText(r);
+
+    private string BuildResetText(DamageRow r)
     {
-        Rule? view = RuleFor(name, out bool custom);
-        var bp = new Vector2(p.X + ColX[ColDebuffs] + 2, p.Y + 2);
-        if (IconButton("##debuffs", PhosphorIcons.CaretDown, bp, new Vector2(18, 18), White, EntryBg, EntryBorder) && view != null)
-        {
-            _debuffFor = name;
-            _debuffPos = new Vector2(bp.X, bp.Y + 20);
-            WriteUtf8(_customBuf, view.CustomDebuffs ?? "");
-            _debuffOpen = true;
-        }
-        SafeImGui.SetItemTooltip("Debuffs to cast on " + name);
-        if (view == null) return;
-        string marks = DamageCommands.DebuffMarks(view);
-        var dl = ImGuiNET.ImGui.GetWindowDrawList();
-        dl.AddText(new Vector2(bp.X + 24, ty), custom || name == "Default" ? Gold : Dim, marks.Length > 0 ? Fit(marks, ColW[ColDebuffs] - 30) : "—");
-        if (marks.Length > 0)
-        {
-            ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(bp.X + 22, p.Y));
-            ImGuiNET.ImGui.InvisibleButton("##dmarks", new Vector2(Math.Max(1, ColW[ColDebuffs] - 26), RowH));
-            SafeImGui.SetItemTooltip(DebuffTip(view));
-        }
+        var monsters = new List<string>();
+        if (_view != null)
+            foreach (DamageRow other in _view.Rows)
+                if (!other.IsDefault) monsters.Add(other.Name);
+        return _rules == null ? "Monster rules not loaded yet." : MonsterRuleLogic.ResetText(_rules.Parsed.Rules, r.Name, DamageCommands.PickedWeapon(r), monsters);
     }
 
-    private static string DebuffTip(Rule v)
+    private static string DebuffList(Rule v)
     {
         var parts = new List<string>();
         foreach (var (field, label, _) in DamageCommands.DebuffDefs) if (v.GetToggle(field)) parts.Add(label);
@@ -1226,77 +844,61 @@ internal sealed class DamageFace : IImGuiPanel
         ImGuiNET.ImGui.PopStyleVar(2);
         ImGuiNET.ImGui.PopStyleColor(2);
         if (!open) return;
+        _tablePopupOpen = true;
 
         string name = _debuffFor;
-        Rule? view = RuleFor(name, out bool custom);
+        DebuffShown given = DebuffsOf(name);
+        Rule? view = given.Rule;
+        bool custom = given.Applied?.Origin == MonsterRuleLogic.RuleOrigin.Own;
         bool isDefault = name.Equals("Default", StringComparison.OrdinalIgnoreCase);
         ImGuiNET.ImGui.PushFont(ImGuiFonts.Get(UiFont.UiBold11));
-        SafeImGui.TextColored(RynthTheme.VecOf(RynthTheme.Accent), "Debuffs · " + name);
+        SafeImGui.TextColored(RynthTheme.VecOf(RynthTheme.Accent), given.Title);
         ImGuiNET.ImGui.PopFont();
-        if (view == null)
+        if (given.Applied is not { } shown || view == null)
         {
             ImGuiNET.ImGui.TextColored(RynthTheme.VecOf(RynthTheme.MuteAlt), "Monster rules not loaded yet.");
             ImGuiNET.ImGui.EndPopup();
             return;
         }
         ImGuiNET.ImGui.PushTextWrapPos(0);
-        SafeImGui.TextColored((custom || isDefault ? RynthTheme.Vec(0xFFFFD16A) : RynthTheme.VecOf(RynthTheme.MuteAlt)),
-            isDefault ? "Every monster set to Default uses these." : custom ? "This monster's own debuffs." : "Following Default: a change here gives it its own.");
+        SafeImGui.TextColored((custom || isDefault ? RynthTheme.Vec(0xFFFFD16A) : RynthTheme.VecOf(RynthTheme.MuteAlt)), given.Says);
+        if (shown.Instead.Length > 0) SafeImGui.TextColored(RynthTheme.VecOf(RynthTheme.MuteAlt), shown.Instead);
         ImGuiNET.ImGui.PopTextWrapPos();
 
-        foreach (var (field, label, tip) in DamageCommands.DebuffDefs)
-        {
-            bool on = view.GetToggle(field);
-            if (ImGuiNET.ImGui.Checkbox(label + "##db_" + field, ref on))
-            {
-                bool v = on;
-                string f = field;
-                DamageCommands.EditRule(name, rule => rule.SetToggle(f, v));
-            }
-            SafeImGui.SetItemTooltip(tip);
-        }
+        for (int i = 0; i < DamageCommands.DebuffDefs.Length; i++)
+            DebuffBox(given, i, DamageCommands.DebuffDefs[i].Field);
 
         // The Void debuffs, two to a row.
         ImGuiNET.ImGui.TextColored(RynthTheme.VecOf(RynthTheme.MuteAlt), "Void Magic");
         for (int i = 0; i < DamageCommands.VoidDebuffDefs.Length; i++)
         {
-            var (field, label, tip) = DamageCommands.VoidDebuffDefs[i];
             if (i % 2 == 1) ImGuiNET.ImGui.SameLine(140);
-            bool on = view.GetToggle(field);
-            if (ImGuiNET.ImGui.Checkbox(label + "##db_" + field, ref on))
-            {
-                bool v = on;
-                string f = field;
-                DamageCommands.EditRule(name, rule => rule.SetToggle(f, v));
-            }
-            SafeImGui.SetItemTooltip(tip);
+            DebuffBox(given, DamageCommands.DebuffDefs.Length + i, DamageCommands.VoidDebuffDefs[i].Field);
         }
 
-        ImGuiNET.ImGui.TextColored(RynthTheme.VecOf(RynthTheme.MuteAlt), "Extra Vuln");
+        int exAt = DamageCommands.DebuffDefs.Length + DamageCommands.VoidDebuffDefs.Length;
+        ImGuiNET.ImGui.TextColored(given.Inherits ? RynthTheme.VecOf(ToneColour(given.Tones[exAt]))
+            : RynthTheme.VecOf(RynthTheme.MuteAlt), "Extra Vuln");
         ImGuiNET.ImGui.SameLine();
         string ex = string.IsNullOrEmpty(view.ExVuln) ? "None" : view.ExVuln;
         ImGuiNET.ImGui.SetNextItemWidth(ImGuiNET.ImGui.CalcTextSize("Lightning").X + 40);
         if (ImGuiNET.ImGui.BeginCombo("##db_exvuln", ex))
         {
             foreach (string v in DamageCommands.ExVulnTypes)
-                if (ImGuiNET.ImGui.Selectable(v, v == ex))
-                {
-                    string pick = v;
-                    DamageCommands.EditRule(name, rule => rule.ExVuln = pick);
-                }
+                if (ImGuiNET.ImGui.Selectable(v, v == ex)) SetDebuffExVuln(given.Target, v);
             ImGuiNET.ImGui.EndCombo();
         }
-        ImGuiNET.ImGui.SetItemTooltip("A vulnerability of another element, on top of Vuln (which follows the attack's element).");
+        DebuffItem(given, exAt);
 
         ImGuiNET.ImGui.Dummy(new Vector2(0, 2));
-        ImGuiNET.ImGui.TextColored(RynthTheme.VecOf(RynthTheme.MuteAlt), "Your own (comma separated):");
+        ImGuiNET.ImGui.TextColored(given.Inherits ? RynthTheme.VecOf(ToneColour(given.Tones[exAt + 1]))
+            : RynthTheme.VecOf(RynthTheme.MuteAlt), "Your own (comma separated):");
         ImGuiNET.ImGui.SetNextItemWidth(-1);
         bool enter = ImGuiNET.ImGui.InputText("##db_custom", _customBuf, (uint)_customBuf.Length, ImGuiInputTextFlags.EnterReturnsTrue);
+        _debuffTyping = ImGuiNET.ImGui.IsItemActive();
         if (enter || ImGuiNET.ImGui.IsItemDeactivatedAfterEdit())
-        {
-            string typed = Utf8(_customBuf).Trim().Trim(',').Trim();
-            DamageCommands.EditRule(name, rule => rule.CustomDebuffs = typed);
-        }
+            SetDebuffCustom(given.Target, Utf8(_customBuf).Trim().Trim(',').Trim());
+        if (given.Inherits) DebuffItem(given, exAt + 1);
         ImGuiNET.ImGui.PushTextWrapPos(0);
         ImGuiNET.ImGui.TextColored(RynthTheme.Vec(0xFF8FA3B5),
             "A spell's base name casts the best tier you know (e.g. Corrosion Vulnerability Other); a full name casts that spell. Enter to save.");
@@ -1305,88 +907,100 @@ internal sealed class DamageFace : IImGuiPanel
         if (custom)
         {
             ImGuiNET.ImGui.Dummy(new Vector2(0, 2));
-            if (ImGuiNET.ImGui.SmallButton("Back to Default")) { DamageCommands.ResetRule(name); ImGuiNET.ImGui.CloseCurrentPopup(); }
-            ImGuiNET.ImGui.SetItemTooltip("Drop this monster's own settings (debuffs and spell shapes) and follow Default again.");
+            if (ImGuiNET.ImGui.SmallButton(given.Back))
+            {
+                AskBackTo(name);
+                ImGuiNET.ImGui.CloseCurrentPopup();
+            }
+            SafeImGui.SetItemTooltipEscaped(given.BackTip);
         }
         ImGuiNET.ImGui.EndPopup();
     }
 
+    /// <summary>"Back to …": asks in the reset popup before the monster's own rule is dropped;
+    /// a weapon picked for it stays.</summary>
+    private void AskBackTo(string name)
+    {
+        _dropName = name;
+        _dropText = DamageCommands.RuleDropText(_rules!.Parsed.Rules, name, _view);
+        _dropPick = false;
+        _dropOpen = true;
+    }
+
     /// <summary>Text that opens something: hand cursor and underline on hover.</summary>
-    private bool NameLink(string id, string text, Vector2 pos, float width, uint color, ImFontPtr font)
+    private bool NameLink(string id, string text, Vector2 pos, float width, float height, uint color, ImFontPtr font)
     {
         ImGuiNET.ImGui.SetCursorScreenPos(pos);
-        bool clicked = ImGuiNET.ImGui.InvisibleButton(id, new Vector2(Math.Max(1, width), RowH));
+        bool clicked = ImGuiNET.ImGui.InvisibleButton(id, new Vector2(Math.Max(1, width), height));
         bool hot = ImGuiNET.ImGui.IsItemHovered();
         if (hot) ImGuiNET.ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        ImGuiNET.ImGui.PushFont(font);
         string shown = Fit(text, width);
-        float ty = pos.Y + (RowH - font.FontSize) * 0.5f;
+        float ty = pos.Y + (height - font.FontSize) * 0.5f;
         var dl = ImGuiNET.ImGui.GetWindowDrawList();
-        dl.AddText(font, font.FontSize, new Vector2(pos.X, ty), hot ? Teal : color, shown);
+        dl.AddText(new Vector2(pos.X, ty), hot ? NamedText : color, shown);
         if (hot)
         {
             float w = ImGuiNET.ImGui.CalcTextSize(shown).X;
-            dl.AddLine(new Vector2(pos.X, ty + font.FontSize), new Vector2(pos.X + w, ty + font.FontSize), Teal);
+            dl.AddLine(new Vector2(pos.X, ty + font.FontSize), new Vector2(pos.X + w, ty + font.FontSize), NamedText);
         }
+        ImGuiNET.ImGui.PopFont();
         return clicked;
     }
 
     /// <summary>
-    /// A monster's Priority cell text: its own rule's priority (gold); else the name rule that
-    /// covers it (as targeting finds it; an edit copies that rule, so its spells stay); else
-    /// Default's (dim, like the Monster Detail page shows it).
+    /// A monster's Priority cell: its own rule's priority; else the name rule that covers it (as
+    /// combat picks it); else Default's (like the Monster Detail page shows it). Where the rules
+    /// inherit, from the rule that gives the priority.
     /// </summary>
-    private void BuildPrio(string monster, RowText t)
+    private void BuildPrio(string name, RowText t)
     {
-        if (_rules == null || _rules.Parsed.Rules.Count == 0) return;
-        Rule? own = _rules.FindRule(monster);
-        if (own != null)
+        if (t.Applied is not { } applied) return;
+        MonsterRuleLogic.AppliedRule given = Giving(name, applied, "Priority");
+        t.Prio = given.Rule.Priority;
+        t.PrioText = t.Prio.ToString(CultureInfo.InvariantCulture);
+        t.PrioTone = ToneOf(given.Origin);
+        if (given.Origin == MonsterRuleLogic.RuleOrigin.Own)
         {
-            t.Prio = own.Priority;
-            t.PrioGold = true;
-            t.PrioTip = "This monster's own priority: higher is attacked first (1 = normal). While a higher-priority monster is in range, lower ones wait.\n0 = never attacked or tracked, even when it attacks you.";
+            t.PrioTip = "This monster's own priority.\n" + MonsterRuleLogic.PriorityHelp;
             return;
         }
-        Rule? cover = DamageCommands.CoveringRule(_rules.Parsed.Rules, monster);
-        if (cover != null)
-        {
-            t.Prio = cover.Priority;
-            // A rule with a match expression only sometimes sets the spells, so a copy starts from Default.
-            t.PrioCopyFrom = string.IsNullOrWhiteSpace(cover.MatchExpression) ? cover.Name : null;
-            t.PrioTip = "From the name rule \"" + cover.Name + "\". A change here gives this monster its own rule, copied from "
-                + (t.PrioCopyFrom != null ? "that one." : "Default.");
-            return;
-        }
-        t.Prio = _rules.DefaultRule().Priority;
-        t.PrioTip = "Following Default. A change here gives this monster its own rule (a copy of Default).\nHigher is attacked first (1 = normal); 0 = never attacked or tracked.";
+        bool named = given.Origin == MonsterRuleLogic.RuleOrigin.NameRule;
+        string change = MonsterInherit.Inherits(_rules!.Parsed.Rules)
+            ? " A change here sets it on this monster's own rule; the rest stays inherited."
+            : named ? " A change here gives this monster its own rule, a copy of that one."
+            : " A change here gives this monster its own rule (a copy of Default).";
+        t.PrioTip = (named ? "From the name rule \"" + given.Rule.Name + "\"." : "Following Default.") + change
+            + (applied.Instead.Length > 0 ? "\n" + applied.Instead : "")
+            + "\n" + MonsterRuleLogic.PriorityHelp;
     }
 
-    /// <summary>
-    /// Priority: - / + and the number between them (type one, Enter to save). Edits the rule through
-    /// DamageCommands.EditRule, like the Monster Detail page. Gold = the monster's own (or Default's).
-    /// </summary>
-    private void PrioCell(string key, string ruleName, string? copyFrom, RowText t, Vector2 p)
+    /// <summary>- / + and the number between them (type one, Enter to save), at <paramref name="x0"/>,
+    /// <paramref name="y"/>, <paramref name="h"/> high; a change goes to <paramref name="set"/>.</summary>
+    private void PrioStepper(string key, int prio, uint colour, string tip, float x0, float y, float w, Action<int> set, float h = 18,
+        bool large = false)
     {
-        if (t.Prio == int.MinValue)
+        void Set(int value, PrioEdit box)
         {
-            ImGuiNET.ImGui.GetWindowDrawList().AddText(new Vector2(p.X + ColX[ColPrio] + 4, p.Y + (RowH - ImGuiNET.ImGui.GetFontSize()) * 0.5f), Dim, "—");
-            return;
+            set(value);
+            box.Shown = int.MinValue;   // show the plugin's value when it comes back
         }
         if (!_prio.TryGetValue(key, out PrioEdit? e))
             _prio[key] = e = new PrioEdit();
-        int prio = t.Prio;
-        float x0 = p.X + ColX[ColPrio], w = ColW[ColPrio];
-        const float bw = 16;
+        // large: the Simple editor's, with square buttons and the number bold between them.
+        float bw = large ? h : 16;
         bool buttons = w >= 2 * bw + 22;   // a narrow column keeps just the box
+        uint face = large ? FieldFill : EntryBg, edge = large ? FieldLine : EntryBorder;
 
         if (buttons)
         {
-            if (IconButton("##pdn", PhosphorIcons.Minus, new Vector2(x0 + 1, p.Y + 2), new Vector2(bw, 18), prio > 1 ? White : Dim, EntryBg, EntryBorder)
+            if (IconButton("##pdn", PhosphorIcons.Minus, new Vector2(x0 + 1, y), new Vector2(bw, h), prio > 1 ? White : Dim, face, edge)
                 && prio > 1)
-                SetPriority(ruleName, copyFrom, prio - 1, e);
+                Set(prio - 1, e);
             ImGuiNET.ImGui.SetItemTooltip("Lower priority");
-            if (IconButton("##pup", PhosphorIcons.Plus, new Vector2(x0 + w - bw - 1, p.Y + 2), new Vector2(bw, 18), White, EntryBg, EntryBorder)
+            if (IconButton("##pup", PhosphorIcons.Plus, new Vector2(x0 + w - bw - 1, y), new Vector2(bw, h), White, face, edge)
                 && prio < MaxPriority)
-                SetPriority(ruleName, copyFrom, prio + 1, e);
+                Set(prio + 1, e);
             ImGuiNET.ImGui.SetItemTooltip("Higher priority");
         }
 
@@ -1397,90 +1011,44 @@ internal sealed class DamageFace : IImGuiPanel
         }
         float fx = buttons ? x0 + bw + 3 : x0 + 1;
         float fw = buttons ? w - 2 * bw - 6 : w - 2;
-        ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(fx, p.Y + 2));
+        ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(fx, y));
         ImGuiNET.ImGui.SetNextItemWidth(Math.Max(8, fw));
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.FrameBg, SearchBg);
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, t.PrioGold ? Gold : Dim);
-        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(2, (18 - ImGuiNET.ImGui.GetFontSize()) * 0.5f));
+        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.FrameBg, large ? 0 : SearchBg);
+        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, colour);
+        float pad = 2;
+        if (large)
+        {
+            // A text box can't centre its text: pad it by the number's width.
+            ImGuiNET.ImGui.PushFont(ImGuiFonts.Get(UiFont.UiBold14));
+            int digits = 1;
+            for (int n = prio; n >= 10; n /= 10) digits++;
+            pad = MathF.Max(2, MathF.Floor((fw - digits * ImGuiNET.ImGui.CalcTextSize("0").X) * 0.5f));
+        }
+        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(pad, (h - ImGuiNET.ImGui.GetFontSize()) * 0.5f));
         bool enter = ImGuiNET.ImGui.InputText("##prio", e.Buffer, (uint)e.Buffer.Length,
             ImGuiInputTextFlags.CharsDecimal | ImGuiInputTextFlags.EnterReturnsTrue);
         e.Active = ImGuiNET.ImGui.IsItemActive();
         bool commit = enter || ImGuiNET.ImGui.IsItemDeactivatedAfterEdit();
         ImGuiNET.ImGui.PopStyleVar();
+        if (large) ImGuiNET.ImGui.PopFont();
         ImGuiNET.ImGui.PopStyleColor(2);
-        SafeImGui.SetItemTooltip(t.PrioTip + "\nType a number, Enter to save.");
+        if (ImGuiNET.ImGui.IsItemHovered())
+        {
+            if (!ReferenceEquals(e.TipFrom, tip)) { e.TipFrom = tip; e.Tip = tip + "\nType a number, Enter to save."; }
+            SafeImGui.SetItemTooltip(e.Tip);
+        }
         if (!commit) return;
 
         if (int.TryParse(Utf8(e.Buffer).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int typed))
         {
             typed = Math.Clamp(typed, 0, MaxPriority);
-            if (typed != prio) SetPriority(ruleName, copyFrom, typed, e);
+            if (typed != prio) Set(typed, e);
             else e.Shown = int.MinValue;
         }
         else e.Shown = int.MinValue;   // not a number: show the saved value again
     }
 
     private const int MaxPriority = 999;
-
-    private static void SetPriority(string ruleName, string? copyFrom, int value, PrioEdit e)
-    {
-        DamageCommands.EditRule(ruleName, r => r.Priority = value, copyFrom);
-        e.Shown = int.MinValue;   // show the plugin's value when it comes back
-    }
-
-    // "M" (manual HP on/off) + the HP box: gold and editable when manual, read-only otherwise.
-    private void HpCell(DamageRow r, Vector2 p)
-    {
-        if (!_hp.TryGetValue(r.Key, out HpEdit? e))
-            _hp[r.Key] = e = new HpEdit();
-        bool manual = r.HpManual || e.ForceManual;
-        if (r.HpManual) e.ForceManual = false;
-
-        if (Button("##m", "M", new Vector2(p.X + ColX[ColHp] + 1, p.Y + 2), new Vector2(16, 18), manual ? Gold : Dim, EntryBg,
-                manual ? Gold : EntryBorder))
-        {
-            if (r.HpManual) { DamageCommands.SetHp(r.Wcid, 0); e.ForceManual = false; }   // manual → auto
-            else
-            {
-                if (r.Hp > 0) DamageCommands.SetHp(r.Wcid, r.Hp);                     // auto → manual, seeded
-                e.ForceManual = true;
-                e.FocusNext = true;
-            }
-        }
-        ImGuiNET.ImGui.SetItemTooltip("Manual max-HP for this monster (off = auto)");
-
-        // A tier not appraised yet shows tier 0's HP scaled by the tier, marked "~".
-        bool estimate = r.HpEst && !manual;
-        int shownKey = estimate ? -r.Hp - 1 : r.Hp;   // re-written when the estimate becomes a real value
-        if (!e.Active && e.Shown != shownKey)
-        {
-            WriteUtf8(e.Buffer, r.Hp > 0 ? (estimate ? "~" : "") + r.Hp.ToString(CultureInfo.InvariantCulture) : "");
-            e.Shown = shownKey;
-        }
-        ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(p.X + ColX[ColHp] + 19, p.Y + 2));
-        ImGuiNET.ImGui.SetNextItemWidth(ColW[ColHp] - 21);
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.FrameBg, SearchBg);
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, manual ? Gold : estimate ? Dim : White);
-        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(2, (18 - ImGuiNET.ImGui.GetFontSize()) * 0.5f));
-        if (e.FocusNext) { ImGuiNET.ImGui.SetKeyboardFocusHere(); e.FocusNext = false; }
-        ImGuiInputTextFlags flags = ImGuiInputTextFlags.CharsDecimal | ImGuiInputTextFlags.EnterReturnsTrue;
-        if (!manual) flags |= ImGuiInputTextFlags.ReadOnly;
-        bool enter = ImGuiNET.ImGui.InputText("##hp", e.Buffer, (uint)e.Buffer.Length, flags);
-        e.Active = ImGuiNET.ImGui.IsItemActive();
-        if (estimate)
-            ImGuiNET.ImGui.SetItemTooltip("Estimated: tier 0's HP plus this tier's scaling. The first fight at this tier\n" +
-                                          "reads the real number from the game and replaces it.");
-        bool commit = manual && (enter || ImGuiNET.ImGui.IsItemDeactivatedAfterEdit());
-        ImGuiNET.ImGui.PopStyleVar();
-        ImGuiNET.ImGui.PopStyleColor(2);
-        if (!commit) return;
-
-        string typed = Utf8(e.Buffer).Trim();
-        if (typed.Length == 0) DamageCommands.SetHp(r.Wcid, 0);
-        else if (int.TryParse(typed, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) && v > 0)
-            DamageCommands.SetHp(r.Wcid, v);
-        e.Shown = int.MinValue;   // show the plugin's value when it comes back
-    }
 
     // =====================================================================
     //  Popups (the picker and the reset confirmation), in the panel window
@@ -1491,12 +1059,24 @@ internal sealed class DamageFace : IImGuiPanel
         _pickPos = pos;
         _pickSel = selected;
         _pickAction = onPick;
+        _pickFromTable = _inTable;
         _pickOpen = true;
     }
 
     private void Popups()
     {
+        RowMenu();   // first: what it asks for opens below, in the same frame
+        HpEditor();
         DebuffPopup();
+        ShapePopup();
+        SimplePopups();
+        PickerPopup();
+        RemoveAndResetPopups();
+    }
+
+    /// <summary>The one picker popup, opened by the click that asked for it.</summary>
+    private void PickerPopup()
+    {
         if (_pickOpen)
         {
             _pickOpen = false;
@@ -1504,17 +1084,21 @@ internal sealed class DamageFace : IImGuiPanel
             ImGuiNET.ImGui.SetNextWindowPos(new Vector2(Math.Clamp(_pickPos.X, 0, Math.Max(0, display.X - 240)), _pickPos.Y));
             ImGuiNET.ImGui.OpenPopup("##dmg_pick");
         }
+        // The rows are laid out with the spacing outside (the one pushed here is popped right after
+        // Begin): a short list is sized by it, so it shows no scrollbar (2026-12-08).
+        float rowGap = ImGuiNET.ImGui.GetStyle().ItemSpacing.Y;
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.PopupBg, PickerBg);
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Border, Teal);
         ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.PopupRounding, 4f);
         ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(2, 2));
         ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(0, 1));
-        ImGuiNET.ImGui.SetNextWindowSize(new Vector2(240, Math.Min(_pickItems.Count * 23 + 4, 360)));
+        ImGuiNET.ImGui.SetNextWindowSize(new Vector2(240, Math.Min(_pickItems.Count * (22 + rowGap) - rowGap + 4, 360)));
         bool open = ImGuiNET.ImGui.BeginPopup("##dmg_pick");
         ImGuiNET.ImGui.PopStyleVar(3);
         ImGuiNET.ImGui.PopStyleColor(2);
         if (open)
         {
+            _tablePopupOpen |= _pickFromTable;
             var pdl = ImGuiNET.ImGui.GetWindowDrawList();
             float iw = ImGuiNET.ImGui.GetContentRegionAvail().X;
             for (int i = 0; i < _pickItems.Count; i++)
@@ -1534,12 +1118,15 @@ internal sealed class DamageFace : IImGuiPanel
                     Action<uint>? act = _pickAction;
                     ImGuiNET.ImGui.CloseCurrentPopup();
                     act?.Invoke(id);
-                    break;   // the action may open the next picker (the Weapon scope, then the weapon): its list is new
+                    break;   // the action may open the next picker (a Weapon scope, then the weapon): its list is new
                 }
             }
             ImGuiNET.ImGui.EndPopup();
         }
+    }
 
+    private void RemoveAndResetPopups()
+    {
         if (_removeOpen)
         {
             _removeOpen = false;
@@ -1557,6 +1144,7 @@ internal sealed class DamageFace : IImGuiPanel
         ImGuiNET.ImGui.PopStyleColor(2);
         if (ropen)
         {
+            _tablePopupOpen = true;
             ImGuiNET.ImGui.PushTextWrapPos(0);
             SafeImGui.TextColored(RynthTheme.VecOf(RynthTheme.Text), "Remove " + _removeName + "?");
             ImGuiNET.ImGui.Dummy(new Vector2(0, 4));
@@ -1578,6 +1166,45 @@ internal sealed class DamageFace : IImGuiPanel
             ImGuiNET.ImGui.EndPopup();
         }
 
+        if (_dropOpen)
+        {
+            _dropOpen = false;
+            Vector2 wp1 = ImGuiNET.ImGui.GetWindowPos(), ws1 = ImGuiNET.ImGui.GetWindowSize();
+            ImGuiNET.ImGui.SetNextWindowPos(new Vector2(wp1.X + Math.Max(4, (ws1.X - 360) / 2), wp1.Y + Math.Max(8, (ws1.Y - 180) / 3)));
+            ImGuiNET.ImGui.OpenPopup("##dmg_drop");
+        }
+        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.PopupBg, PickerBg);
+        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Border, Teal);
+        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.PopupRounding, 6f);
+        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(14, 12));
+        ImGuiNET.ImGui.SetNextWindowSize(new Vector2(360, 0));
+        bool dopen = ImGuiNET.ImGui.BeginPopup("##dmg_drop");
+        ImGuiNET.ImGui.PopStyleVar(2);
+        ImGuiNET.ImGui.PopStyleColor(2);
+        if (dopen)
+        {
+            _tablePopupOpen = true;
+            ImGuiNET.ImGui.PushTextWrapPos(0);
+            SafeImGui.TextColored(RynthTheme.VecOf(RynthTheme.Text), "Reset " + _dropName + "?");
+            ImGuiNET.ImGui.Dummy(new Vector2(0, 4));
+            SafeImGui.TextColored(RynthTheme.VecOf(RynthTheme.Text), _dropText);
+            ImGuiNET.ImGui.PopTextWrapPos();
+            ImGuiNET.ImGui.Dummy(new Vector2(0, 6));
+            float dw = ImGuiNET.ImGui.GetContentRegionAvail().X;
+            Vector2 dp = ImGuiNET.ImGui.GetCursorScreenPos();
+            if (Button("##drop_no", "Cancel", new Vector2(dp.X + dw - 176, dp.Y), new Vector2(80, 24), White, EntryBg, EntryBorder))
+                ImGuiNET.ImGui.CloseCurrentPopup();
+            if (Button("##drop_yes", "Reset", new Vector2(dp.X + dw - 88, dp.Y), new Vector2(88, 24), White, ClearBg, ResetBorder))
+            {
+                DamageCommands.ResetRule(_dropName);
+                if (_dropPick) DamageCommands.SetWeapon(_dropWcid, 0);
+                ImGuiNET.ImGui.CloseCurrentPopup();
+            }
+            ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(dp.X, dp.Y + 24));
+            ImGuiNET.ImGui.Dummy(new Vector2(0, 0));
+            ImGuiNET.ImGui.EndPopup();
+        }
+
         if (_resetOpen)
         {
             _resetOpen = false;
@@ -1590,7 +1217,7 @@ internal sealed class DamageFace : IImGuiPanel
         ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.PopupRounding, 6f);
         ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(14, 12));
         ImGuiNET.ImGui.SetNextWindowSize(new Vector2(360, 0));
-        open = ImGuiNET.ImGui.BeginPopup("##dmg_reset");
+        bool open = ImGuiNET.ImGui.BeginPopup("##dmg_reset");
         ImGuiNET.ImGui.PopStyleVar(2);
         ImGuiNET.ImGui.PopStyleColor(2);
         if (open)
@@ -1599,7 +1226,7 @@ internal sealed class DamageFace : IImGuiPanel
             ImGuiNET.ImGui.TextColored(RynthTheme.VecOf(RynthTheme.Text), "Reset ALL learned damage statistics?");
             ImGuiNET.ImGui.Dummy(new Vector2(0, 4));
             ImGuiNET.ImGui.TextColored(RynthTheme.VecOf(RynthTheme.Text),
-                "Monster names and your settings (manual HP, weapon/offhand picks, debuffs) are KEPT — only the learned damage, crit, casts-to-kill, kills and HP are cleared, and the evades and resists under each monster start over. This cannot be undone.");
+                "Monster names and your settings (manual HP, weapon/offhand picks, debuffs) are KEPT — only the learned damage, crit, casts-to-kill, kills and HP are cleared, and each monster's evades and resists start over. This cannot be undone.");
             ImGuiNET.ImGui.PopTextWrapPos();
             ImGuiNET.ImGui.Dummy(new Vector2(0, 6));
             float w = ImGuiNET.ImGui.GetContentRegionAvail().X;
@@ -1657,16 +1284,12 @@ internal sealed class DamageFace : IImGuiPanel
         return clicked;
     }
 
-    /// <summary>A Weapon/Offhand/Pet cell button: gold when set by you, dim when automatic.</summary>
-    private static bool CellPicker(string id, string text, bool gold, Vector2 rowPos, int col)
+    /// <summary><paramref name="text"/> cut to <paramref name="width"/> with "…" in the current font,
+    /// cached per text, width and font.</summary>
+    private unsafe string Fit(string text, float width)
     {
-        var pos = new Vector2(rowPos.X + ColX[col] + 1, rowPos.Y + 2);
-        return Button(id, text, pos, new Vector2(ColW[col] - 2, 18), gold ? Gold : Dim, EntryBg, EntryBorder, leftAlign: true);
-    }
-
-    private string Fit(string text, float width)
-    {
-        if (_fit.TryGetValue(text, out var hit) && Math.Abs(hit.Width - width) < 0.5f) return hit.Shown;
+        var key = (text, (int)MathF.Round(width), (nint)ImGuiNET.ImGui.GetFont().NativePtr);
+        if (_fit.TryGetValue(key, out string? hit)) return hit;
         string shown = text;
         if (ImGuiNET.ImGui.CalcTextSize(text).X > width)
         {
@@ -1674,7 +1297,8 @@ internal sealed class DamageFace : IImGuiPanel
             while (n > 0 && ImGuiNET.ImGui.CalcTextSize(text.Substring(0, n) + "…").X > width) n--;
             shown = text.Substring(0, n) + "…";
         }
-        _fit[text] = (width, shown);
+        if (_fit.Count > 4000) _fit.Clear();   // widths change while a panel is resized
+        _fit[key] = shown;
         return shown;
     }
 

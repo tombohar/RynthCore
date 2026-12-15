@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Offline checks for "Hide retail indicators" (src\RynthCore.Engine\Compatibility\IndicatorsHidePolicy.cs):
+    which of AC's indicator elements are hidden (the floaty window, a docked strip, never one inside a floaty
+    window or a panel container) and when (hide while on, show again only what RynthCore hid), with a model of
+    the floaty window and its strip. No game client. Run: dotnet run -c Release   (exit 0 = pass, 1 = fail)
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RootNamespace>RetailIndicatorsTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\RynthCore.Engine\Compatibility\IndicatorsHidePolicy.cs" Link="Engine\IndicatorsHidePolicy.cs" />
+  </ItemGroup>
+
+</Project>

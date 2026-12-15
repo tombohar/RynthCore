@@ -925,7 +925,7 @@ internal static partial class MonstersPanel
                 || x.DamageType != y.DamageType || x.PreferredDamage != y.PreferredDamage || x.ExVuln != y.ExVuln || x.PetDamage != y.PetDamage
                 || (x.AttackPower ?? "") != (y.AttackPower ?? "")
                 || (x.Kite ?? "") != (y.Kite ?? "")
-                || x.WeaponId != y.WeaponId || x.OffhandId != y.OffhandId
+                || x.WeaponId != y.WeaponId || x.OffhandId != y.OffhandId || x.PreferredAmmoItemId != y.PreferredAmmoItemId
                 || x.MatchExpression != y.MatchExpression
                 || x.Fester != y.Fester || x.Broadside != y.Broadside || x.GravityWell != y.GravityWell
                 || x.Imperil != y.Imperil || x.Yield != y.Yield || x.Vuln != y.Vuln

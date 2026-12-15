@@ -961,6 +961,7 @@ internal static class EngineFrameController
                     ImGuiBar.Draw(_uiScale);
                 UiCost.Stop(UiCost.Bar, cPart);
                 ImGuiPanelHost.DrawAll(_uiScale);   // times each panel by title, and its own upkeep (UiCost)
+                EndChatOnClickOff();
                 PanelSnap.DrawGuides();
                 // Settings drawer bodies RynthAi's window didn't draw this frame let their sources go.
                 cPart = UiCost.Start();
@@ -1042,6 +1043,24 @@ internal static class EngineFrameController
         {
             ImGuiNET.ImGui.SetCurrentContext(previousContext);
         }
+    }
+
+    /// <summary>
+    /// Typing in RynthChat: a click on any other RynthCore window (the bar, a panel, a nameplate)
+    /// ends it, so the next keys are the game's again (UI/Data/ChatClickOff). A chat window and its
+    /// popups keep it. A click on the game itself is ended in Win32Backend's WndProc. After DrawAll,
+    /// so a click that starts typing (the chat's input box, Tell) has already done so. AC thread.
+    /// </summary>
+    private static void EndChatOnClickOff()
+    {
+        if (!Win32Backend.ChatCaptureActive) return;
+        bool clicked = ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Left)
+            || ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Right)
+            || ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Middle);
+        bool overUi = ImGuiNET.ImGui.GetIO().WantCaptureMouse;
+        if (!UI.Data.ChatClickOff.Ends(typing: true, clicked, overUi, ImGuiPanelHost.HoveredShowsChat, Hud.MonsterHud.WantsMouse))
+            return;
+        Win32Backend.EndChatCaptureByClick(!overUi ? "a nameplate" : ImGuiPanelHost.HoveredTitle ?? "a RynthCore window");
     }
 
     private static void ArbitrateTextFocus(bool imguiText)

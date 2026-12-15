@@ -20,11 +20,11 @@ namespace RynthCore.Headless.Host;
 
 internal static unsafe partial class HostApi
 {
-    // The version plugins are told. Each change between 92 and 102 is either a slot this host leaves empty (the table is
+    // The version plugins are told. Each change between 92 and 103 is either a slot this host leaves empty (the table is
     // zeroed, and the SDK's Has* checks the slot too: v93 monster health, v94 web panel, v99 camera, v100 pick and
-    // attributes) or one a plugin can't tell apart here (v95 barMenu, v98 LootSdk, v101 the Appraise hotkey; v97's
-    // sticky confirmation flag is refused as bad arguments, as by an engine before v97). v102: GetClientDataFolder.
-    public const uint ApiVersion = 102;
+    // attributes, v102 SetMotionSpeed) or one a plugin can't tell apart here (v95 barMenu, v98 LootSdk, v101 the Appraise
+    // hotkey; v97's sticky confirmation flag is refused as bad arguments, as by an engine before v97). v103: GetClientDataFolder.
+    public const uint ApiVersion = 103;
 
     // Client hook flags the engine reports (bits 0..16); everything this host implements.
     private const uint AllClientHooks = 0x1FFFF;
@@ -62,7 +62,7 @@ internal static unsafe partial class HostApi
     // ── core ────────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// v102: the folder with the client's .dat files: the one this connection's client named in HELLO (datDir), else
+    /// v103: the folder with the client's .dat files: the one this connection's client named in HELLO (datDir), else
     /// --ac-folder, else the default install (HostContext.DatFolder, as HostIcons uses). UTF-8, cut to fit; the bytes
     /// the path needs, 0 when there is none.
     /// </summary>

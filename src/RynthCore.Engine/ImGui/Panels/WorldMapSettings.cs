@@ -1,13 +1,15 @@
 // ============================================================================
 //  RynthCore.Engine - ImGui/Panels/WorldMapSettings.cs
 //  What the World Map and the Mini Map remember: each view's zoom, Follow and Rotate, and the layer
-//  switches they share (which kinds of place, labels, route, path, grid, other characters).
+//  switches they share (which kinds of place, labels, route, path, grid, other characters, the
+//  Mobs layer of RynthAi's learned monster locations and its options).
 //  Engine-wide, in %LOCALAPPDATA%\RynthCore\world_map_settings.txt, like dungeon_map_settings.txt.
 //  Zoom changes a lot (every wheel tick), so a change only marks the settings dirty; Draw calls
 //  FlushIfDue and the file is written (in the background) once nothing has changed for 1.5 s.
 // ============================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -31,6 +33,14 @@ internal static class WorldMapSettings
     /// <summary>Which map picture: a WorldMapMaps tier key ("ultra", "hd", "standard"), or "" for the best installed.</summary>
     public static string Detail = "";
     public static bool Labels = true, Route = true, WalkPath = true, Grid = true, Characters = true, Buildings = true;
+    /// <summary>The Mobs layer (RynthAi's monster location tracker): off until turned on.</summary>
+    public static bool Mobs;
+    /// <summary>Mobs coloured by their real level (grey when none was seen) instead of by creature type.</summary>
+    public static bool MobColourByLevel;
+    /// <summary>Mobs with their names (false: colour only, the name on hover).</summary>
+    public static bool MobNames = true;
+    /// <summary>Creature types the Mobs layer hides (0 = not known). AC's render thread only.</summary>
+    public static readonly HashSet<int> MobHiddenTypes = new();
 
     private static readonly object Sync = new();
     private static bool _loaded;
@@ -72,6 +82,14 @@ internal static class WorldMapSettings
                         case "grid": Grid = on; break;
                         case "characters": Characters = on; break;
                         case "buildings": Buildings = on; break;
+                        case "mobs": Mobs = on; break;
+                        case "mobs.bylevel": MobColourByLevel = on; break;
+                        case "mobs.names": MobNames = on; break;
+                        case "mobs.hide":
+                            MobHiddenTypes.Clear();
+                            foreach (string t in val.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                                if (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ht) && ht >= 0) MobHiddenTypes.Add(ht);
+                            break;
                         default:
                             if (key.StartsWith("show.", StringComparison.Ordinal)
                                 && int.TryParse(key.AsSpan(5), NumberStyles.Integer, CultureInfo.InvariantCulture, out int k) && (uint)k < (uint)Show.Length)
@@ -103,6 +121,10 @@ internal static class WorldMapSettings
         for (int i = 0; i < Show.Length; i++) Flag("show." + i, Show[i]);
         sb.Append("detail=").Append(Detail).Append((char)10);
         Flag("labels", Labels); Flag("route", Route); Flag("path", WalkPath); Flag("grid", Grid); Flag("characters", Characters); Flag("buildings", Buildings);
+        Flag("mobs", Mobs); Flag("mobs.bylevel", MobColourByLevel); Flag("mobs.names", MobNames);
+        var hidden = new List<int>(MobHiddenTypes);
+        hidden.Sort();
+        sb.Append("mobs.hide=").Append(string.Join(",", hidden)).Append((char)10);
         string text = sb.ToString();
         UiBackgroundWriter.Enqueue("world map settings", () =>
         {

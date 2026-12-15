@@ -59,7 +59,7 @@ internal sealed class AtlasView
 internal static class RynthNavAtlas
 {
     public static readonly string[] Types =
-        { "All", "Town", "Dungeon", "Portal", "Lifestone", "Bindstone", "Vendor", "NPC", "Landmark", RynthNavAtlasRecalls.Type };
+        { "All", "Town", "Dungeon", "Portal", "Lifestone", "Bindstone", "Vendor", "NPC", "Landmark", RynthNavAtlasRecalls.Type, MobLocationData.AtlasType };
 
     private static readonly object Sync = new();
     private static string _requested = "";
@@ -233,7 +233,7 @@ internal static class RynthNavAtlas
     public static int TypeRank(string type) => type switch
     {
         "Town" => 0, "Dungeon" => 1, "Landmark" => 2, RynthNavAtlasRecalls.Type => 2, "Lifestone" => 3, "Bindstone" => 4,
-        "Portal" => 5, "Vendor" => 6, "NPC" => 7, _ => 8,
+        "Portal" => 5, "Vendor" => 6, "NPC" => 7, MobLocationData.AtlasType => 9, _ => 8,
     };
 
     private static string Str(JsonElement e, string name) =>
@@ -258,7 +258,7 @@ internal sealed class RynthNavAtlasSource : UiSource<AtlasView>
     public static volatile AtlasQuery Query = new("", "All", AtlasMode.Search);
 
     private AtlasQuery? _seenQuery;
-    private long _seenAtlas = -1, _seenStatus = -1;
+    private long _seenAtlas = -1, _seenStatus = -1, _seenMobs = -1;
     private double _seenNs = double.NaN, _seenEw = double.NaN;
 
     public RynthNavAtlasSource() : base("RynthNavAtlas", periodMs: 500) { }
@@ -273,16 +273,18 @@ internal sealed class RynthNavAtlasSource : UiSource<AtlasView>
         bool hasPos = RynthNavAtlas.TryPlayerPos(out double pns, out double pew, out bool onMap, out _);
         hasPos &= onMap;
         long atlasV = RynthNavAtlas.Version, statusV = stSnap?.Version ?? -1;
+        UiSnapshot<MobMapSnapshot>? mobSnap = UiSources.MobLocations.Current;
+        long mobsV = mobSnap?.Version ?? -1;
         bool moved = hasPos != !double.IsNaN(_seenNs)
             || (hasPos && RynthNavAtlas.Distance(pns, pew, _seenNs, _seenEw) > 3);
         // The status moves with favorites (the stars) and recent, so it counts for every mode.
-        if (q == _seenQuery && atlasV == _seenAtlas && !moved && statusV == _seenStatus && Current != null)
+        if (q == _seenQuery && atlasV == _seenAtlas && !moved && statusV == _seenStatus && mobsV == _seenMobs && Current != null)
             return;
-        _seenQuery = q; _seenAtlas = atlasV; _seenStatus = statusV;
+        _seenQuery = q; _seenAtlas = atlasV; _seenStatus = statusV; _seenMobs = mobsV;
         _seenNs = hasPos ? pns : double.NaN; _seenEw = hasPos ? pew : double.NaN;
 
         var favorites = st?.Favorites ?? Array.Empty<RynthNavPlace>();
-        NavPlace[] places = RynthNavAtlas.Places;
+        NavPlace[] places = WithMobs(RynthNavAtlas.Places, mobSnap?.Value, q);
         var rows = new List<AtlasRow>();
         string summary;
         switch (q.Mode)
@@ -408,6 +410,22 @@ internal sealed class RynthNavAtlasSource : UiSource<AtlasView>
         Name = p.Name, Type = p.Type, Coord = p.CoordText, OnMap = p.OnMap, Ns = p.Ns, Ew = p.Ew, Place = p,
     };
 
+    /// <summary>
+    /// The learned hunt areas (RynthAi's monster location tracker, MobLocationSource) join the places for
+    /// the Mob filter, and for All once a name is typed: a bare All or Nearby list stays the map's places.
+    /// </summary>
+    private static NavPlace[] WithMobs(NavPlace[] places, MobMapSnapshot? mobs, AtlasQuery q)
+    {
+        if (mobs == null || mobs.Places.Length == 0) return places;
+        bool mobFilter = q.Type.Equals(MobLocationData.AtlasType, StringComparison.OrdinalIgnoreCase);
+        if (!mobFilter && !((q.Type is "" or "All") && q.Text.Trim().Length > 0 && (q.Mode is AtlasMode.Search or AtlasMode.Nearby)))
+            return places;
+        var all = new NavPlace[places.Length + mobs.Places.Length];
+        places.CopyTo(all, 0);
+        mobs.Places.CopyTo(all, places.Length);
+        return all;
+    }
+
     private static bool TypeMatches(string filter, string type) =>
         filter.Length == 0 || filter == "All" || filter.Equals(type, StringComparison.OrdinalIgnoreCase);
 
@@ -422,6 +440,7 @@ internal sealed class RynthNavAtlasSource : UiSource<AtlasView>
     protected internal override void Reset()
     {
         _seenQuery = null;
+        _seenMobs = -1;
         ClearSnapshot();
     }
 }

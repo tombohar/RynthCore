@@ -69,13 +69,11 @@ internal sealed class InventoryItem
     /// <summary>The PublicWeenieDesc's object-description flags (ObjectDescriptionFlag).</summary>
     public uint Bitfield;
     public int Burden, Stack, MaxStack, ItemsCapacity, MaterialType;
-    /// <summary>Uses left / most uses: kits, lockpicks, essences (salvage: units). MaxUses 0 = none.</summary>
-    public int Uses, MaxUses;
     public float Workmanship;
     public string Name = string.Empty;
     /// <summary>Lower-case name, for the search box.</summary>
     public string SearchName = string.Empty;
-    /// <summary>The count drawn on the icon: the stack, or a kit's uses left, as AC draws them ("" for neither).</summary>
+    /// <summary>The count drawn on the icon ("" for a single item).</summary>
     public string StackText = string.Empty;
     public InventoryCategory Category;
     public bool IsPack => ItemsCapacity > 0;
@@ -96,10 +94,7 @@ internal sealed class InventoryItem
         && Type == f.Type && Value == f.Value && Icon == f.Icon && Wcid == f.Wcid && SpellId == f.SpellId
         && Useability == f.Useability && Burden == f.Burden && Stack == (int)f.StackSize && MaxStack == (int)f.MaxStackSize
         && ItemsCapacity == f.ItemsCapacity && MaterialType == f.MaterialType && Workmanship == f.Workmanship
-        && Bitfield == f.Bitfield && Uses == f.Structure && MaxUses == f.MaxStructure;
-
-    /// <summary>A salvage bag: its "uses" are units of material.</summary>
-    public bool IsSalvage => (Type & 0x40000000u) != 0;
+        && Bitfield == f.Bitfield;
 }
 
 /// <summary>The main pack or one side pack.</summary>
@@ -480,8 +475,7 @@ internal static partial class InventoryModel
             }
             _scratchItems.Add(item);
             _kept.Add(id);
-            // A kit's uses left change with no other field (its icon number must follow).
-            sig = Mix(sig, id, f.Container, f.Wielder, f.Location, f.StackSize ^ ((uint)f.Structure * 0x9E3779B1u), f.Value, (uint)f.Burden, f.Icon,
+            sig = Mix(sig, id, f.Container, f.Wielder, f.Location, f.StackSize, f.Value, (uint)f.Burden, f.Icon,
                 (uint)item.Name.Length ^ (f.Bitfield & InventoryItem.RequiresPackSlotFlag));
         }
 
@@ -649,20 +643,12 @@ internal static partial class InventoryModel
             Bitfield = f.Bitfield,
             Burden = f.Burden, Stack = stack, MaxStack = (int)f.MaxStackSize, ItemsCapacity = f.ItemsCapacity,
             MaterialType = f.MaterialType, Workmanship = f.Workmanship,
-            Uses = f.Structure, MaxUses = f.MaxStructure,
             Name = name,
             SearchName = name.ToLowerInvariant(),
-            StackText = IconCount(stack, f.Structure, f.MaxStructure),
+            StackText = stack > 1 ? ShortCount(stack) : string.Empty,
             Category = CategoryOf(f.Type),
         };
     }
-
-    /// <summary>
-    /// The number on an item's icon: a stack's size, else a kit's (or lockpick's, essence's) uses
-    /// left, as AC's own inventory draws it; "" for a single item with no uses.
-    /// </summary>
-    internal static string IconCount(int stack, int uses, int maxUses) =>
-        stack > 1 ? ShortCount(stack) : maxUses > 0 ? ShortCount(Math.Max(0, uses)) : string.Empty;
 
     /// <summary>"25", "1.2k", "25k".</summary>
     internal static string ShortCount(int n)
@@ -1247,9 +1233,14 @@ internal static partial class InventoryModel
             if (n > 0)
             {
                 if (!PortalSpellTable.Ready) PortalSpellTable.EnsureLoadQueued();
-                // The item's own spells, then the buffs cast on it (ACE flags those): one list made a
-                // shirt worn under armor look like it carried the player's banes (2026-12-01).
-                lines.AddRange(RynthCore.Engine.UI.Data.ItemSpellText.Lines(_spellBuf, Math.Min(n, _spellBuf.Length), SpellName));
+                var sb = new StringBuilder("Spells: ");
+                int shown = Math.Min(n, _spellBuf.Length);
+                for (int i = 0; i < shown; i++)
+                {
+                    if (i > 0) sb.Append(", ");
+                    sb.Append(SpellName(_spellBuf[i]));
+                }
+                lines.Add(sb.ToString());
             }
         }
         if (itemSpellId != 0 && (lines.Count == 0 || !appraised))

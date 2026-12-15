@@ -21,6 +21,7 @@ internal static class UiSources
     public static readonly DamageSource Damage = new();
     public static readonly MonsterRulesSource MonsterRules = new();
     public static readonly MonsterDetailSource MonsterDetail = new();
+    public static readonly MonsterDecisionSource MonsterDecision = new();
     public static readonly LootEditSource LootEdit = new();
     public static readonly ProgressionSource Progression = new();
     public static readonly ItemToolSource ItemTool = new();
@@ -39,6 +40,7 @@ internal static class UiSources
         UiDataHub.Register(Damage);
         UiDataHub.Register(MonsterRules);
         UiDataHub.Register(MonsterDetail);
+        UiDataHub.Register(MonsterDecision);
         UiDataHub.Register(RynthAi);
         UiDataHub.Register(Patrol);
         UiDataHub.Register(Progression);

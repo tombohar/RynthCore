@@ -146,6 +146,7 @@ internal static class ImGuiBar
         ["Mini Remote"] = PhosphorIcons.SquaresFour,
         ["Characters"] = PhosphorIcons.UsersThree,
         ["Item Tool"] = PhosphorIcons.Wrench,   // RynthAi's chest looter + Quick give
+        ["Loot & Items"] = PhosphorIcons.Package,
         // Plugin windows with a bar button of their own (script windows, by title).
         ["RynthSort"] = PhosphorIcons.SortAscending,
         ["Oracle"] = PhosphorIcons.Sparkle,

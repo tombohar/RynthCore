@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    PNG pictures of the Monsters panel with no game client and no GPU: loads a built engine DLL,
+    draws the panel's ImGui face in a context with the engine's own fonts, icons and theme, and
+    rasterizes the draw data in software. Sample data is built in (Sample.cs). Reads and writes
+    nothing of an installed RynthCore: its folders are pointed at a temporary one, and the saved
+    column widths, text sizes and theme are not read.
+    Run, from this folder: dotnet build -c Release, then
+    bin\Release\net10.0-windows\win-x86\MonsterPanelShots.exe <engine bin folder> <output folder>
+    (the engine bin folder is e.g. src\RynthCore.Engine\bin\Release\net10.0-windows\win-x86,
+    built with -p:EngineHost=coreclr).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <PlatformTarget>x86</PlatformTarget>
+    <RuntimeIdentifier>win-x86</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>MonsterPanelShots</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The engine's own version; the native cimgui.dll is taken from the engine bin folder. -->
+    <PackageReference Include="ImGui.NET" Version="1.91.6.1" />
+  </ItemGroup>
+
+</Project>

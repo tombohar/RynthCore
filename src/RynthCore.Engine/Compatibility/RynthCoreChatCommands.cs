@@ -426,8 +426,8 @@ internal static class RynthCoreChatCommands
         }
 
         // /rc dashboard [classic|modern|tab <name>] : the RynthAi dashboard's look (the title bar buttons and
-        // Settings > Interface), and the Classic look's tab (main, monsters, gear, buffs, route, loot, meta,
-        // tuning); either opens the dashboard. No argument: says which look is on.
+        // Settings > Interface), and the Classic look's tab (options, profiles, vitals, monsters, items,
+        // consumables, buffs, route, meta, loot, advanced; loot and advanced turn Advanced Options on); either opens the dashboard. No argument: says which look is on.
         if (IsVerb(sub, "dashboard", out string dashArgs))
         {
             DashboardCommand(dashArgs.Trim());
@@ -655,6 +655,34 @@ internal static class RynthCoreChatCommands
             return;
         }
 
+        // /rc lootitems [rules|looting|why|inventory|items|sorting|all|selling]: the Loot & Items window (alone:
+        // open or close it; with an entry: open it there).
+        if (IsVerb(sub, "lootitems", out string lootItemsArgs))
+        {
+            string word = lootItemsArgs.Trim();
+            if (word.Length == 0)
+            {
+                TogglePanel(ImGuiBackend.Panels.LootItemsFace.Title, "Loot & Items window",
+                    "The Loot & Items window isn't available (the ImGui layer is off, or RynthAi isn't loaded).");
+                return;
+            }
+            if (!UI.Data.LootItemsEntries.TryParse(word, out UI.Data.LootItemsEntry lootItemsEntry))
+            {
+                Fail("Usage: /rc lootitems [rules | looting | why | inventory | items | sorting | all | selling]");
+                return;
+            }
+            if (!ImGuiBackend.ImGuiPanelHost.HasFace(ImGuiBackend.Panels.LootItemsFace.Title))
+            {
+                Fail("The Loot & Items window isn't available (the ImGui layer is off, or RynthAi isn't loaded).");
+                return;
+            }
+            ImGuiBackend.Panels.LootItemsFace.RequestSection(lootItemsEntry);
+            if (!ImGuiBackend.ImGuiPanelHost.IsOpen(ImGuiBackend.Panels.LootItemsFace.Title))
+                UI.PanelRouter.Toggle(ImGuiBackend.Panels.LootItemsFace.Title);
+            Reply($"Loot & Items: {UI.Data.LootItemsEntries.All[(int)lootItemsEntry].Label}.");
+            return;
+        }
+
         // /rc title <id>: show that character title (game action 0x2C, CharacterTitleAction; the
         // Titles tab of RynthDreamWeave's Skills panel sends it, 2026-11-07).
         if (IsVerb(sub, "title", out string titleArgs))
@@ -868,6 +896,16 @@ internal static class RynthCoreChatCommands
             if (parts.Length >= 2 && !parts[1].Equals("status", StringComparison.OrdinalIgnoreCase))
                 LootWindowSettings.HideRetail = Flag(parts[1], LootWindowSettings.HideRetail);
             Reply(LootWindowModel.DescribeHide());
+            return;
+        }
+
+        // /rc ui retailindicators [on|off|status]: hide AC's indicator strip (RetailIndicatorsHooks).
+        // Alone or status it reports; anything but on/off toggles.
+        if (parts[0].Equals("retailindicators", StringComparison.OrdinalIgnoreCase))
+        {
+            if (parts.Length >= 2 && !parts[1].Equals("status", StringComparison.OrdinalIgnoreCase))
+                RetailIndicatorsHooks.HideRetailIndicators = Flag(parts[1], RetailIndicatorsHooks.HideRetailIndicators);
+            Reply(RetailIndicatorsHooks.Describe());
             return;
         }
 
@@ -1503,6 +1541,8 @@ internal static class RynthCoreChatCommands
             int i = ChatCommandReplies.ClassicTab(tab);
             if (i < 0) { Fail(usage); return; }
             UI.RynthAiDashboardState.SetClassicTab(i);
+            if (i >= UI.RynthAiDashboardState.ClassicTabKeys.Length - UI.RynthAiDashboardState.ClassicAdvancedTabs)
+                UI.RynthAiDashboardState.SetClassicAdvanced(true);
             ImGuiBackend.Panels.RynthAiFace.SwitchLook(classic: true);
             classic = true;
             tabName = ChatCommandReplies.ClassicTabNames[i];

@@ -42,6 +42,12 @@ namespace RynthCore.Engine.UI.ScriptWindows;
 ///              (logical units at UI scale 1), u32 flags (bit0 focused, bit1 collapsed, bit2 hovered)
 ///   Visibility u8 visible, u8 reason
 ///   Error      u16 length + UTF-8
+///   Item       u8 flags: bit0 hovered, bit1 left click, bit2 right, bit3 middle, bit4 double click (op level 4)
+///   Canvas     f32 x, y (canvas units from its top-left), u8 button (0 left, 1 right, 2 middle; 255 = a hover
+///              report), u8 hovered (op level 4)
+///   Drop       u32 source window hash, u32 source key, f32 x, y (from the target's top-left, logical units; a
+///              rectangle target: canvas units), u8 type length + type, u16 data length + data (op level 5)
+///   DragState  u8 dragging (op level 5)
 /// </summary>
 internal static class ScriptEventType
 {
@@ -54,9 +60,25 @@ internal static class ScriptEventType
     public const ushort Geometry = 7;
     public const ushort Visibility = 8;
     public const ushort Error = 10;
+    public const ushort Item = 11;
+    public const ushort Canvas = 12;
+    // Op level 5
+    public const ushort Drop = 13;
+    public const ushort DragState = 14;
 
     /// <summary>Per-widget value events: coalesced per (type, window, key), latest wins.</summary>
-    public static bool IsValue(ushort type) => type is Bool or Int or Float or Text or Open;
+    public static bool IsValue(ushort type) => type is Bool or Int or Float or Text or Open or Item or DragState;
+
+    /// <summary>A canvas event's button for a hover report (not a click).</summary>
+    public const byte CanvasHoverOnly = 255;
+}
+
+/// <summary>An Item event's flags (op level 4).</summary>
+internal static class ScriptItemFlags
+{
+    public const byte Hovered = 1, Left = 2, Right = 4, Middle = 8, Double = 16;
+    /// <summary>The clicks: kept when a newer event for the item is queued over an older one.</summary>
+    public const byte Clicks = Left | Right | Middle | Double;
 }
 
 /// <summary>Visibility event reasons (§4.3).</summary>
@@ -95,9 +117,12 @@ internal sealed class ScriptEventQueue
         public byte Value;         // Bool/Open value; Visibility visible; Text submitted
         public byte Reason;        // Visibility reason
         public int Int;            // Int
-        public float Float;        // Float
+        public float Float;        // Float; Canvas x
+        public float Y;            // Canvas y
         public string? Text;       // Error
-        public byte[]? Bytes;      // Text (UTF-8)
+        public byte[]? Bytes;      // Text (UTF-8); Drop: the type
+        public byte[]? Bytes2;     // Drop: the data
+        public uint SrcHash, SrcKey; // Drop: the source window and its key
         public ScriptGeometry Geo; // Geometry
     }
 
@@ -122,6 +147,7 @@ internal sealed class ScriptEventQueue
                 if (e.Type == item.Type && e.WindowHash == item.WindowHash && (geometry || e.WidgetKey == item.WidgetKey))
                 {
                     if (item.Type == ScriptEventType.Text) item.Value |= e.Value;
+                    else if (item.Type == ScriptEventType.Item) item.Value |= (byte)(e.Value & ScriptItemFlags.Clicks);   // the hover is the latest; no click is lost
                     _items.RemoveAt(i);
                     break;
                 }
@@ -155,6 +181,63 @@ internal sealed class ScriptEventQueue
     /// <summary>A tree node's or collapsing header's live open state. Returns the event's seq.</summary>
     public uint Open(uint windowHash, uint key, bool open) =>
         AddCoalesced(new Item { Type = ScriptEventType.Open, WindowHash = windowHash, WidgetKey = key, Value = open ? (byte)1 : (byte)0 });
+
+    /// <summary>An item's hover changed or it was clicked (op level 4, ScriptItemFlags). Returns the event's seq.</summary>
+    public uint ItemState(uint windowHash, uint key, byte flags) =>
+        AddCoalesced(new Item { Type = ScriptEventType.Item, WindowHash = windowHash, WidgetKey = key, Value = flags });
+
+    /// <summary>
+    /// A canvas click (op level 4): kept apart, never merged with another; or (<paramref name="button"/>
+    /// CanvasHoverOnly) where the mouse is over it now, the latest replacing a queued one. Returns the seq.
+    /// </summary>
+    public uint Canvas(uint windowHash, uint key, float x, float y, byte button, bool hovered)
+    {
+        var item = new Item { Type = ScriptEventType.Canvas, WindowHash = windowHash, WidgetKey = key, Float = x, Y = y,
+            Reason = button, Value = hovered ? (byte)1 : (byte)0 };
+        lock (_lock)
+        {
+            uint seq = _nextSeq++;
+            item.Seq = seq;
+            if (button == ScriptEventType.CanvasHoverOnly)
+            {
+                for (int i = 0; i < _items.Count; i++)
+                {
+                    Item e = _items[i];
+                    if (e.Type == ScriptEventType.Canvas && e.Reason == ScriptEventType.CanvasHoverOnly && e.WindowHash == windowHash && e.WidgetKey == key)
+                    {
+                        _items.RemoveAt(i);
+                        break;
+                    }
+                }
+            }
+            MakeRoom();
+            _items.Add(item);
+            return seq;
+        }
+    }
+
+    /// <summary>A drag source started or stopped being dragged (op level 5; coalesced per source). Returns the seq.</summary>
+    public uint DragState(uint windowHash, uint key, bool dragging) =>
+        AddCoalesced(new Item { Type = ScriptEventType.DragState, WindowHash = windowHash, WidgetKey = key, Value = dragging ? (byte)1 : (byte)0 });
+
+    /// <summary>
+    /// A payload dropped on a target (op level 5): kept apart and never dropped at the queue limit, as a click.
+    /// <paramref name="type"/> and <paramref name="data"/> are copied (at most 32 and 256 bytes). Returns the seq.
+    /// </summary>
+    public uint Drop(uint windowHash, uint key, uint srcHash, uint srcKey, float x, float y, ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
+    {
+        if (type.Length > DisplayListParser.MaxDragType) type = type[..DisplayListParser.MaxDragType];
+        if (data.Length > DisplayListParser.MaxDragData) data = data[..DisplayListParser.MaxDragData];
+        var item = new Item { Type = ScriptEventType.Drop, WindowHash = windowHash, WidgetKey = key, SrcHash = srcHash, SrcKey = srcKey,
+            Float = x, Y = y, Bytes = type.ToArray(), Bytes2 = data.ToArray() };
+        lock (_lock)
+        {
+            item.Seq = _nextSeq++;
+            MakeRoom();
+            _items.Add(item);
+            return item.Seq;
+        }
+    }
 
     /// <summary>The window's geometry changed (coalesced per window). Returns the event's seq.</summary>
     public uint Geometry(uint windowHash, in ScriptGeometry geo) =>
@@ -246,6 +329,10 @@ internal sealed class ScriptEventQueue
                     ScriptEventType.Float => 4,
                     ScriptEventType.Text => 3 + (e.Bytes?.Length ?? 0),
                     ScriptEventType.Open => 1,
+                    ScriptEventType.Item => 1,
+                    ScriptEventType.Canvas => 10,
+                    ScriptEventType.Drop => 16 + 1 + (e.Bytes?.Length ?? 0) + 2 + (e.Bytes2?.Length ?? 0),
+                    ScriptEventType.DragState => 1,
                     ScriptEventType.Geometry => 36,
                     ScriptEventType.Visibility => 2,
                     ScriptEventType.Error => 2 + Encoding.UTF8.GetByteCount(e.Text ?? string.Empty),
@@ -267,13 +354,34 @@ internal sealed class ScriptEventQueue
                         break;
                     case ScriptEventType.Bool:
                     case ScriptEventType.Open:
+                    case ScriptEventType.Item:
+                    case ScriptEventType.DragState:
                         p[0] = e.Value;
                         break;
+                    case ScriptEventType.Drop:
+                    {
+                        byte[] type = e.Bytes ?? Array.Empty<byte>(), data = e.Bytes2 ?? Array.Empty<byte>();
+                        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(p, e.SrcHash);
+                        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(p[4..], e.SrcKey);
+                        System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(p[8..], e.Float);
+                        System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(p[12..], e.Y);
+                        p[16] = (byte)type.Length;
+                        type.CopyTo(p[17..]);
+                        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(p[(17 + type.Length)..], (ushort)data.Length);
+                        data.CopyTo(p[(19 + type.Length)..]);
+                        break;
+                    }
                     case ScriptEventType.Int:
                         System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(p, e.Int);
                         break;
                     case ScriptEventType.Float:
                         System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(p, e.Float);
+                        break;
+                    case ScriptEventType.Canvas:
+                        System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(p, e.Float);
+                        System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(p[4..], e.Y);
+                        p[8] = e.Reason;
+                        p[9] = e.Value;
                         break;
                     case ScriptEventType.Text:
                     {
@@ -321,6 +429,13 @@ internal sealed class ScriptWindowOwner
     public readonly LoadedPlugin Plugin;
     public readonly Dictionary<string, ScriptWindow> Windows = new(StringComparer.Ordinal);
     public readonly ScriptEventQueue Events = new();
+    /// <summary>Op level 4: the owner's world list (labels in the 3D world), or null. Under Sync.</summary>
+    public DisplayList? World;
+    /// <summary>
+    /// Op level 5: carried in every drag payload this owner's windows start; a drop whose payload carries
+    /// another token (another plugin's window, or anything else) is ignored. Never 0.
+    /// </summary>
+    public readonly uint DragToken = (uint)Random.Shared.Next() | 1u;
 
     public ScriptWindowOwner(LoadedPlugin plugin) => Plugin = plugin;
 }
@@ -505,8 +620,17 @@ internal static class ScriptWindowRegistry
         {
             ScriptWindowOwner owner = GetOrAddOwnerLocked(plugin);
             var seen = new HashSet<string>(StringComparer.Ordinal);
+            bool sawWorld = false;
+            DisplayList? worldBefore = owner.World;
             foreach (ParsedWindow pw in windows)
             {
+                if (pw.IsWorld)
+                {
+                    // Op level 4: the labels in the 3D world, drawn by ScriptWorldLabels; no panel.
+                    sawWorld = true;
+                    if (pw.List != null) owner.World = pw.List.OpCount > 0 ? pw.List : null;
+                    continue;
+                }
                 seen.Add(pw.Key);
                 string panelKey = PanelKeyPrefix + SanitizeKey(pw.Key);
                 if (!owner.Windows.TryGetValue(pw.Key, out ScriptWindow? w))
@@ -539,9 +663,20 @@ internal static class ScriptWindowRegistry
             if (gone != null)
                 foreach (string key in gone)
                     RemoveLocked(owner, owner.Windows[key]);
+            if (!sawWorld) owner.World = null;   // no world list in the set: its labels go
+            if (!ReferenceEquals(worldBefore, owner.World)) PublishWorldLocked();
             PublishBarLocked();
         }
         return 0;
+    }
+
+    /// <summary>Every owner's world list, for the frame's label pass (ScriptWorldLabels). Caller holds Sync.</summary>
+    private static void PublishWorldLocked()
+    {
+        var lists = new List<DisplayList>();
+        foreach (ScriptWindowOwner o in Owners.Values)
+            if (o.World != null) lists.Add(o.World);
+        ScriptWorldLabels.Publish(lists.Count == 0 ? Array.Empty<DisplayList>() : lists.ToArray());
     }
 
     /// <summary>UiPollEvents. Pump thread, inside the owner's dispatch.</summary>
@@ -571,7 +706,8 @@ internal static class ScriptWindowRegistry
         full.Size = (uint)sizeof(UiInfoNative);
         bool imgui = EngineSettings.EnableImGuiBackend;
         full.Flags = (imgui ? 1u : 0u) | (Compatibility.LoginLifecycleHooks.HasObservedLoginComplete ? 2u : 0u)
-            | (PanelRouter.CanPopOut ? 4u : 0u);
+            | (PanelRouter.CanPopOut ? 4u : 0u)
+            | (EngineSettings.ScriptWindowMotion ? 0u : 8u);   // op level 5: script window motion is off
         full.MaxFormatVersion = DisplayListParser.FormatVersion;
         full.OpLevel = DisplayListParser.OpLevel;
         full.MaxOpsPerWindow = MaxOpsPerWindow;
@@ -608,6 +744,7 @@ internal static class ScriptWindowRegistry
             foreach (ScriptWindow w in new List<ScriptWindow>(owner.Windows.Values))
                 RemoveLocked(owner, w);
             Owners.Remove(plugin);
+            if (owner.World != null) PublishWorldLocked();   // its labels go with it
             PublishBarLocked();
         }
     }
@@ -640,6 +777,7 @@ internal static class ScriptWindowRegistry
                     RemoveLocked(owner, w);
             Owners.Clear();
             ByPanelKey.Clear();
+            ScriptWorldLabels.Publish(Array.Empty<DisplayList>());
             _barDirty = false;
             Volatile.Write(ref _barItems, Array.Empty<ScriptBarItem>());
             Volatile.Write(ref _barButtons, Array.Empty<ScriptBarItem>());
@@ -830,7 +968,7 @@ internal static class ScriptWindowRegistry
     }
 
     /// <summary>The live window with a plugin key, or null.</summary>
-    private static ScriptWindow? Find(string key)
+    internal static ScriptWindow? Find(string key)
     {
         if (string.IsNullOrWhiteSpace(key)) return null;
         ScriptWindow? w;
@@ -984,7 +1122,11 @@ internal static unsafe class ScriptWindowMetrics
         }
     }
 
-    /// <summary>Retakes the snapshot about once a second. AC thread, inside the ImGui frame.</summary>
+    /// <summary>
+    /// Retakes the snapshot about once a second. AC thread, inside the ImGui frame. Measured
+    /// with the window font at its normal size (the replay scales by each window's text size),
+    /// so the numbers don't depend on which window happened to draw first.
+    /// </summary>
     public static void Refresh()
     {
         long now = Stopwatch.GetTimestamp();
@@ -993,6 +1135,13 @@ internal static unsafe class ScriptWindowMetrics
         // window: the snapshot is taken from a docked one (the font metrics are the same).
         if (_current != null && ImGuiPopOuts.InPopOutFrame) return;
         _takenAt = now;
+        ImGuiNET.ImGui.PushFont(ImGuiFonts.GetNormal(UiFont.Ui11));
+        try { Take(); }
+        finally { ImGuiNET.ImGui.PopFont(); }
+    }
+
+    private static void Take()
+    {
         var io = ImGuiNET.ImGui.GetIO();
         var style = ImGuiNET.ImGui.GetStyle();
         var s = new Snapshot

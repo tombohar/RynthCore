@@ -7,7 +7,10 @@
 //  with a warning icon and "(missing)", and says what to do in its tooltip.
 //  A shield row (Action "Shield") from a RynthAi that sends noBuff shows a
 //  "No buff" toggle in place of its element column: on = RynthAi never buffs
-//  that shield. Weapon rows are unchanged.
+//  that shield. A caster row from a RynthAi that sends useFor has a small
+//  "Use for" button before its element (Any, Buffs, Debuffs; a click opens
+//  the same picker as the element's): which caster buffing and the debuff
+//  detour take out. Other weapon rows are unchanged.
 //
 //  Edits change a private copy and save the whole payload (ItemsCommands,
 //  pump thread). A newer snapshot replaces the copy; snapshots from before
@@ -95,12 +98,22 @@ internal sealed class ItemsFace : IImGuiPanel
                     ItemsPanel.WeaponEntry wpn = _data.Weapons[i];
                     ImGuiNET.ImGui.PushID("w" + i);
                     int r = Row(wpn.Name, wpn.Element, shown++, bw, _data.MissingIds.Contains(wpn.Id), k > 0, k < idx.Count - 1,
-                        wpn.ShowsNoBuff ? wpn.NoBuff : null);
+                        wpn.ShowsNoBuff ? wpn.NoBuff : null, wpn.ShowsUseFor ? wpn.UseFor : null);
                     ImGuiNET.ImGui.PopID();
                     if (r == 5)
                     {
                         wpn.NoBuff = !(wpn.NoBuff ?? false);
                         Save();
+                        continue;
+                    }
+                    if (r == 6)
+                    {
+                        Vector2 at = ImGuiNET.ImGui.GetIO().MousePos;
+                        _picker.Open(at, ItemsCommands.UseForChoices, ItemsCommands.UseForIndex(wpn.UseFor), u =>
+                        {
+                            wpn.UseFor = ItemsCommands.UseForChoices[u];
+                            Save();
+                        }, 120);
                         continue;
                     }
                     // Up / down inside its group: the order is RynthAi's preference (the buff wand, the
@@ -302,21 +315,25 @@ internal sealed class ItemsFace : IImGuiPanel
     private const string NoBuffTip = "Never buff this shield - for a shield that already carries its buffs.\n"
         + "RynthAi then aims no armor spells at it, and its spells running low never start a rebuff.";
 
+    // The Use for button's width on a caster row ("Debuffs" and its padding).
+    private const float UseW = 60;
+
     /// <summary>
-    /// Name | up | down | [value picker] | Del. Returns 1 when the picker was clicked, 2 for Del,
-    /// 3 for up, 4 for down, 5 for the "No buff" toggle, else 0. Up / down are drawn dim and do
+    /// Name | up | down | [Use for] | [value picker] | Del. Returns 1 when the picker was clicked, 2 for Del,
+    /// 3 for up, 4 for down, 5 for the "No buff" toggle, 6 for the Use for button (drawn when
+    /// <paramref name="useFor"/> is non-null: a caster row), else 0. Up / down are drawn dim and do
     /// nothing at the ends. <paramref name="missing"/>: the item isn't carried any more (amber, a
     /// warning icon, "(missing)" and a tooltip saying what to do). <paramref name="noBuff"/>
     /// non-null (a shield row, RynthAi sending noBuff): the value column is the "No buff" toggle
     /// instead of the picker (a shield has no element; its column only said "Shield").
     /// </summary>
     private static int Row(string name, string value, int index, float w, bool missing, bool canUp = false, bool canDown = false,
-        bool? noBuff = null)
+        bool? noBuff = null, string? useFor = null)
     {
         Vector2 p = ImGuiNET.ImGui.GetCursorScreenPos();
         var dl = ImGuiNET.ImGui.GetWindowDrawList();
         dl.AddRectFilled(p, p + new Vector2(w, 24), index % 2 == 0 ? RowAlt : PanelBg);
-        float nameW = w - 146 - MoveW;
+        float nameW = w - 146 - MoveW - (useFor != null ? UseW + 2 : 0);
         float ty = p.Y + (24 - ImGuiNET.ImGui.GetFontSize()) * 0.5f;
         dl.PushClipRect(p, p + new Vector2(nameW, 24), true);
         if (missing)
@@ -343,6 +360,15 @@ internal sealed class ItemsFace : IImGuiPanel
         if (IconButton("##down", PhosphorIcons.CaretDown, new Vector2(bx + 22, p.Y + 2), new Vector2(20, 20), canDown ? Teal : Mute, BtnFill) && canDown) result = 4;
         ImGuiNET.ImGui.SetItemTooltip("Move down");
         bx += MoveW;
+        if (useFor != null)
+        {
+            // Any is dim (the default); a role is lit: Buffs teal, Debuffs amber.
+            int u = ItemsCommands.UseForIndex(useFor);
+            if (Button("##usefor", ItemsCommands.UseForChoices[u], new Vector2(bx, p.Y + 2), new Vector2(UseW, 20),
+                    u == 1 ? Teal : u == 2 ? Amber : Mute, BtnFill)) result = 6;
+            SafeImGui.SetItemTooltip(ItemsCommands.UseForTip);
+            bx += UseW + 2;
+        }
         if (noBuff is bool nb)
         {
             // The tapping toggle's look: lit while the shield is left out of buffing.

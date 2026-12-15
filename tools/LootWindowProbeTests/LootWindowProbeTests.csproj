@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Offline checks for what the loot window probe writes (2026-11-12):
+    src\RynthCore.Engine\Compatibility\LootWindowCloseReport.cs, compiled in. AC's own loot window
+    uses the container it holds when it is hidden, which closes it on the server; the probe
+    (LootWindowCloseProbe.cs) logs each time with the distance to the container and the client's
+    callers, to find what hides the window. Checked here: the distance across cells and landblocks,
+    the wording, the flight recorder note's length, and the per-session cap.
+    Run: dotnet run -c Release   (exit 0 = pass, 1 = fail)
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RootNamespace>LootWindowProbeTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\RynthCore.Engine\Compatibility\LootWindowCloseReport.cs" Link="Engine\LootWindowCloseReport.cs" />
+  </ItemGroup>
+
+</Project>

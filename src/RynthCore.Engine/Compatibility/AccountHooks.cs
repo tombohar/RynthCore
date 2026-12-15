@@ -74,8 +74,10 @@ internal static class AccountHooks
     private static SendNoticeWorldNameDelegate?  _originalSendNoticeWorldName;
     private static SendNoticeWorldNameDelegate?  _sendNoticeWorldNameDetour;
     private static string? _cachedAccountName;
-    private static string? _cachedWorldName;
-    private static volatile string? _announcedWorldName;
+    // An engine hot reload starts these empty, and the server does not announce the world again:
+    // the name the last generation captured is taken back from the process environment.
+    private static string? _cachedWorldName = WorldNameCarry.Read();
+    private static volatile string? _announcedWorldName = WorldNameCarry.Read();
 
     public static bool IsInitialized     { get; private set; }
     public static bool WorldHookInstalled { get; private set; }
@@ -155,6 +157,7 @@ internal static class AccountHooks
                         {
                             _cachedWorldName = name;
                             _announcedWorldName = name;
+                            WorldNameCarry.Store(name);
                             RynthLog.Verbose($"Compat: world name captured - \"{name}\".");
                         }
                     }
@@ -269,8 +272,9 @@ internal static class AccountHooks
 
     /// <summary>
     /// Returns the world/server name. Populated by the ECM_Login::SendNotice_WorldName hook
-    /// when the server announces it during login. Falls back to the RynthCore launcher's
-    /// per-process JSON context file if the hook hasn't fired yet.
+    /// when the server announces it during login (kept across an engine hot reload, see
+    /// WorldNameCarry). Falls back to the RynthCore launcher's per-process JSON context file
+    /// if the hook hasn't fired yet in this client.
     /// </summary>
     public static bool TryGetWorldName(out string name)
     {

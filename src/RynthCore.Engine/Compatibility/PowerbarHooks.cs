@@ -125,6 +125,9 @@ internal static class PowerbarHooks
         // "Hide retail spell bar" likewise (2026-11-28; no hooks, it only resolves SetVisible).
         try { RetailSpellbarHooks.Initialize(); }
         catch (Exception ex) { RynthLog.Compat($"PowerbarHooks: RetailSpellbarHooks.Initialize threw {ex.GetType().Name}: {ex.Message}"); }
+        // "Hide retail indicators" likewise (2026-11-28; no hooks, it only resolves SetVisible).
+        try { RetailIndicatorsHooks.Initialize(); }
+        catch (Exception ex) { RynthLog.Compat($"PowerbarHooks: RetailIndicatorsHooks.Initialize threw {ex.GetType().Name}: {ex.Message}"); }
         // The shortcut slots' functions (AcShortcuts, plugin API v90).
         try { AcShortcuts.Initialize(); }
         catch (Exception ex) { RynthLog.Compat($"PowerbarHooks: AcShortcuts.Initialize threw {ex.GetType().Name}: {ex.Message}"); }

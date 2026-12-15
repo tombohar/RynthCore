@@ -810,20 +810,31 @@ internal static class MonsterHud
     public static void Draw(float uiScale, bool worldVisible = true)
     {
         DebuffIconRow.BeginHover();
-        if (!_hasContent) { ResetClick(); PlayerPlate.DropDrag(); return; }
+        // Script labels (op level 4, ScriptWorldLabels) draw in this pass too, with or without plates.
+        bool labels = ScriptWorldLabels.HasAny;
+        if (!_hasContent) { ResetClick(); PlayerPlate.DropDrag(); if (!labels) return; }
         try
         {
             if (!TryBeginFrame(uiScale, out Frame f)) { ResetClick(); PlayerPlate.DropDrag(); return; }
-            if (worldVisible)
+            if (worldVisible && _hasContent)
             {
                 DrawPlates(ref f, MonsterHudSettings.Enabled);
                 PlayerPlate.Draw(ref f);
                 CombatText.Draw(ref f);
             }
-            // The player plate fixed on screen: ImGui's background list (the normal UI pass), not the layer above.
-            PlayerPlate.DrawScreen(ref f);
-            // The debuff icon under the cursor (any plate's): its tooltip.
-            DebuffIconRow.ShowHoverTip(f.Now);
+            if (worldVisible && labels)
+            {
+                // Kept apart: a fault in a plugin's labels must not clear the plates.
+                try { ScriptWorldLabels.Draw(ref f); }
+                catch (Exception ex) { LogLabelFault(ex); }
+            }
+            if (_hasContent)
+            {
+                // The player plate fixed on screen: ImGui's background list (the normal UI pass), not the layer above.
+                PlayerPlate.DrawScreen(ref f);
+                // The debuff icon under the cursor (any plate's): its tooltip.
+                DebuffIconRow.ShowHoverTip(f.Now);
+            }
         }
         catch (Exception ex)
         {
@@ -832,6 +843,16 @@ internal static class MonsterHud
             CombatText.Clear();
             _hasContent = false;
         }
+    }
+
+    private static long _lastLabelFault;
+
+    private static void LogLabelFault(Exception ex)
+    {
+        long now = Stopwatch.GetTimestamp();
+        if (now - _lastLabelFault < Stopwatch.Frequency * 10) return;
+        _lastLabelFault = now;
+        RynthLog.UI($"MonsterHud: script labels failed - {ex.GetType().Name}: {ex.Message}");
     }
 
     private static bool TryBeginFrame(float uiScale, out Frame f)

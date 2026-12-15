@@ -24,6 +24,7 @@
     <Compile Include="..\..\src\RynthCore.Engine\UI\Data\MetaRuleDto.cs" Link="Engine\MetaRuleDto.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\UI\Data\MetaRowText.cs" Link="Engine\MetaRowText.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\UI\Data\MetaStateClock.cs" Link="Engine\MetaStateClock.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\MetaRuleDraft.cs" Link="Engine\MetaRuleDraft.cs" />
   </ItemGroup>
 
 </Project>

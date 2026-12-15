@@ -65,6 +65,8 @@ internal static class EngineSettings
     // Settings > Diagnostics: the UI frame cost breakdown (ImGui/UiCost.cs; default on, 50 ms).
     private static bool _uiCostLog = true;
     private static int _uiCostThresholdMs = ImGuiBackend.UiCostModel.DefaultThresholdMs;
+    // "ScriptWindowMotion": script windows' engine-side animations (op level 5); hand-set false = reduced motion.
+    private static bool _scriptWindowMotion = true;
     // "IltServerNames" / "IltHosts": what counts as Infinite Leaftide (Compatibility/IltInfo.cs).
     // null = not in the file: IltDetect's defaults.
     private static List<string>? _iltServerNames;
@@ -653,6 +655,19 @@ internal static class EngineSettings
         }
     }
 
+    /// <summary>"ScriptWindowMotion" in engine.json (default true): the animations script windows ask the engine
+    /// for (op level 5: pulse, lift, fade in, spin, progress, blend; ScriptWindowReplay). False = reduced
+    /// motion: every animation shows its resting or end state, and UiGetInfo tells the scripts (Flags bit3,
+    /// RynthLua's views.Motion). Read only, like MaxHotReloads: edited in the file, written back only when false.</summary>
+    public static bool ScriptWindowMotion
+    {
+        get
+        {
+            EnsureLoaded();
+            return _scriptWindowMotion;
+        }
+    }
+
     /// <summary>"ReportEndpoint" in engine.json: a test URL for "Report a problem" instead of the
     /// built-in https://aelrynth.com/rynth/report (ProblemReportCore.ResolveEndpoint accepts https,
     /// or http to this PC; anything else is ignored). Null when the file has none. Edited in the file.</summary>
@@ -965,6 +980,10 @@ internal static class EngineSettings
                 (uclEl.ValueKind == JsonValueKind.True || uclEl.ValueKind == JsonValueKind.False))
                 _uiCostLog = uclEl.GetBoolean();
 
+            if (doc.RootElement.TryGetProperty("ScriptWindowMotion", out var swmEl) &&
+                (swmEl.ValueKind == JsonValueKind.True || swmEl.ValueKind == JsonValueKind.False))
+                _scriptWindowMotion = swmEl.GetBoolean();
+
             if (doc.RootElement.TryGetProperty("UiCostThresholdMs", out var uctEl) &&
                 uctEl.ValueKind == JsonValueKind.Number &&
                 uctEl.TryGetInt32(out int uct))
@@ -1065,7 +1084,7 @@ internal static class EngineSettings
         "LoadAllServerPlugins", "TransitionGate", "WebPanel",
         "HoldReloadInWorld", "HoldReloadInWorldMaxMinutes",
         "PanelLayoutPerCharacter", "PopOutReturnsToLastSpot",
-        "UiCostLog", "UiCostThresholdMs", "FitGameViewToWindow",
+        "UiCostLog", "UiCostThresholdMs", "ScriptWindowMotion", "FitGameViewToWindow",
     };
 
     // The engine.json keys this client changed this session. Every client keeps the whole settings
@@ -1161,6 +1180,8 @@ internal static class EngineSettings
                     w.WriteBoolean("UiCostLog", false);
                 if (_uiCostThresholdMs != ImGuiBackend.UiCostModel.DefaultThresholdMs)   // only a non-default value is written
                     w.WriteNumber("UiCostThresholdMs", _uiCostThresholdMs);
+                if (!_scriptWindowMotion)   // default true: only a hand-set false is written
+                    w.WriteBoolean("ScriptWindowMotion", false);
                 if (_reportEndpoint != null)   // only a hand-set value is written
                     w.WriteString("ReportEndpoint", _reportEndpoint);
                 WriteStringList(w, "IltServerNames", _iltServerNames);   // null (not in the file): left out

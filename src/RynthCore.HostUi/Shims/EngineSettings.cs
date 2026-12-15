@@ -28,6 +28,8 @@ namespace RynthCore.Engine.Plugins
         public static bool RememberWindowLayout { get; set; } = true;
         public static bool UiCostLog { get; set; }
         public static int UiCostThresholdMs { get; set; } = 50;
+        // Script windows' animations (op level 5); RynthHost keeps them on, as the engine does by default.
+        public static bool ScriptWindowMotion => true;
     }
 }
 
@@ -41,13 +43,7 @@ namespace RynthCore.Engine.Compatibility
 
     internal enum AutoIdMode { All = 0, Limited = 1, Off = 2 }
 
-    internal enum ChatCommandOrigin { Script = 0, Player = 1 }
-
-    internal static class ChatCommandReplies
-    {
-        public const string ReplyPrefix = "[RynthCore] ";
-        public const int FailChatType = 0x1A;
-    }
+    // ChatCommandOrigin and ChatCommandReplies: the engine's own file, linked (Compatibility/ChatCommandReplies.cs).
 
     /// <summary>Chat lines the engine would print go to the plugins' chat here (HostBridge).</summary>
     internal static partial class AcMainThreadQueue
@@ -78,6 +74,7 @@ namespace RynthCore.Engine.Compatibility
 
     internal static class RetailToolbarHooks { public static bool HideRetailToolbar { get; set; } }
     internal static class RetailVitalsHooks { public static bool HideRetailVitals { get; set; } }
+    internal static class RetailIndicatorsHooks { public static bool HideRetailIndicators { get; set; } }
 
     // TimeSyncHooks and EnchantmentHooks (the server clock and the player's enchantments): Shims/Skills.cs.
 

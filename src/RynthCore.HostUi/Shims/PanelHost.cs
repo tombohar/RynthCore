@@ -50,7 +50,8 @@ namespace RynthCore.Engine.ImGuiBackend
         bool GripOnHover = false,
         PanelCorner OpenCorner = PanelCorner.None,
         bool DrawScale = false,
-        bool UnderUi = false);
+        bool UnderUi = false,
+        Vector2? FormerDefaultSize = null);
 
     /// <summary>The engine's IImGuiPanel (same members and defaults).</summary>
     internal interface IImGuiPanel
@@ -83,7 +84,7 @@ namespace RynthCore.Engine.ImGuiBackend
             public string? DisplayTitle;   // the header text when it isn't the title (SetDisplayTitle)
             public bool Dynamic;           // a script window (RegisterDynamic), removed with Unregister
             public IImGuiPanel? Instance;
-            public bool Open, Placed, NeedsPlacement, BodyScrolls;
+            public bool Open, Placed, NeedsPlacement, BodyScrolls, FrontNext;
             public Vector2 Pos, Size;
             public Vector2? RequestedSize, RequestedPos;
             public float LastGripRoom;
@@ -166,6 +167,15 @@ namespace RynthCore.Engine.ImGuiBackend
         public static bool HasFace(string title) => Entries.ContainsKey(title);
 
         public static bool IsOpen(string title) => Entries.TryGetValue(title, out Entry? e) && e.Open;
+
+        /// <summary>Raises an open panel above the others next frame (the engine's BringToFront).</summary>
+        public static void BringToFront(string title)
+        {
+            if (Entries.TryGetValue(title, out Entry? e) && e.Open) e.FrontNext = true;
+        }
+
+        /// <summary>The panel is being resized by its grip this frame.</summary>
+        public static bool IsResizing(string title) => _resizeTitle != null && string.Equals(_resizeTitle, title, StringComparison.OrdinalIgnoreCase);
 
         public static void Open(string title)
         {
@@ -352,6 +362,7 @@ namespace RynthCore.Engine.ImGuiBackend
             if (clickThrough) flags |= ImGuiWindowFlags.NoInputs;
 
             bool childOpen = false;
+            if (entry.FrontNext) { ImGui.SetNextWindowFocus(); entry.FrontNext = false; }
             ImGui.Begin(entry.WindowId, flags);
             try
             {

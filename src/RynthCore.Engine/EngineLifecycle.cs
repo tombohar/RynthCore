@@ -208,6 +208,8 @@ internal static class EngineLifecycle
         Step("ChatDiscord.Shutdown", () => UI.Data.Discord.ChatDiscord.Shutdown());
         Step("ServerMessageStream.Shutdown", () => Net.ServerMessageStream.Shutdown());
         Step("FlightRecorder.Shutdown", () => Net.FlightRecorder.Shutdown());
+        // Diagnostic palette probe's report timer (PC only; off without Logs\palprobe.on).
+        Step("PaletteLeakProbe.Shutdown", () => Compatibility.PaletteLeakProbe.Shutdown());
         // A report still being sent: cancel it and dispose its HttpClient (nothing may outlive this generation).
         Step("ProblemReport.Shutdown", () => Report.ProblemReport.Shutdown());
 

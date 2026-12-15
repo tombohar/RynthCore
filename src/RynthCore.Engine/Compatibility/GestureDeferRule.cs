@@ -25,6 +25,18 @@ namespace RynthCore.Engine.Compatibility;
 /// only stops ran. The time an entry spends held by a wait is not its own lateness: the rule keeps a
 /// running total of held time (<see cref="HeldTotalMs"/>), the ring stamps it on each entry, and
 /// <see cref="StartIsStale"/> leaves the held part out of a start's age (bounded by a hard limit).
+///
+/// R-20261211-215744-dd10 (Drakkon in a Thread on DreamWeave, "swinging at air and tiny jumps,
+/// can't move", the third report of it): after the fight's last kill the list stayed non-empty for
+/// 77 s with no swing at all (the flight recorder read "attacking 0 | gesture 1" every second). The
+/// ring still waited 2.5 s at a time, then sent the held stops and starts together in one frame
+/// (three "Ready" and a "RunForward" at once). Those put new motions on the list, so its head kept
+/// changing, the stuck-head rule never applied, and the next wait began. The character crept about
+/// 0.2 m/s in lurches, nav's stuck check jumped, and it went on until a lurch happened to carry it
+/// far enough for the list to empty. A list that has stayed non-empty for <see cref="BusyCapMs"/>
+/// with no swing for <see cref="MaxMs"/> isn't playing a gesture either: it is wedged the same way,
+/// until it empties or a swing starts. Back-to-back swings in a fight keep the old waits, and so
+/// does a client whose attack flag can't be read.
 /// </summary>
 internal sealed class GestureDeferRule
 {
@@ -32,6 +44,18 @@ internal sealed class GestureDeferRule
 
     /// <summary>The longest one wait lasts, and how long one motion may sit at the head before it counts as stuck.</summary>
     public long MaxMs { get; }
+
+    /// <summary>How long the list may stay non-empty, with no swing, before it counts as stuck: two full waits.</summary>
+    public long BusyCapMs => 2 * MaxMs;
+
+    private long _busySince;     // since when the list has been non-empty without a break (0: empty)
+    private long _lastSwingAt;   // when the client's attack flag last read set (0: not since the list filled)
+
+    /// <summary>Why the last wedge began: true when the list stayed busy with no swing, false when one motion sat at the head.</summary>
+    public bool WedgedBusy { get; private set; }
+
+    /// <summary>How long the list has been non-empty without a break.</summary>
+    public long BusyAgeMs(long now) => _busySince == 0 ? 0 : now - _busySince;
 
     private long _since;      // when the current wait began (0: not waiting)
     private long _heldTotal;  // ms the ring has been held by waits, all told (read off-thread: Interlocked)
@@ -50,9 +74,15 @@ internal sealed class GestureDeferRule
     /// <paramref name="head"/> is the first pending motion (0: the list is empty).
     /// <paramref name="becameWedged"/> is true on the drain the head is first taken as stuck.
     /// </summary>
-    public bool Defer(nint head, long now, out bool becameWedged)
+    public bool Defer(nint head, long now, out bool becameWedged) => Defer(head, now, null, out becameWedged);
+
+    /// <summary>
+    /// As above, with the client's attack flag: <paramref name="swinging"/> is true while a swing is
+    /// in progress, null when it can't be read (then only the stuck-head rule applies).
+    /// </summary>
+    public bool Defer(nint head, long now, bool? swinging, out bool becameWedged)
     {
-        bool defer = DeferCore(head, now, out becameWedged);
+        bool defer = DeferCore(head, now, swinging, out becameWedged);
         CountHeld(now, defer);
         return defer;
     }
@@ -82,26 +112,44 @@ internal sealed class GestureDeferRule
         return ageMs - held > staleMs;
     }
 
-    private bool DeferCore(nint head, long now, out bool becameWedged)
+    private bool DeferCore(nint head, long now, bool? swinging, out bool becameWedged)
     {
         becameWedged = false;
         if (head == 0)
         {
             _head = 0;
             _headSince = 0;
+            _busySince = 0;
+            _lastSwingAt = 0;
             Wedged = false;
+            WedgedBusy = false;
             _since = 0;
             return false;
+        }
+        if (_busySince == 0) _busySince = now;
+        if (swinging == true)
+        {
+            _lastSwingAt = now;
+            if (WedgedBusy) { Wedged = false; WedgedBusy = false; }   // a swing started: wait on it again
         }
         if (head != _head)
         {
             _head = head;
             _headSince = now;
-            Wedged = false;
+            if (!WedgedBusy) Wedged = false;   // a busy wedge lasts until the list empties or a swing starts
         }
         else if (!Wedged && now - _headSince > MaxMs)
         {
             Wedged = true;
+            WedgedBusy = false;
+            becameWedged = true;
+        }
+        if (!Wedged && swinging == false
+            && now - _busySince > BusyCapMs
+            && (_lastSwingAt == 0 || now - _lastSwingAt > MaxMs))
+        {
+            Wedged = true;
+            WedgedBusy = true;
             becameWedged = true;
         }
         if (Wedged)

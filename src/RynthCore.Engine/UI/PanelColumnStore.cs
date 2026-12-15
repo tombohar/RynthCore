@@ -30,12 +30,15 @@ internal static class PanelColumnStore
         }
     }
 
-    public static void Set(string key, float value)
+    public static void Set(string key, float value) => Set(new[] { key }, new[] { value });
+
+    /// <summary>Several widths at once, written in one go.</summary>
+    public static void Set(IReadOnlyList<string> keys, IReadOnlyList<float> values)
     {
         lock (Sync)
         {
             Load();
-            Values[key] = value;
+            for (int i = 0; i < keys.Count && i < values.Count; i++) Values[keys[i]] = values[i];
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);

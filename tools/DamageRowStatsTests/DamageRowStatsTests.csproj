@@ -4,7 +4,8 @@
     Offline checks for the line under a monster in the Damage panel (src\RynthCore.Engine\UI\Data\
     DamageRowStats.cs, compiled in as is): the optional "mstats" of a RynthPluginGetMonsterDamageJson
     row (a plugin's evades and resists both ways), how it is read (missing, partial, bad and negative
-    numbers), and the words DamageFace draws under the row and in its tooltip. Nothing native.
+    numbers), and the words DamageFace draws under the row and in its tooltip; and the row's optional
+    "wuse" (weapons used, DamageWeaponUse.cs) with the expanded-row names sent for it. Nothing native.
     Run: dotnet run -c Release   (exit 0 = pass, 1 = fail)
   -->
   <PropertyGroup>
@@ -18,6 +19,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\RynthCore.Engine\UI\Data\DamageRowStats.cs" Link="Engine\DamageRowStats.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\DamageWeaponUse.cs" Link="Engine\DamageWeaponUse.cs" />
   </ItemGroup>
 
 </Project>

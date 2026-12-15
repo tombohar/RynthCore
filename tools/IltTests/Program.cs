@@ -21,6 +21,7 @@ internal static class Program
         FromCommandLines();
         Wildcards();
         PluginVerdict();
+        WorldNameAcrossReload();
 
         Console.WriteLine();
         Console.WriteLine($"{_checks - _failed}/{_checks} checks passed.");
@@ -52,6 +53,32 @@ internal static class Program
         Check(ReferenceEquals(IltDetect.Combine(yes, false, ""), yes), "RynthILT can't take ILT away from the engine's verdict");
         Check(ReferenceEquals(IltDetect.Combine(yes, true, "x"), yes), "the engine's own reason is kept when both agree");
         Check(IltDetect.Combine(no, true, null).Reason.Contains("RynthILT"), "a missing reason still names RynthILT");
+    }
+
+    // The announced world name is kept in the process environment so an engine hot reload (a new
+    // engine generation, statics empty, no new announcement) still has it instead of falling back
+    // to the launcher's profile name, which can be spelled differently.
+    private static void WorldNameAcrossReload()
+    {
+        Case("world name across a reload");
+        int me = Environment.ProcessId;
+        Check(WorldNameCarry.Parse(WorldNameCarry.Format(me, "InfiniteLeaftide"), me) == "InfiniteLeaftide", "a stored name reads back");
+        Check(WorldNameCarry.Parse(WorldNameCarry.Format(me, "Some | Shard"), me) == "Some | Shard", "a name with a bar in it reads back whole");
+        Check(WorldNameCarry.Parse(WorldNameCarry.Format(me + 1, "InfiniteLeaftide"), me) == null, "another process's value (inherited by a child) is ignored");
+        Check(WorldNameCarry.Parse(null, me) == null && WorldNameCarry.Parse("", me) == null, "nothing stored reads null");
+        Check(WorldNameCarry.Parse("InfiniteLeaftide", me) == null && WorldNameCarry.Parse(me + "|", me) == null, "a malformed or empty value reads null");
+
+        string? before = Environment.GetEnvironmentVariable(WorldNameCarry.VariableName);
+        try
+        {
+            Environment.SetEnvironmentVariable(WorldNameCarry.VariableName, null);
+            Check(WorldNameCarry.Read() == null, "a fresh process has no carried name");
+            WorldNameCarry.Store("InfiniteLeaftide");
+            Check(WorldNameCarry.Read() == "InfiniteLeaftide", "the stored name is read by a later reader in the same process");
+            WorldNameCarry.Store("Aelrynth");
+            Check(WorldNameCarry.Read() == "Aelrynth", "a later login overwrites it");
+        }
+        finally { Environment.SetEnvironmentVariable(WorldNameCarry.VariableName, before); }
     }
 
     private static void Hosts()

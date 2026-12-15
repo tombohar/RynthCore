@@ -358,6 +358,8 @@ internal static class EndSceneHook
                 try { RetailToolbarHooks.TickHide(); } catch { /* never let this bring down EndScene */ }
                 // Per-frame retail spell bar visibility ("Hide retail spell bar"; idle while it's off).
                 try { RetailSpellbarHooks.TickHide(); } catch { /* never let this bring down EndScene */ }
+                // Per-frame retail indicator strip visibility ("Hide retail indicators"; idle while it's off).
+                try { RetailIndicatorsHooks.TickHide(); } catch { /* never let this bring down EndScene */ }
             }
 
             if (_renderCount == 1 && _offscreenFilterDisabled && _skipCount > 0)

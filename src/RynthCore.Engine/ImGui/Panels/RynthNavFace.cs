@@ -109,8 +109,12 @@ internal sealed class RynthNavFace : IImGuiPanel
     {
         if (on == _atlasSubscribed) return;
         _atlasSubscribed = on;
-        if (on) { UiSources.RynthNavAtlas.Subscribe(); UiSources.RynthNavAtlas.RequestRefresh(); }
-        else UiSources.RynthNavAtlas.Unsubscribe();
+        if (on)
+        {
+            UiSources.RynthNavAtlas.Subscribe(); UiSources.RynthNavAtlas.RequestRefresh();
+            UiSources.MobLocations.Subscribe(); UiSources.MobLocations.RequestRefresh();   // the Atlas's Mob places
+        }
+        else { UiSources.RynthNavAtlas.Unsubscribe(); UiSources.MobLocations.Unsubscribe(); }
     }
 
     public int PopOutIdleHz => _tab == TabArrow ? 20 : 10;
@@ -1170,6 +1174,7 @@ internal sealed class RynthNavFace : IImGuiPanel
         "Vendor" => PhosphorIcons.Storefront,
         "NPC" => PhosphorIcons.User,
         "Recall" => PhosphorIcons.MagicWand,
+        MobLocationData.AtlasType => PhosphorIcons.Sword,
         _ => PhosphorIcons.MapPin,
     };
 
@@ -1182,6 +1187,7 @@ internal sealed class RynthNavFace : IImGuiPanel
         "Bindstone" => Gold,
         "Vendor" => Amber,
         "NPC" => Amber,
+        MobLocationData.AtlasType => Red,
         _ => Mute,
     };
 

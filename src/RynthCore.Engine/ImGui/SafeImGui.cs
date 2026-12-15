@@ -39,6 +39,10 @@ internal static class SafeImGui
 
     public static void SetItemTooltip(string? text) => ImGuiNET.ImGui.SetItemTooltip(Escape(text));
 
+    /// <summary>For a tooltip asked for on every frame: <paramref name="escaped"/> is the text already
+    /// passed through <see cref="Escape"/>, once, so a '%' in it costs no new string each time.</summary>
+    public static void SetItemTooltipEscaped(string escaped) => ImGuiNET.ImGui.SetItemTooltip(escaped);
+
     /// <summary>The label is drawn as text, not used as a format; only the value is escaped.</summary>
     public static void LabelText(string label, string? text) => ImGuiNET.ImGui.LabelText(label, Escape(text));
 }

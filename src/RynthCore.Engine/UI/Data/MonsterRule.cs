@@ -1,46 +1,19 @@
 // ============================================================================
-//  RynthCore.Engine — UI/Panels/MonstersPanel.Data.cs
-//  The panel's data: the plugin's Monsters JSON (Payload, Rule ...) and its
-//  serializer context. Pure, no Avalonia: rynth-host (RynthCore.HostUi) links it for the
-//  dashboard's Ranges drawer, without the Avalonia panel.
+//  RynthCore.Engine - UI/Data/MonsterRule.cs
+//  One monster rule as RynthAi keeps it (RynthPluginGetMonstersJson /
+//  RynthPluginSetMonstersJson). Nested in MonstersPanel, which the faces and the
+//  JSON context name it by; in its own file, free of Avalonia, so the offline
+//  tests of the rule logic compile it as is (tools\MonsterPanelTests).
 // ============================================================================
 
-using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace RynthCore.Engine.UI.Panels;
 
-[JsonSerializable(typeof(MonstersPanel.Payload))]
-[JsonSerializable(typeof(List<MonstersPanel.Rule>))]
-[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true, WriteIndented = false, IncludeFields = true)]
-internal partial class MonstersPanelJsonContext : JsonSerializerContext { }
-
 internal static partial class MonstersPanel
 {
-    internal sealed class Payload
-    {
-        [JsonPropertyName("rules")]             public List<Rule>     Rules     { get; set; } = new();
-        [JsonPropertyName("items")]             public List<ItemRef>  Items     { get; set; } = new();
-        [JsonPropertyName("currentTargetName")] public string         CurrentTargetName { get; set; } = string.Empty;
-        [JsonPropertyName("captured")]          public Dictionary<string, CapturedInfo> Captured { get; set; } = new();
-    }
-
-    internal sealed class CapturedInfo
-    {
-        [JsonPropertyName("maxHealth")]    public uint   MaxHealth    { get; set; }
-        [JsonPropertyName("armorLevel")]   public int    ArmorLevel   { get; set; }
-        [JsonPropertyName("weakestType")]  public string WeakestType  { get; set; } = string.Empty;
-        [JsonPropertyName("weakestValue")] public double WeakestValue { get; set; } = 1.0;
-        [JsonPropertyName("samples")]      public int    Samples      { get; set; }
-    }
-
-    internal sealed class ItemRef
-    {
-        [JsonPropertyName("id")]   public int    Id   { get; set; }
-        [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
-    }
-
     internal sealed class Rule
     {
         public string Name { get; set; } = string.Empty;
@@ -74,6 +47,9 @@ internal static partial class MonstersPanel
         public bool UseWall { get; set; }
         public string ExVuln { get; set; } = "None";
         public int OffhandId { get; set; }
+        /// <summary>RynthAi's preferred loose ammo stack for this rule (0 = auto; a VirindiTank import
+        /// sets it). The panels don't show it; it is here so that a save sends it back as it came.</summary>
+        public int PreferredAmmoItemId { get; set; }
         public string PetDamage { get; set; } = "PAuto";
         /// <summary>Debuffs the player typed in, comma separated (spell base or full names).</summary>
         public string CustomDebuffs { get; set; } = string.Empty;
@@ -84,6 +60,61 @@ internal static partial class MonstersPanel
         /// <summary>Pull-away kite for this monster: Default / Off / PullAway (RynthAi KiteModes).
         /// Default follows the DEFAULT line (Off on that line). Rules saved before 2026-10-16 load as Default.</summary>
         public string Kite { get; set; } = "Default";
+
+        // Inheritance and the picks (MonsterInherit). An older RynthAi sends none of these, and then
+        // none is written back.
+
+        /// <summary>The names of the fields this rule sets; null = every one. The others hold what
+        /// the rule inherits, as RynthAi worked it out.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string>? Set { get; set; }
+        /// <summary>On the DEFAULT row, the list's version: 2 = the rules inherit, 3 = they hold the
+        /// picks too.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int RulesSchema { get; set; }
+        /// <summary>WeaponId's name and element and the id they were read from, filled by RynthAi.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? WeaponName { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? WeaponElement { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? WeaponNameId { get; set; }
+
+        // The picks made in the Full view, kept apart from what the rule sets: they are for the
+        // monster of exactly the rule's name and are never inherited.
+
+        /// <summary>The weapon picked (on the DEFAULT row: the default weapon); WeaponId is a
+        /// separate setting.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? WeaponPick { get; set; }
+        /// <summary>WeaponPick's name and element and the id they were read from, filled by RynthAi.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? WeaponPickName { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? WeaponPickElement { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? WeaponPickNameId { get; set; }
+        /// <summary>The off-hand item picked; OffhandId is a separate setting.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? OffhandPick { get; set; }
+        /// <summary>The pet picked: "E:&lt;element&gt;" or "I:&lt;essence id&gt;".</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? PetPick { get; set; }
+
+        /// <summary>The rule is there only to hold picks (MonsterInherit.IsPickRule): RynthAi says so
+        /// of one it makes for that. A rule of the player's that happens to set nothing of its own
+        /// does not have it, and covers monsters like any other.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool PicksOnly { get; set; }
+
+        /// <summary>The fields this engine doesn't know, as they came, so that a save sends them
+        /// back.</summary>
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Unknown { get; set; }
+
+        /// <summary>A copy to compare an edit against (the "Set" list and the unknown fields are
+        /// shared).</summary>
+        public Rule Clone() => (Rule)MemberwiseClone();
 
         public bool GetToggle(string field) => field switch
         {
@@ -131,5 +162,4 @@ internal static partial class MonstersPanel
             }
         }
     }
-
 }

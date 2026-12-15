@@ -33,9 +33,12 @@ namespace CombatSettingsTests
             ("EnvironmentSkipSec", typeof(int?), "30"),
             ("KitePullMeters", typeof(int?), "20"),
             ("KiteTagFirst", typeof(bool?), "true"),
-            ("MeleeThroughWalls", typeof(bool?), "true"),   // Combat > Targeting > Melee through walls (2026-11-15)
             ("DebuffAllBeforeAttacking", typeof(bool?), "false"),   // Combat > Targeting > Debuff every monster in range before attacking (2026-11-22)
             ("ShowLosLine", typeof(bool?), "false"),                // Combat > Line Of Sight > Show Line of Sight (2026-11-26)
+            ("DebuffWithWandInMelee", typeof(bool?), "false"),      // Combat > Debuffs With a Weapon > Swap to a wand for debuffs (2026-11-29)
+            ("DebuffWandSkipWhenHit", typeof(bool?), "true"),       // ... > Not while a monster is hitting you (2026-11-29)
+            ("BuffWandPrefersDefense", typeof(bool?), "false"),     // Buffing > Buff with the best melee-defense wand (2026-11-29)
+            ("MeleeThroughWalls", typeof(bool?), "true"),   // Combat > Targeting > Melee through walls (2026-11-15)
         };
 
         private static int Main()
@@ -102,14 +105,16 @@ namespace CombatSettingsTests
                 ("Combat", "Pull Distance (m)", "Int", 20, 3, 100),
                 ("Combat", "Tag Before Fleeing", "Bool", 1, 0, 1),
                 ("Combat", "Magic Response", "Combo", 0, 0, 3),   // beside Missile Response since 2026-11-11
-                ("Combat", "Melee through walls", "Bool", 1, 0, 1),   // on by default (2026-11-15)
                 ("Combat", "Debuff every monster in range before attacking", "Bool", 0, 0, 1),   // off by default (2026-11-22)
                 ("Combat", "Show Line of Sight", "Bool", 0, 0, 1),   // off by default (2026-11-26)
+                ("Combat", "Swap to a wand for debuffs", "Bool", 0, 0, 1),   // off by default (2026-11-29)
+                ("Buffing", "Buff with the best melee-defense wand", "Bool", 0, 0, 1),   // off by default (2026-11-29)
+                ("Combat", "Melee through walls", "Bool", 1, 0, 1),   // on by default (2026-11-15)
             };
             object older = Parse("{\"BoostNavPriority\":true}");            // what an older RynthAi sends
             object newer = Parse("{\"VariablePowerMin\":50,\"VariablePowerMax\":100,\"MissileEnvironmentResponse\":0,\"MagicEnvironmentResponse\":0," +
                                  "\"EnvironmentImpactLimit\":2,\"EnvironmentImpactWindowSec\":20,\"EnvironmentApproachMeters\":6,\"EnvironmentMinDistance\":3," +
-                                 "\"EnvironmentSkipSec\":30,\"KitePullMeters\":20,\"KiteTagFirst\":true,\"MeleeThroughWalls\":true,\"DebuffAllBeforeAttacking\":false,\"ShowLosLine\":false}");   // the plugin's own defaults
+                                 "\"EnvironmentSkipSec\":30,\"KitePullMeters\":20,\"KiteTagFirst\":true,\"DebuffAllBeforeAttacking\":false,\"ShowLosLine\":false,\"DebuffWithWandInMelee\":false,\"DebuffWandSkipWhenHit\":true,\"BuffWandPrefersDefense\":false,\"MeleeThroughWalls\":true}");   // the plugin's own defaults
             foreach (var (tab, label, kind, def, min, max) in rows)
             {
                 object? row = Row(tab, label, kind);
@@ -147,13 +152,29 @@ namespace CombatSettingsTests
             Set(Row("Combat", "Pull Distance (m)", "Int")!, edit, 55);
             Set(Row("Combat", "Tag Before Fleeing", "Bool")!, edit, 1);
             Set(Row("Combat", "Magic Response", "Combo")!, edit, 1);
-            Set(Row("Combat", "Melee through walls", "Bool")!, edit, 0);
             Set(Row("Combat", "Debuff every monster in range before attacking", "Bool")!, edit, 1);
             Set(Row("Combat", "Show Line of Sight", "Bool")!, edit, 1);
+            Set(Row("Combat", "Swap to a wand for debuffs", "Bool")!, edit, 1);
+            Set(Row("Buffing", "Buff with the best melee-defense wand", "Bool")!, edit, 1);
+            Set(Row("Combat", "Melee through walls", "Bool")!, edit, 0);
             string after = JsonSerializer.Serialize(edit, info);
             Check(after.Contains("\"MeleeThroughWalls\":false"), "Melee through walls unticked saves false (RynthAi turns it off)");
             Check(after.Contains("\"DebuffAllBeforeAttacking\":true"), "Debuff every monster ticked saves true (RynthAi turns it on)");
             Check(after.Contains("\"ShowLosLine\":true"), "Show Line of Sight ticked saves true (RynthAi turns it on)");
+            Check(after.Contains("\"DebuffWithWandInMelee\":true"), "Swap to a wand for debuffs ticked saves true (RynthAi turns it on)");
+            Check(after.Contains("\"BuffWandPrefersDefense\":true"), "Buff with the best melee-defense wand ticked saves true (RynthAi turns it on)");
+            // Not while a monster is hitting you: under Swap to a wand for debuffs, shown only while that is on.
+            object? hitRow = Row("Combat", "   Not while a monster is hitting you", "Bool");
+            Check(hitRow != null, "Combat / Not while a monster is hitting you: a Bool row");
+            if (hitRow != null)
+            {
+                Check(!Visible(hitRow, older) && !Visible(hitRow, newer), "Not while a monster is hitting you: hidden for an older RynthAi, and while the swap is off");
+                object swapOn = Parse("{\"DebuffWithWandInMelee\":true,\"DebuffWandSkipWhenHit\":false}");
+                Check(Visible(hitRow, swapOn) && Get(hitRow, swapOn) == 0, "shown once the swap is on, with RynthAi's value");
+                Check(Get(hitRow, older) == 1, "reads on (its default) for an unset mirror");
+            }
+            object? dwHeader = Row("Combat", "Debuffs With a Weapon", "Section");
+            Check(dwHeader != null && !Visible(dwHeader, older) && Visible(dwHeader, newer), "Debuffs With a Weapon: the header is hidden for an older RynthAi and shows for a newer one");
             Check(JsonSerializer.Serialize(Parse("{\"BoostNavPriority\":true}"), info).Contains("\"ShowLosLine\":null"), "an older RynthAi's Show Line of Sight is sent back absent (unchanged)");
             Check(after.Contains("\"KitePullMeters\":55") && after.Contains("\"KiteTagFirst\":true") && after.Contains("\"MagicEnvironmentResponse\":1"), "the edits land on their own properties");
             Check(after.Contains("\"BoostNavPriority\":true") && after.Contains("\"EnvironmentSkipSec\":60") && after.Contains("\"MissileEnvironmentResponse\":2"), "the other settings ride along unchanged");
@@ -202,7 +223,7 @@ namespace CombatSettingsTests
             }
             MethodInfo marks = damage.GetMethod("DebuffMarks", All)!;
             Check((string)marks.Invoke(null, new[] { allVoid })! == "CRDWH", "the Damage panel marks them C R D W H");
-            MethodInfo copy = damage.GetMethod("CopyOfDefault", All)!;
+            MethodInfo copy = engine.GetType(Ns + "MonsterRuleLogic", throwOnError: true)!.GetMethod("CopyOfDefault", All)!;
             object copied = copy.Invoke(null, new[] { allVoid, "Drudge" })!;
             Check(voidFields.All(f => (bool)rule.GetProperty(f)!.GetValue(copied)!), "a monster's own rule starts with Default's Void debuffs");
             // RynthAi keeps its own Void switches when the panel's JSON has no "Corrosion": key

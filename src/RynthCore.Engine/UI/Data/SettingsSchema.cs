@@ -18,7 +18,7 @@ internal static class SettingsSchema
 {
     // Also drawn on the Nav panel (ImGui/Panels/NavFace.cs).
     public const string NavPointReachLabel = "Nav point reach (yd)";
-    private static readonly string[] DashboardLooks = { "Modern (compact)", "Classic (retail)" };
+    private static readonly string[] DashboardLooks = { "Modern (compact)", "Classic (tabbed)" };
     /// <summary>The Navigation row of RynthAi's Vaulted Dungeons master switch (<see cref="RynthAiSettings.EnableVaultedDungeons"/>).</summary>
     public const string VaultedDungeonsLabel = "Vaulted Dungeons";
     public const string NavPointReachTip =
@@ -67,6 +67,8 @@ internal static class SettingsSchema
     private static bool HasEnvironmentThrottle(RynthAiSettings s) => s.EnvironmentImpactLimit.HasValue;
     private static bool HasKite(RynthAiSettings s) => s.KitePullMeters.HasValue;
     private static bool HasWeaponSwaps(RynthAiSettings s) => s.WeaponSwapMinGainPct.HasValue;
+    // Combat > Debuffs With a Weapon: only with a RynthAi that sends Swap to a wand for debuffs (2026-11-29).
+    private static bool HasDebuffWand(RynthAiSettings s) => s.DebuffWithWandInMelee.HasValue;
     private static bool HasDfRotation(RynthAiSettings s) => s.DfHeightRotation.HasValue;
     // RynthAi's DirtyFightingHeights.OrderChoices, and the labels its Dirty Fighting window shows.
     // One or two heights too (R-20261120-014055-59be: "pick just 1 or 2 heights"); an older RynthAi
@@ -91,7 +93,7 @@ internal static class SettingsSchema
         return i < 0 ? 0 : i;
     }
     private static bool HasLootByName(RynthAiSettings s) => s.LootByNames != null;
-    private static bool HasLootChat(RynthAiSettings s) => s.ChatLootPickups.HasValue || s.ChatLootRule.HasValue;
+    private static bool HasNavUse(RynthAiSettings s) => s.NavUseNames != null;
 
     /// <summary>Settings > Looting's first row: the loot profile picker.</summary>
     public const string LootProfileLabel = "Loot Profile";
@@ -348,7 +350,7 @@ internal static class SettingsSchema
 
     // The prots and banes RynthAi lets you untick (its BuffManager.ToggleProtections/ToggleBanes):
     // (buff base name, label). The names must match RynthAi's.
-    private static readonly (string Buff, string Label)[] ProtToggles =
+    internal static readonly (string Buff, string Label)[] ProtToggles =
     {
         ("Armor Self", "Armor"), ("Fire Protection Self", "Fire Protection"), ("Cold Protection Self", "Cold Protection"),
         ("Acid Protection Self", "Acid Protection"), ("Lightning Protection Self", "Lightning Protection"),
@@ -356,7 +358,7 @@ internal static class SettingsSchema
         ("Bludgeoning Protection Self", "Bludgeoning Protection"),
     };
 
-    private static readonly (string Buff, string Label)[] BaneToggles =
+    internal static readonly (string Buff, string Label)[] BaneToggles =
     {
         ("Impenetrability", "Impenetrability"), ("Flame Bane", "Flame Bane"), ("Frost Bane", "Frost Bane"),
         ("Acid Bane", "Acid Bane"), ("Lightning Bane", "Lightning Bane"),
@@ -376,11 +378,11 @@ internal static class SettingsSchema
         return rows;
     }
 
-    private static bool BuffOn(RynthAiSettings s, string buff)
+    internal static bool BuffOn(RynthAiSettings s, string buff)
         => s.DisabledBuffs == null || !s.DisabledBuffs.Exists(b => string.Equals(b, buff, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>A new list each time (RynthAi replaces its list rather than editing it).</summary>
-    private static void SetBuffOn(RynthAiSettings s, string buff, bool on)
+    internal static void SetBuffOn(RynthAiSettings s, string buff, bool on)
     {
         var list = s.DisabledBuffs == null ? new System.Collections.Generic.List<string>() : new System.Collections.Generic.List<string>(s.DisabledBuffs);
         list.RemoveAll(b => string.Equals(b, buff, StringComparison.OrdinalIgnoreCase));
@@ -408,7 +410,7 @@ internal static class SettingsSchema
             // Stored with the dashboard's state (RynthAiDashboardState), not in the RynthAi profile.
             Combo("RynthAi Dashboard Look", DashboardLooks, _ => RynthAiDashboardState.Classic ? 1 : 0,
                 (_, v) => ImGuiBackend.Panels.RynthAiFace.SwitchLook(v == 1),
-                "Modern: the compact dashboard. Classic: a retail-style window with tabs (Main, Monsters, Gear, Buffs,\nRoute, Loot, Meta, Tuning), drawn with the game's own pictures. Also: the button on either look's title bar."),
+                "Modern: the compact dashboard. Classic: the classic wide bot window with a row of tabs (Options, Profiles,\nVitals, Monsters, Items, Consumables, Buffs, Route, Meta; Advanced Options adds Loot and Advanced).\nAlso: Classic look in the dashboard's menu, or the Modern button on the Classic tab row."),
             // The colour theme is stored by the engine (theme.txt, ImGuiBackend.RynthTheme), not in the RynthAi profile.
             // The picker's list changes while the game runs (saved schemes), so it is asked each draw.
             new SettingRow(SettingKind.Combo, "Theme",
@@ -516,6 +518,12 @@ internal static class SettingsSchema
                 ImGuiBackend.Panels.LootWindowFace.HideTip,
                 disabledWhen: _ => !Compatibility.LootWindowSettings.Enabled,
                 disabledTip: "Turn on Rynth loot window (the line above) first: this only acts while that window shows."),
+            // Stored by the engine (RetailIndicatorsHooks, retail_ui.txt beside the others), not in the profile.
+            Bool("Hide retail indicators", _ => Compatibility.RetailIndicatorsHooks.HideRetailIndicators,
+                (_, v) => Compatibility.RetailIndicatorsHooks.HideRetailIndicators = v,
+                "Hide the game's small strip of indicator icons (top left by default): the link status, the three magic effects stars,\n" +
+                "vitae, the mini-game knight and the log-out X. What they track keeps working; log out from the game's Esc menu.\n" +
+                "Vitae shows on the Skills panel's header. Saved for this PC. Also: /rc ui retailindicators on|off."),
             // 2026-11-26: RynthCore's Inventory window never hides AC's; this is the way back to the game's own.
             Button("AC's own bags", "Use AC's bags", UseAcBagsClick, UseAcBagsTip),
             Spacer(),
@@ -797,18 +805,27 @@ internal static class SettingsSchema
                 "as soon as you lead it, so every member can recruit, not just the leader. AC makes a new\n" +
                 "fellowship closed.\nOnly right after RynthAi creates it: one you made or closed by hand is left alone.",
                 when: s => s.AutoFellowMgmt == true && s.OpenFellowOnCreate.HasValue),
-            Spacer(HasLootChat),
-            Section("Chat Messages", HasLootChat),
+            Spacer(when: s => s.ChatStatus.HasValue),
+            Section("Chat Messages", when: s => s.ChatStatus.HasValue),
             Bool("Show Loot Pickups", s => s.ChatLootPickups ?? true, (s, v) => s.ChatLootPickups = v,
-                "\"Looted [Keep] Pyreal\": one line for each item the looter picks up.\n" +
-                "Off, it goes to the log instead. Metas still see it, so a meta that watches\n" +
-                "chat for \"Looted [Keep]\" keeps working.",
+                "The \"Looted [...]\" line for each item picked up. Off, metas still see it.",
                 when: s => s.ChatLootPickups.HasValue),
+            Bool("Show Loot Details", s => s.ChatLootDetails ?? true, (s, v) => s.ChatLootDetails = v,
+                "Why loot was or wasn't taken: \"Loot rule:\", \"Nothing on <corpse> matches\",\nKeep # counts and mana stones. Corpse errors still show.",
+                when: s => s.ChatLootDetails.HasValue),
             Bool("Show Loot Rule", s => s.ChatLootRule ?? true, (s, v) => s.ChatLootRule = v,
                 "\"Pyreal: [Keep] Pyreal\": which loot rule an item matches, said when you select an item\n" +
                 "(when item info doesn't describe it) and for each item in a chest or bag you open.\n" +
                 "/ra lootcheck still answers when you type it.",
                 when: s => s.ChatLootRule.HasValue),
+            Bool("Show Casting", s => s.ChatCasting ?? true, (s, v) => s.ChatCasting = v,
+                "\"Casting: <spell>\" for buffs and debuffs, and \"recasting\" after a debuff fails.",
+                when: s => s.ChatCasting.HasValue),
+            Bool("Show Progress Notes", s => s.ChatStatus ?? true, (s, v) => s.ChatStatus = v,
+                "Automatic rebuff done, buff timers at login, ammo crafting steps, vendor and trade steps,\nmeta route changes.",
+                when: s => s.ChatStatus.HasValue),
+            Note("Warnings, errors and replies to your commands always show. A meta that reads one of these lines needs it on.",
+                when: s => s.ChatStatus.HasValue),
             Spacer(when: s => s.EnableVaultedDungeons.HasValue),
             Section("Server Features", when: s => s.EnableVaultedDungeons.HasValue),
             Bool(VaultedDungeonsLabel, s => s.EnableVaultedDungeons ?? false, (s, v) => s.EnableVaultedDungeons = v,
@@ -863,8 +880,25 @@ internal static class SettingsSchema
                 "Use a healing kit only when its chance to work is at least this %,\nworked out like the server does: Healing skill + the kit's bonus vs. what's missing.\nBelow it, the spell is cast instead. 0 = always use kits. Starts at 70."),
             Int("Stamina Kit Min Success %", s => s.StaminaKitMinSuccessPct, (s, v) => s.StaminaKitMinSuccessPct = v, 0, 100, 1,
                 "The same for stamina kits: use one only when its chance to work is at least this %\n(Healing skill + the kit's bonus vs. the stamina missing). Below it Revitalize Self\nor a stamina potion goes instead. 0 = always use stamina kits. Starts at 70."),
-            // The three Helper sliders (Heal / Re-stam / Infuse Others) are left out until RynthAi acts on them; their
-            // fields stay in the payload (HealOthersAt, RestamOthersAt, InfuseOthersAt).
+            // Heal Others (2026-12-14): RynthAi acts on the three Helper lines once the switch is on. Shown only
+            // for a RynthAi that sends the switch (an older one only stored the lines).
+            Spacer(),
+            Section("Heal Others - fellowship members (%)", when: s => s.HealOthersOn.HasValue),
+            Bool("Heal Others", s => s.HealOthersOn ?? false, (s, v) => s.HealOthersOn = v,
+                "Heal, re-stam and infuse fellowship members with Heal Other, Revitalize Other and\nInfuse Mana Other when they drop under the lines below. Your own vitals come first.\nAlso /ra healothers [on|off|status]. Starts off.",
+                when: s => s.HealOthersOn.HasValue),
+            Int("Heal Others At", s => s.HealOthersAt, (s, v) => s.HealOthersAt = v, 0, 100, 1,
+                "A member's health under this %: Heal Other. 0 = never.", when: s => s.HealOthersOn.HasValue),
+            Int("Re-stam Others At", s => s.RestamOthersAt, (s, v) => s.RestamOthersAt = v, 0, 100, 1,
+                "A member's stamina under this %: Revitalize Other. 0 = never.", when: s => s.HealOthersOn.HasValue),
+            Int("Infuse Others At", s => s.InfuseOthersAt, (s, v) => s.InfuseOthersAt = v, 0, 100, 1,
+                "A member's mana under this %: Infuse Mana Other. 0 = never.", when: s => s.HealOthersOn.HasValue),
+            Int("Infuse Only Over Own Mana", s => s.InfuseOthersMinOwnMana ?? 50, (s, v) => s.InfuseOthersMinOwnMana = v, 0, 100, 1,
+                "Infuse Mana Other gives away a quarter of your mana: only while yours is over this %. Starts at 50.",
+                when: s => s.InfuseOthersMinOwnMana.HasValue),
+            Int("Heal Others Range (m)", s => s.HealOthersRange ?? 30, (s, v) => s.HealOthersRange = v, 1, 200, 1,
+                "A member further than this, or out of sight, is left alone. Starts at 30.",
+                when: s => s.HealOthersRange.HasValue),
         }),
 
         // Melee Combat until 2026-11-11 (it held the missile settings too): every weapon setting, targeting and pets.
@@ -915,14 +949,21 @@ internal static class SettingsSchema
                 "Which monster to attack, among those of the highest priority inside Monster Range.\n" +
                 "Least turning: the one needing the smallest turn to face. Unknown health counts as full."),
             Bool("Target Lock", s => s.TargetLock ?? true, (s, v) => s.TargetLock = v,
-                "On: keeps the target it picked until it dies, leaves range (Disengage Range), or a higher-priority monster shows up.\n" +
-                "Off: switches whenever another monster is clearly better by the Targeting rule."),
+                "On: the target it picked is kept until it dies or leaves Monster Range (or is blacklisted), even when a\n" +
+                "higher-priority monster shows up. With Targeting \"Closest\", a top-priority monster right on you can\n" +
+                "take over from a farther one.\n" +
+                "Off: a higher-priority monster in range takes over at once; between equals it switches only when another\n" +
+                "is clearly better by the Targeting rule, and never while an attack at the target is still on its way.\n" +
+                "A monster you pick yourself (/ra targetlock, or Fight the monster I select) comes first either way."),
             Bool("Fight the monster I select", s => s.FightSelectedTarget ?? false, (s, v) => s.FightSelectedTarget = v,
                 "On: in a fight, a monster YOU select (click it, or pick it on the radar or in a Selection window)\n" +
                 "is fought first, ahead of Targeting and Priority, until it dies, can't be reached, or you select\n" +
                 "another monster or deselect. The bot's own selections never count. Ignored (Priority 0) and\n" +
                 "never-attack monsters are not followed (/ra targetlock still forces them). Out to Disengage Range.\n" +
                 "/ra fightselected [on|off]"),
+            Bool("Debuff every monster in range before attacking", s => s.DebuffAllBeforeAttacking ?? false, (s, v) => s.DebuffAllBeforeAttacking = v,
+                "Casts each monster's Monsters-rule debuffs on every monster in range, nearest first, before attacking any (/ra debuffall).",
+                when: s => s.DebuffAllBeforeAttacking.HasValue),
             Bool("Melee through walls", s => s.MeleeThroughWalls ?? true, (s, v) => s.MeleeThroughWalls = v,
                 "On: melee reaches a monster within 4 m even when the line of sight test says a wall is in the way\n" +
                 "(a corner, a pillar, a thin dungeon wall: melee lands where the test is too strict). Not across a\n" +
@@ -931,9 +972,6 @@ internal static class SettingsSchema
                 "Off: a monster behind a wall is never a melee target for being close; it is treated like any monster\n" +
                 "out of sight. On by default. /ra meleewalls [on|off]",
                 when: s => s.MeleeThroughWalls.HasValue),
-            Bool("Debuff every monster in range before attacking", s => s.DebuffAllBeforeAttacking ?? false, (s, v) => s.DebuffAllBeforeAttacking = v,
-                "Casts each monster's Monsters-rule debuffs on every monster in range, nearest first, before attacking any (/ra debuffall).",
-                when: s => s.DebuffAllBeforeAttacking.HasValue),
             Int("Attempts Before Blacklist", s => s.BlacklistAttempts, (s, v) => s.BlacklistAttempts = v, 1, 20, 1,
                 "How many failed attack attempts on a mob before it gets blacklisted."),
             Int("Blacklist Timeout (sec)", s => s.BlacklistTimeoutSec, (s, v) => s.BlacklistTimeoutSec = v, 5, 120, 5,
@@ -957,7 +995,7 @@ internal static class SettingsSchema
                 "more damage than the one in hand. A weapon picked on the Damage tab, a slayer or a Monsters rule always\n" +
                 "swaps. 0 = always swap. Default 20.", when: HasWeaponSwaps),
             Bool("Slayer Must Match Element", s => s.SlayerMatchesElement ?? false, (s, v) => s.SlayerMatchesElement = v,
-                "A slayer of the monster is used only when its element is the one wanted: the Monsters rule's Element,\n" +
+                "A slayer of the monster is used only when its element is the one wanted: the Monsters rule's damage type,\n" +
                 "else the element the monster is weakest to that a listed weapon has. With no slayer of that element,\n" +
                 "the weapon of that element instead. A slayer of another element only when no weapon of that element\n" +
                 "exists. A slayer picked this way swaps in for a new target even past the swap limit.\n" +
@@ -982,6 +1020,19 @@ internal static class SettingsSchema
                 "  None - the off hand is never touched",
                 when: s => s.OffhandDefault != null),
             Spacer(HasWeaponSwaps),
+            Section("Debuffs With a Weapon", HasDebuffWand),
+            Bool("Swap to a wand for debuffs", s => s.DebuffWithWandInMelee ?? false, (s, v) => s.DebuffWithWandInMelee = v,
+                "With a melee weapon or a launcher in hand, a monster whose Monsters rule has debuffs (Imperil, vulns,\n" +
+                "Void ones) due: peace, the wand out, Magic, the debuffs, then the weapons back and the fight goes on.\n" +
+                "The wand: a caster set to Debuffs in Items (Use for), else as buffing picks it (Any casters first).\n" +
+                "Each monster at most once a fight; a few seconds without weapon or shield each time. Off by default.\n" +
+                "Off: no debuffs with a weapon in hand. /ra debuffwand [on|off]",
+                when: HasDebuffWand, gates: true),
+            Bool("   Not while a monster is hitting you", s => s.DebuffWandSkipWhenHit ?? true, (s, v) => s.DebuffWandSkipWhenHit = v,
+                "No wand detour while a monster is hitting you in melee (one within 6 m hit you in the last 4 s):\n" +
+                "the fight goes on with the weapon. On by default. /ra debuffwand hit [on|off]",
+                when: s => s.DebuffWandSkipWhenHit.HasValue && s.DebuffWithWandInMelee == true),
+            Spacer(HasDebuffWand),
             Section("Line Of Sight"),
             Bool("Enable Raycasting", s => s.EnableRaycasting, (s, v) => s.EnableRaycasting = v),
             Bool("Show Line of Sight", s => s.ShowLosLine ?? false, (s, v) => s.ShowLosLine = v,
@@ -1172,6 +1223,17 @@ internal static class SettingsSchema
                 "Open only a closed door that is on the way: within the range along the route's next legs (or straight ahead when not on a route).\nOff: every closed door within the range is opened.", when: s => s.OpenDoors),
             Bool("Auto-Unlock Doors", s => s.AutoUnlockDoors, (s, v) => s.AutoUnlockDoors = v,
                 "If a door is locked, try to use a lockpick from your Consumable Items list.", when: s => s.OpenDoors),
+            Spacer(HasNavUse),
+            Section("Use When Passing", HasNavUse),
+            Text("Objects", s => s.NavUseNames ?? string.Empty, (s, v) => s.NavUseNames = v.Trim(),
+                "While a nav route runs, an object with one of these names that the route passes is used once: the\n" +
+                "route stops, waits up to 4 s for the use, then goes on. The same object is used again only after a minute.\n" +
+                "Separate names with commas; a name must match the whole name (any case). Empty = off.\n" +
+                "For Crystalline dungeons' Crystals, levers and switches. In a dungeon, one behind a wall is left alone.",
+                hint: "Crystal, Lever") with { VisibleWhen = HasNavUse },
+            Float("Use Reach (yd)", s => s.NavUseReachYards ?? 5f, (s, v) => s.NavUseReachYards = Math.Clamp(v, 1f, 20f), 1f, 20f, 0.5f,
+                "How close a listed object must be (and about the same height) to be used. Default 5.",
+                when: s => HasNavUse(s) && !string.IsNullOrWhiteSpace(s.NavUseNames)),
             Spacer(),
             Section("Getting Back On Route"),
             Bool("Go To Closest Waypoint", s => s.NavResumeNearest, (s, v) => s.NavResumeNearest = v,
@@ -1237,6 +1299,14 @@ internal static class SettingsSchema
             Note("Outdoors only (in a dungeon the Dungeon Patrol hunts). Loading a route, stopping the macro or going\ninto a dungeon ends it. Needs RynthNav.",
                 when: s => s.OutdoorHuntRange.HasValue),
             Spacer(),
+            Section("Monster Locations", when: s => s.TrackMobLocations.HasValue),
+            Bool("Track Monster Locations", s => s.TrackMobLocations ?? false, (s, v) => s.TrackMobLocations = v,
+                "Remembers where each monster was first seen on this server (outdoors and in dungeons), in RynthAi's\n" +
+                "CreatureData folder, shared by your characters on the server. The World Map shows them under\n" +
+                "Show > Mobs, the Atlas lists them as Mob places, and /ra mobwhere <name> says where one was seen.\n" +
+                "Players, pets, NPCs, critters and props are left out. Default off.",
+                when: s => s.TrackMobLocations.HasValue),
+            Spacer(when: s => s.TrackMobLocations.HasValue),
             Section("Steering"),
             Float("Stop & Turn Angle", s => s.NavStopTurnAngle, (s, v) => s.NavStopTurnAngle = v, 1f, 90f, 1f,
                 "Stop forward motion and turn in place when heading error exceeds this."),
@@ -1298,6 +1368,12 @@ internal static class SettingsSchema
                 "Delay between BUFF / utility spell casts (not combat).\nLower = faster buff chains. 400ms is a good balance.\nBelow 200ms may cause fizzles or dropped casts on laggy servers."),
             Bool("Use Buff Items", s => s.UseBuffItems, (s, v) => s.UseBuffItems = v,
                 "Use Asheron's Benediction, Asheron's Lesser Benediction and Blackmoor's Favor\nfrom your pack whenever their buff isn't on you (they're never used up)."),
+            Bool("Buff with the best melee-defense wand", s => s.BuffWandPrefersDefense ?? false, (s, v) => s.BuffWandPrefersDefense = v,
+                "When buffing has to take a wand out, use the listed caster with the highest melee defense bonus\n" +
+                "(among those set to Buffs in Items, Use for, if any are carried)\n" +
+                "(the defense you keep while buffing or debuffing with it), then the usual order. A caster already\n" +
+                "in hand is used as it is. Off: the first listed caster. /ra buffwanddefense [on|off]",
+                when: s => s.BuffWandPrefersDefense.HasValue),
             Spacer(),
             Section("Protections (untick to skip)"),
             BuffToggles(ProtToggles),
@@ -1424,6 +1500,8 @@ internal static class SettingsSchema
                 "When salvaging an item, also add any under-full salvage bag of the same material to the salvage panel."),
             Bool("Salvage Without The Panel", s => s.SalvageWithoutPanel, (s, v) => s.SalvageWithoutPanel = v,
                 "Salvage (and combine bags) by sending the salvage request to the server directly:\nAC's salvage panel never opens. When a request changes nothing, that batch is tried once\nthrough the panel. Needs an engine with plugin API v82; otherwise the panel is used."),
+            Bool("Loot Salvage Without A UST", s => s.LootSalvageWithoutUst, (s, v) => s.LootSalvageWithoutUst = v,
+                "With no UST (salvaging tool) in your pack, still take items only a Salvage rule wants and keep them\nin the pack, for a character that salvages elsewhere. Off: they stay on the corpse."),
             Spacer(),
             Section("Salvage Timers (ms) - First / Fast"),
             Int("Open (First)", s => s.SalvageOpenDelayFirstMs, (s, v) => s.SalvageOpenDelayFirstMs = v, 0, 5000, 50),
@@ -1435,8 +1513,8 @@ internal static class SettingsSchema
             Int("Result (Fast)", s => s.SalvageResultDelayFastMs, (s, v) => s.SalvageResultDelayFastMs = v, 0, 2000, 25),
             Spacer(),
             Section("Giving And Trading"),
-            Int("Give Interval (ms)", s => s.GiveQueueIntervalMs, (s, v) => s.GiveQueueIntervalMs = v, 50, 2000, 50,
-                "Minimum delay between each item sent by /ra givea commands."),
+            Int("Give Interval (ms)", s => s.GiveQueueIntervalMs, (s, v) => s.GiveQueueIntervalMs = v, 0, 2000, 25,
+                "Smallest gap between two gives (/ub give, /ub ig, /ra give...). 0 = as fast as the server\ntakes them: each give goes as soon as the last one is answered."),
             Spacer(),
             Section("Item Info"),
             Bool("Describe Items When Selected", s => s.ItemInfoOnSelect, (s, v) => s.ItemInfoOnSelect = v,

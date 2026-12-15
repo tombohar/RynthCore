@@ -114,7 +114,7 @@ internal sealed class WorldMapView
 
     // Interaction.
     private bool _pressing, _pressMoved;
-    private int _hoverMark = -1, _hoverChar = -1;
+    private int _hoverMark = -1, _hoverChar = -1, _hoverMob = -1;
     private double _ctxNs, _ctxEw;
     private string _ctxName = "";
     private bool _openCtx;
@@ -125,6 +125,7 @@ internal sealed class WorldMapView
     private readonly List<(Vector2 Min, Vector2 Max)> _labelRects = new(128);
     private readonly List<(Vector2 Pos, int Index)> _drawn = new(256);
     private readonly List<(Vector2 Pos, int Index)> _drawnChars = new(16);
+    private readonly List<(Vector2 Pos, int Index)> _drawnMobs = new(256);
     private CharacterRow[] _chars = Array.Empty<CharacterRow>();
 
     public WorldMapView(bool mini)
@@ -213,11 +214,13 @@ internal sealed class WorldMapView
         dl.AddRectFilled(canvasMin, canvasMax, OceanBg);
         dl.PushClipRect(canvasMin, canvasMax, true);
         DrawTiles(dl, canvasMin, canvasMax);
-        _labelRects.Clear(); _drawn.Clear(); _drawnChars.Clear();
+        _labelRects.Clear(); _drawn.Clear(); _drawnChars.Clear(); _drawnMobs.Clear();
         if (WorldMapSettings.Grid) DrawGrid(dl, canvasMin, canvasMax, _phi != 0f);
         if (WorldMapSettings.Buildings) DrawVectors(dl, canvasMin, canvasMax);
         if (WorldMapSettings.Route) DrawRoute(dl, st, pl);
+        if (WorldMapSettings.Mobs) DrawMobs(dl, canvasMin, canvasMax);
         DrawMarkers(dl, canvasMin, canvasMax);
+        if (WorldMapSettings.Mobs) DrawMobLabels(dl);
         if (WorldMapSettings.Characters) DrawCharacters(dl, canvasMin, canvasMax);
         DrawHighlight(dl);
         DrawTarget(dl, st);
@@ -336,6 +339,90 @@ internal sealed class WorldMapView
             if (area < 0) Array.Reverse(_poly, 0, n);          // ImGui wants one winding; the flip of y makes it vary
             dl.AddConvexPolyFilled(ref _poly[0], n, BuildFill);
             for (int k = 0; k < n; k++) dl.AddLine(_poly[k], _poly[(k + 1) % n], BuildEdge, 1.2f);
+        }
+    }
+
+    // ── Mobs (RynthAi's monster location tracker, MobLocationSource) ─────
+    // Each hunt area: its hull (filled, outlined) when it's bigger than a few pixels, else a ring; a
+    // dot in the middle; the name when Names is on and there's room, or on hover. Colour by creature
+    // type (a fixed hue each) or by real level. Areas, hulls and colours are worked out off this
+    // thread or once a snapshot; a frame only projects.
+    private const float MobLabelFrom = 2.5f;
+    private readonly Vector2[] _mobPoly = new Vector2[MobLocationData.MaxSamples + 1];
+    private MobArea[] _mobAreas = Array.Empty<MobArea>();
+    private uint[] _mobFill = Array.Empty<uint>(), _mobLine = Array.Empty<uint>();
+    private long _mobColoursFor = -1;
+    private bool _mobColoursByLevel;
+
+    private MobArea? HoverMob() =>
+        _hoverMob >= 0 && _hoverMob < _mobAreas.Length && WorldMapSettings.Mobs ? _mobAreas[_hoverMob] : null;
+
+    private static string MobWhat(MobArea a) =>
+        (a.CreatureType > 0 ? MobLocationData.TypeName(a.CreatureType) : "monster")
+        + (a.Level > 0 ? ", level " + a.Level : "")
+        + ", seen " + a.Count + (a.Count == 1 ? " time" : " times");
+
+    private void DrawMobs(ImDrawListPtr dl, Vector2 canvasMin, Vector2 canvasMax)
+    {
+        UiSnapshot<MobMapSnapshot>? snap = UiSources.MobLocations.Current;
+        MobArea[] areas = snap?.Value.Areas ?? Array.Empty<MobArea>();
+        _mobAreas = areas;
+        if (areas.Length == 0) return;
+        bool byLevel = WorldMapSettings.MobColourByLevel;
+        long ver = snap!.Version;
+        if (ver != _mobColoursFor || byLevel != _mobColoursByLevel || _mobFill.Length != areas.Length)
+        {
+            _mobColoursFor = ver; _mobColoursByLevel = byLevel;
+            _mobFill = new uint[areas.Length]; _mobLine = new uint[areas.Length];
+            for (int i = 0; i < areas.Length; i++)
+            {
+                MobArea a = areas[i];
+                _mobFill[i] = RynthTheme.Argb(byLevel ? MobLocationData.LevelColour(a.Level, 0x38) : MobLocationData.TypeColour(a.CreatureType, 0x38));
+                _mobLine[i] = RynthTheme.Argb(byLevel ? MobLocationData.LevelColour(a.Level, 0xE6) : MobLocationData.TypeColour(a.CreatureType, 0xE6));
+            }
+        }
+        float s = _scale;
+        HashSet<int> hidden = WorldMapSettings.MobHiddenTypes;
+        for (int i = 0; i < areas.Length; i++)
+        {
+            MobArea a = areas[i];
+            if (hidden.Count > 0 && hidden.Contains(a.CreatureType > 0 ? a.CreatureType : 0)) continue;
+            Vector2 c = ProjectDeg(a.CNs, a.CEw);
+            float rad = (float)(a.Radius * 10.0 + 0.6) * s;              // cells -> px, with a sample's own spread
+            if (c.X < canvasMin.X - rad - 60 || c.X > canvasMax.X + rad + 60 || c.Y < canvasMin.Y - rad - 12 || c.Y > canvasMax.Y + rad + 12) continue;
+            bool hot = i == _hoverMob;
+            uint fill = _mobFill[i], line = _mobLine[i];
+            int n = a.Hull.Length;
+            if (n >= 3 && rad >= 6f)
+            {
+                for (int k = 0; k < n; k++) _mobPoly[k] = ProjectDeg(a.Hull[k].Ns, a.Hull[k].Ew);
+                float area2 = 0;
+                for (int k = 0; k < n; k++) { Vector2 p = _mobPoly[k], q = _mobPoly[(k + 1) % n]; area2 += p.X * q.Y - q.X * p.Y; }
+                if (area2 < 0) Array.Reverse(_mobPoly, 0, n);          // one winding for ImGui (the y flip turns it)
+                dl.AddConvexPolyFilled(ref _mobPoly[0], n, fill);
+                _mobPoly[n] = _mobPoly[0];
+                dl.AddPolyline(ref _mobPoly[0], n + 1, line, ImDrawFlags.None, hot ? 2.2f : 1.2f);
+            }
+            else if (rad >= 4f)
+            {
+                dl.AddCircleFilled(c, rad, fill);
+                dl.AddCircle(c, rad, line, 0, hot ? 2.2f : 1.2f);
+            }
+            dl.AddCircleFilled(c, hot ? 4f : 3f, LabelHalo);
+            dl.AddCircleFilled(c, hot ? 3f : 2.2f, line);
+            _drawnMobs.Add((c, i));
+        }
+    }
+
+    /// <summary>After the places: their labels win an overlap.</summary>
+    private void DrawMobLabels(ImDrawListPtr dl)
+    {
+        bool names = WorldMapSettings.MobNames && WorldMapSettings.Labels && _scale >= MobLabelFrom;
+        foreach (var (c, i) in _drawnMobs)
+        {
+            bool hot = i == _hoverMob;
+            if ((names || hot) && i < _mobAreas.Length && i < _mobLine.Length)
+                DrawLabel(dl, c, _mobAreas[i].Name, 3f, hot, _mobLine[i] | 0xFF000000u);
         }
     }
 
@@ -641,7 +728,7 @@ internal sealed class WorldMapView
         bool hovered = ImGuiNET.ImGui.IsItemHovered() && !blocked;
 
         // Nearest drawn character or place within reach, else the map point under the cursor.
-        _hoverMark = -1; _hoverChar = -1;
+        _hoverMark = -1; _hoverChar = -1; _hoverMob = -1;
         if (hovered || _pressing)
         {
             float best = 11f * 11f;
@@ -655,6 +742,13 @@ internal sealed class WorldMapView
                 float dd = Vector2.DistanceSquared(pos, mouse);
                 if (dd < best) { best = dd; _hoverMark = idx; _hoverChar = -1; }
             }
+            // A monster area only when no place or character is in reach: those keep their clicks.
+            if (_hoverMark < 0 && _hoverChar < 0)
+                foreach (var (pos, idx) in _drawnMobs)
+                {
+                    float dd = Vector2.DistanceSquared(pos, mouse);
+                    if (dd < best) { best = dd; _hoverMob = idx; }
+                }
         }
         HoverText = "";
         if (hovered)
@@ -665,6 +759,7 @@ internal sealed class WorldMapView
             string name = "";
             if (_hoverChar >= 0 && _hoverChar < _chars.Length) { name = _chars[_hoverChar].Name + " (character)"; hn = _chars[_hoverChar].MapNs; he = _chars[_hoverChar].MapEw; where = RynthNavStatus.Coord(hn, he); }
             else if (_hoverMark >= 0 && _marks != null && _hoverMark < _marks.Length) { Mark m = _marks[_hoverMark]; name = m.Name + " (" + m.Place.Type + ")"; hn = m.Place.Ns; he = m.Place.Ew; where = RynthNavStatus.Coord(hn, he); }
+            else if (HoverMob() is { } a) { name = a.Name + " (" + MobWhat(a) + ")"; hn = a.CNs; he = a.CEw; where = RynthNavStatus.Coord(hn, he); }
             HoverText = (name.Length > 0 ? name + "   " : "") + where + FromYou(pl, hn, he);
         }
 
@@ -719,6 +814,10 @@ internal sealed class WorldMapView
         {
             Mark m = _marks[_hoverMark];
             _ctxNs = m.Place.Ns; _ctxEw = m.Place.Ew; _ctxName = m.Name;
+        }
+        else if (HoverMob() is { } a)
+        {
+            _ctxNs = Math.Round(a.CNs, 2); _ctxEw = Math.Round(a.CEw, 2); _ctxName = a.Name;
         }
         else
         {

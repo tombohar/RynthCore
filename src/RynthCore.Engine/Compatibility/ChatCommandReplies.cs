@@ -130,8 +130,12 @@ internal static class ChatCommandReplies
     public const string HotkeyUsage =
         "Usage: /rc hotkey list | add <combo> <action or /command> | remove <combo> | enable|disable <combo> | actions | status | on|off";
 
-    /// <summary>The Classic dashboard look's tabs, in order (RynthAiDashboardState.SetClassicTab's index).</summary>
-    public static readonly string[] ClassicTabNames = { "main", "monsters", "gear", "buffs", "route", "loot", "meta", "tuning" };
+    /// <summary>
+    /// The Classic dashboard look's tabs, in order (RynthAiDashboardState.SetClassicTab's index). Keep in step with
+    /// RynthAiDashboardState.ClassicTabKeys (this file is also built into ChatCommandReplyTests, without it).
+    /// </summary>
+    public static readonly string[] ClassicTabNames =
+        { "options", "profiles", "vitals", "monsters", "items", "consumables", "buffs", "route", "meta", "loot", "advanced" };
 
     private static ChatVerb V(string name, string usage, Func<string, bool>? args, params string[] aliases) =>
         new(name, aliases, usage, args);
@@ -152,7 +156,7 @@ internal static class ChatCommandReplies
     {
         V("vendor", "Usage: /rc vendor list | info | status | buy <id|sel> [n] | sell <id|sel> [id ...]", null),
         V("imgui", "Usage: /rc imgui on|off|fonttest|diag", Words("", "on", "off", "fonttest", "diag")),
-        V("ui", "Usage: /rc ui list | open|close|popout|redock|snap <Panel> | channels | retailvitals [on|off] | retailtoolbar [on|off] | retailspellbar [on|off|status] | lootwindow [on|off] | retailloot [on|off] | barsize [0-10|+|-|status] | barrows [1-6|+|-] | baricons [2-30|none|+|-]", null),
+        V("ui", "Usage: /rc ui list | open|close|popout|redock|snap <Panel> | channels | retailvitals [on|off] | retailtoolbar [on|off] | retailspellbar [on|off|status] | retailindicators [on|off|status] | lootwindow [on|off] | retailloot [on|off] | barsize [0-10|+|-|status] | barrows [1-6|+|-] | baricons [2-30|none|+|-]", null),
         V("chathold", "Usage: /rc chathold [on|off|status]", Words("", "on", "off", "status")),
         V("discord", "Usage: /rc discord [on|off|status|window|test [route]|resume [route]]", null),
         V("plates", PlatesUsage, null, "nameplates"),
@@ -198,6 +202,8 @@ internal static class ChatCommandReplies
         V("characters", "Usage: /rc characters (opens or closes RynthNet's Characters window)", NoArgs, "chars"),
         V("itemcount", "Usage: /rc itemcount (opens or closes the Item Count panel)", NoArgs, "itemhud"),
         V("itemtool", "Usage: /rc itemtool (opens or closes the Item Tool panel: chest looter and Quick give)", NoArgs),
+        V("lootitems", "Usage: /rc lootitems [rules | looting | why | inventory | items | sorting | all | selling] (the Loot & Items window)",
+            Words("", "rules", "why", "inventory", "sorting", "all", "selling")),
         V("resetbar", "Usage: /rc resetbar (moves the RynthCore bar back to the top-left corner)", NoArgs, "barreset"),
         V("actionstate", "Usage: /rc actionstate (the client's item-action gates)", NoArgs, "actions"),
         V("unlockactions", "Usage: /rc unlockactions (opens the client's item-action gates now)", NoArgs, "unlock"),

@@ -5,7 +5,7 @@
 //  search. Rows are the Settings schema's (UI/Data/SettingsData.cs) on
 //  SettingsRows' copy of the settings, so a change here is the same change
 //  the Settings panel makes and saves the same way. Toggles, numbers, choices,
-//  section headers and notes are drawn retail (gems, number boxes, drop-downs,
+//  section headers and notes are drawn the Classic way (toggle lights, number boxes, drop-downs,
 //  header bars); the few special rows (buttons, hotkeys, colours, the server
 //  picker, status lines) use the Settings panel's own drawing.
 //  AC's render thread only.
@@ -24,9 +24,7 @@ namespace RynthCore.Engine.ImGuiBackend.Panels.Classic;
 
 internal sealed class ClassicTuningTab : IClassicTab
 {
-    public string Name => "Tuning";
-
-    private const float ListH = 440;
+    public string Name => "Advanced";   // the Tuning tab until 2026-12-05
 
     private readonly SettingsRows _rows = new();
     private readonly Dictionary<SettingRow, ClassicSettings.NumberRow> _numbers = new();
@@ -79,7 +77,7 @@ internal sealed class ClassicTuningTab : IClassicTab
         y += rowH + Px(6);
 
         // ── The rows: a scrolling area with a gold scrollbar ──
-        float listH = Px(ListH);
+        float listH = Math.Max(Px(60), BodyBottom - y);   // the rest of the window
         ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(o.X, y));
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.ChildBg, 0u);
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.ScrollbarBg, RynthTheme.Argb(0x80000000));
@@ -88,7 +86,9 @@ internal sealed class ClassicTuningTab : IClassicTab
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.ScrollbarGrabActive, Gold);
         ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.ScrollbarSize, Px(12));
         ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
-        bool visible = ImGuiNET.ImGui.BeginChild("##ct_rows", new Vector2(w, listH), ImGuiChildFlags.None, ImGuiWindowFlags.None);
+        // Ctrl+wheel is the text size (ClassicDashboard): the rows don't also scroll.
+        bool visible = ImGuiNET.ImGui.BeginChild("##ct_rows", new Vector2(w, listH), ImGuiChildFlags.None,
+            ImGuiNET.ImGui.GetIO().KeyCtrl ? ImGuiWindowFlags.NoScrollWithMouse : ImGuiWindowFlags.None);
         ImGuiNET.ImGui.PopStyleVar(2);
         ImGuiNET.ImGui.PopStyleColor(5);
         bool busy = false;
@@ -149,7 +149,7 @@ internal sealed class ClassicTuningTab : IClassicTab
         float h = Px(17);
         var dl = ImGuiNET.ImGui.GetWindowDrawList();
         FieldFrame(dl, pos, pos + new Vector2(w, h));
-        ImFontPtr f = Font();
+        ImFontPtr f = Font(false, 10);
         ImGuiNET.ImGui.PushFont(f);
         ImGuiNET.ImGui.SetWindowFontScale(Px(10) / f.FontSize);
         float fs = ImGuiNET.ImGui.GetFontSize();

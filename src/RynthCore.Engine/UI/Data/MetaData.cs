@@ -238,7 +238,7 @@ internal static unsafe class MetaCommands
     }
 
     /// <summary>The commands that change the meta's rules or file (RynthAi writes the file after each).</summary>
-    public static bool IsRuleEdit(string op) => op is "add_rule" or "update_rule" or "delete_rule" or "move_up" or "move_down"
+    public static bool IsRuleEdit(string op) => op is "add_rule" or "update_rule" or "delete_rule" or "move_up" or "move_down" or "move_rule"
         or "duplicate_rule" or "set_rule_enabled" or "set_source" or "save_file";
 
     public static void Simple(string op, int index = -1, string value = "", string path = "")

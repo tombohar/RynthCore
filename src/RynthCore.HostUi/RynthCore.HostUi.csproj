@@ -82,7 +82,6 @@
     <Compile Include="..\RynthCore.Engine\UI\Data\SettingsData.cs" Link="Engine\SettingsData.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\SettingsSchema.cs" Link="Engine\SettingsSchema.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\DamageData.cs" Link="Engine\DamageData.cs" />
-    <Compile Include="..\Shared\MonsterRuleMatch.cs" Link="Shared\MonsterRuleMatch.cs" />   <!-- DamageData uses it (since 2026.12.9.3) -->
     <Compile Include="..\RynthCore.Engine\UI\Data\RynthNavData.cs" Link="Engine\RynthNavData.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\RynthSortData.cs" Link="Engine\RynthSortData.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\DamageRowStats.cs" Link="Engine\DamageRowStats.cs" />
@@ -94,7 +93,8 @@
     <Compile Include="..\RynthCore.Engine\UI\Data\MetaStateClock.cs" Link="Engine\MetaStateClock.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\LootEditData.cs" Link="Engine\LootEditData.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\ItemsData.cs" Link="Engine\ItemsData.cs" />
-    <Compile Include="..\RynthCore.Engine\UI\Panels\MonstersPanel.Data.cs" Link="Engine\MonstersPanel.Data.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MonsterPayload.cs" Link="Engine\MonsterPayload.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MonsterRule.cs" Link="Engine\MonsterRule.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Panels\ItemsPanel.Data.cs" Link="Engine\ItemsPanel.Data.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\DefaultSpellShapes.cs" Link="Engine\DefaultSpellShapes.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\NavmeshView.cs" Link="Engine\NavmeshView.cs" />
@@ -121,6 +121,8 @@
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\OracleSkillsEmbed.cs" Link="Engine\OracleSkillsEmbed.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\ShownLatch.cs" Link="Engine\ShownLatch.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\TrainingCosts.cs" Link="Engine\TrainingCosts.cs" />
+    <Compile Include="..\RynthCore.Engine\Compatibility\ChatCommandReplies.cs" Link="Engine\ChatCommandReplies.cs" />   <!-- /rc replies and their usage lines, as in game -->
+    <Compile Include="..\RynthCore.Engine\UI\Data\SenseModel.cs" Link="Engine\SenseModel.cs" />   <!-- pure; ChatCommandReplies names its usage line -->
     <Compile Include="..\RynthCore.Engine\Compatibility\PlayerProgressHooks.cs" Link="Engine\PlayerProgressHooks.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\ProgressionData.cs" Link="Engine\ProgressionData.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\EnlRowConverters.cs" Link="Engine\EnlRowConverters.cs" />
@@ -143,7 +145,6 @@
     <Compile Include="..\RynthCore.Engine\UI\InventoryTitleLayout.cs" Link="Engine\InventoryTitleLayout.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\VendorBuyMath.cs" Link="Engine\VendorBuyMath.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\PlayerPicks.cs" Link="Engine\PlayerPicks.cs" />
-    <Compile Include="..\RynthCore.Engine\UI\Data\ItemSpellText.cs" Link="Engine\ItemSpellText.cs" />
     <Compile Include="..\RynthCore.Engine\Net\IdRequester.cs" Link="Engine\IdRequester.cs" />
     <!-- Item Count (its lists are item_huds.txt per character, as in the engine; the counts are InventoryModel's view)
          and Item Tool (RynthAi's chest looter and Quick give, through its exports). -->
@@ -161,6 +162,32 @@
     <Compile Include="..\RynthCore.Engine\UI\Data\LuaData.cs" Link="Engine\LuaData.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\LuaLiveReload.cs" Link="Engine\LuaLiveReload.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\CodeEditor.cs" Link="Engine\CodeEditor.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\DamageFace.Shapes.cs" Link="Engine\DamageFace.Shapes.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\DamageFace.WeaponsUsed.cs" Link="Engine\DamageFace.WeaponsUsed.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\DamageFace.Full.cs" Link="Engine\DamageFace.Full.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\DamageFace.Hosted.cs" Link="Engine\DamageFace.Hosted.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\DamageFace.Simple.cs" Link="Engine\DamageFace.Simple.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\DamageCommands.Rules.cs" Link="Engine\DamageCommands.Rules.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MonsterSpellDefs.cs" Link="Engine\MonsterSpellDefs.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\CastsPerKill.cs" Link="Engine\CastsPerKill.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\HeldOrder.cs" Link="Engine\HeldOrder.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\MetaFace.cs" Link="Engine\MetaFace.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\MetaFace.Editor.cs" Link="Engine\MetaFace.Editor.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\MetaFace.List.cs" Link="Engine\MetaFace.List.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\MetaFace.RuleWindow.cs" Link="Engine\MetaFace.RuleWindow.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\MetaFace.Schedule.cs" Link="Engine\MetaFace.Schedule.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MetaRowText.cs" Link="Engine\MetaRowText.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MetaLocation.cs" Link="Engine\MetaLocation.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\CombatItems.cs" Link="Engine\CombatItems.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\DamageRows.cs" Link="Engine\DamageRows.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MonsterColumns.cs" Link="Engine\MonsterColumns.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MonsterDecision.cs" Link="Engine\MonsterDecision.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MonsterFullView.cs" Link="Engine\MonsterFullView.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MonsterInherit.cs" Link="Engine\MonsterInherit.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MonsterRuleLogic.cs" Link="Engine\MonsterRuleLogic.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MonsterSimpleView.cs" Link="Engine\MonsterSimpleView.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\DamageWeaponUse.cs" Link="Engine\DamageWeaponUse.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MonsterShapes.cs" Link="Engine\MonsterShapes.cs" />
     <!-- What only exists inside acclient: headless stand-ins in Shims\ (the project folder's own files). -->
   </ItemGroup>
 

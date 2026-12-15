@@ -32,6 +32,8 @@ internal static class Program
         RowTextActions();
         SaveIndicator();
         EmbedLoadedMarker();
+        ClassicRuleDraft();
+        ClassicRuleNumbers();
 
         Console.WriteLine();
         Console.WriteLine(_failed == 0 ? $"PASS ({_checks} checks)" : $"FAIL: {_failed} of {_checks} checks");
@@ -536,6 +538,143 @@ internal static class Program
         Eq(Lines(MetaRowText.ActionLines(all, ctx)), "0:/a | 0:→ Default | 0:Return from call", "DoAll: one line per action, nested DoAll flattened");
         Eq(ActLine(all, ctx), "/a  ·  → Default  ·  Return from call", "compact: joined by a dot");
         Eq(ActLine(Act(4), ctx), "do all (nothing)", "an empty DoAll says so");
+    }
+
+
+    // ── The Classic look's Meta Rule window (2026-12-11) ──────────────────
+
+    private static void ClassicRuleDraft()
+    {
+        Case("classic rule draft");
+        var rule = new MetaRuleDto { State = "Hunt", Condition = 5, ConditionData = "5", Action = 1, ActionData = "/say full", Name = "packs", Enabled = false };
+        MetaRuleDraft d = MetaRuleDraft.Of(rule, 3);
+        Eq(d.Changed, false, "a draft of a rule starts unchanged");
+        Eq(d.Index, 3, "it knows where the rule is");
+        d.ConditionData = " 6 ";
+        Eq(d.Changed, true, "typing changes it");
+        MetaRuleDto built = d.Build();
+        Eq(built.ConditionData, "6", "values are trimmed");
+        Eq(built.Name, "packs", "the rule's name is kept");
+        Eq(built.Enabled, false, "on/off is kept");
+        Eq(rule.ConditionData, "5", "the rule itself is untouched");
+
+        d.State = "   ";
+        Eq(d.Build().State, "Default", "a blank state is Default");
+        d.State = "a{b";
+        True(d.StateProblem() != null, "braces are refused");
+        d.State = "Hunt";
+        Eq(d.StateProblem(), null, "a plain state is fine");
+
+        // Plain -> All keeps the old condition as the first part; back to plain drops the parts.
+        d.SetCondition(MetaRuleEdit.All);
+        Eq(d.Children.Count, 1, "the old condition is the first part");
+        Eq(d.Children[0].Condition, 5, "...with its kind");
+        Eq(d.Children[0].ConditionData, "6", "...and its value");
+        Eq(d.Build().ConditionData, "", "an All has no value of its own");
+        d.SetCondition(MetaRuleEdit.Any);
+        Eq(d.Children.Count, 1, "All -> Any keeps the parts");
+        d.Children.Add(new MetaRuleDto { Condition = 7 });
+        d.SetCondition(MetaRuleEdit.Not);
+        Eq(d.Children.Count, 1, "Not of several parts: one part");
+        Eq(d.Children[0].Condition, MetaRuleEdit.All, "...an All of them");
+        Eq(d.Children[0].Children.Count, 2, "...holding both");
+        d.SetCondition(6);
+        Eq(d.Children.Count, 0, "back to plain: the parts go");
+        Eq(d.Build().Children.Count, 0, "and none are sent");
+
+        // Composite rules opened here keep their parts.
+        var all = new MetaRuleDto { State = "Default", Condition = MetaRuleEdit.All, Action = MetaRuleEdit.DoAll };
+        all.Children.Add(new MetaRuleDto { Condition = 4, ConditionData = "hi" });
+        all.ActionChildren.Add(new MetaRuleDto { Action = 1, ActionData = "/a" });
+        all.ActionChildren.Add(new MetaRuleDto { Action = 2, ActionData = "Next" });
+        MetaRuleDraft c = MetaRuleDraft.Of(all, 0);
+        Eq(c.Changed, false, "an All rule opens unchanged");
+        Eq(c.Build().Children.Count, 1, "its parts are sent back as they were");
+        Eq(c.Build().ActionChildren.Count, 2, "its steps too");
+        c.SetAction(1);
+        Eq(c.Build().ActionChildren.Count, 0, "a plain action drops the steps");
+        c.SetAction(MetaRuleEdit.DoAll);
+        Eq(c.ActionChildren.Count, 1, "plain -> All: the old action is the first step");
+
+        // Kinds with nothing to type send no value.
+        MetaRuleDraft n = MetaRuleDraft.Of(rule, 0);
+        n.SetAction(MetaRuleEdit.NoAction);
+        Eq(n.Build().ActionData, "", "None sends no text");
+        n.SetCondition(1);
+        Eq(n.Build().ConditionData, "", "Always sends no value");
+
+        MetaRuleDraft fresh = MetaRuleDraft.New("Combat");
+        Eq(fresh.IsNew, true, "a new draft");
+        Eq(fresh.Changed, true, "a new rule can always be added");
+        Eq(fresh.Build().State, "Combat", "in the state given");
+        Eq(fresh.Build().Condition, MetaRuleDraft.Always, "Always");
+        Eq(fresh.Build().Action, MetaRuleEdit.NoAction, "doing nothing until an action is picked");
+        Eq(MetaRuleDraft.New("").Build().State, "Default", "no state: Default");
+    }
+
+    private static void ClassicRuleNumbers()
+    {
+        Case("classic rule N / N2");
+        // Pack Slots <= 5: one number, no text.
+        MetaRuleDraft p = MetaRuleDraft.Of(new MetaRuleDto { State = "Hunt", Condition = 5, ConditionData = "5", Action = 1, ActionData = "/a" }, 0);
+        Eq(p.Numbers?.NLabel, "Slots", "Pack Slots has N");
+        Eq(p.NumberText(false), "5", "N is its value");
+        Eq(p.NumberText(true), "", "no N2");
+        p.StepNumber(false, 1);
+        Eq(p.Build().ConditionData, "6", "+ steps it up");
+        p.StepNumber(false, -10);
+        Eq(p.Build().ConditionData, "0", "never under 0");
+        p.SetNumber(false, "abc");
+        Eq(p.Build().ConditionData, "0", "a typed word is left out");
+        p.SetNumber(false, "12");
+        Eq(p.Build().ConditionData, "12", "a typed number goes in");
+
+        // Monster Priority Count Within Dist: count,distance.
+        MetaRuleDraft m = MetaRuleDraft.Of(new MetaRuleDto { Condition = 13, ConditionData = "1,20" }, 0);
+        Eq(m.NumberText(false), "1", "N is the count");
+        Eq(m.NumberText(true), "20", "N2 the distance");
+        m.StepNumber(true, 1);
+        Eq(m.Build().ConditionData, "1,21", "N2 + steps the distance");
+
+        // Monster Name Count Within Dist: name regex,distance,count; a comma in the regex is fine.
+        MetaRuleDraft n = MetaRuleDraft.Of(new MetaRuleDto { Condition = 12, ConditionData = "Drudge (Sneaker|Slinker),{1,2},15,3" }, 0);
+        Eq(n.ConditionText, "Drudge (Sneaker|Slinker),{1,2}", "the text box shows the regex, commas and all");
+        Eq(n.NumberText(false), "3", "N the count (last)");
+        Eq(n.NumberText(true), "15", "N2 the distance");
+        n.ConditionText = "Olthoi";
+        Eq(n.Build().ConditionData, "Olthoi,15,3", "typing the name keeps the numbers");
+
+        // Item count: name,count.
+        MetaRuleDraft i = MetaRuleDraft.Of(new MetaRuleDto { Condition = 10, ConditionData = "Mana Stone,5" }, 0);
+        Eq(i.ConditionText, "Mana Stone", "the item name");
+        i.StepNumber(false, -1);
+        Eq(i.Build().ConditionData, "Mana Stone,4", "N - on the count");
+
+        // A value that doesn't read as numbers stays one typed value.
+        MetaRuleDraft x = MetaRuleDraft.Of(new MetaRuleDto { Condition = 5, ConditionData = "$slots" }, 0);
+        Eq(x.Numbers, null, "no numbers for an odd value");
+        Eq(x.ConditionText, "$slots", "the text box has all of it");
+
+        // Switching: N and N2 carry over (MossTank keeps them), the text too.
+        MetaRuleDraft s1 = MetaRuleDraft.Of(new MetaRuleDto { Condition = 13, ConditionData = "2,30" }, 0);
+        s1.SetCondition(12);
+        Eq(s1.Build().ConditionData, ",30,2", "count and distance carried to the name count");
+        s1.ConditionText = "Tusker";
+        Eq(s1.Build().ConditionData, "Tusker,30,2", "then the name typed");
+        s1.SetCondition(15);
+        Eq(s1.Build().ConditionData, "2", "No Monsters Within Dist takes N");
+        s1.SetCondition(4);
+        Eq(s1.Build().ConditionData, "", "a text-only condition: no text carried from numbers");
+        MetaRuleDraft s2 = MetaRuleDraft.Of(new MetaRuleDto { Condition = 4, ConditionData = "You have entered" }, 0);
+        s2.SetCondition(26);
+        Eq(s2.Build().ConditionData, "You have entered", "text to text keeps the text");
+        s2.SetCondition(1);
+        Eq(s2.Build().ConditionData, "", "Always has no value");
+
+        // Minutes take decimals.
+        MetaRuleDraft k = MetaRuleDraft.Of(new MetaRuleDto { Condition = MetaRuleEdit.NoKillsWithinMinutes, ConditionData = "2.5" }, 0);
+        k.StepNumber(false, 1);
+        Eq(k.Build().ConditionData, "3.5", "minutes step by one and keep the half");
     }
 
 

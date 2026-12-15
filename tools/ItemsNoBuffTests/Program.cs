@@ -72,6 +72,37 @@ namespace ItemsNoBuffTests
             var attr = entryType.GetProperty("NoBuff", All)!.GetCustomAttribute<System.Text.Json.Serialization.JsonPropertyNameAttribute>();
             Check(attr?.Name == "noBuff", "the wire name is noBuff");
 
+            // --- "Use for" on caster rows (RynthAi from 2026-11-29: "UseFor" sent for caster rows only)
+            string? UseFor(object e) => (string?)entryType.GetProperty("UseFor", All)!.GetValue(e);
+            bool ShowsUse(object e) => (bool)entryType.GetProperty("ShowsUseFor", All)!.GetValue(e)!;
+            const string withUse = "{\"Weapons\":[" +
+                "{\"Id\":11,\"Name\":\"Silver Wand\",\"Action\":\"Weapon\",\"Element\":\"Fire\",\"Kind\":\"War Magic\",\"noBuff\":false,\"UseFor\":\"Buffs\"}," +
+                "{\"Id\":12,\"Name\":\"Ebony Staff\",\"Action\":\"Weapon\",\"Element\":\"Nether\",\"Kind\":\"Void Magic\",\"noBuff\":false,\"UseFor\":\"Any\"}," +
+                "{\"Id\":13,\"Name\":\"Sword\",\"Action\":\"Weapon\",\"Element\":\"Slash\",\"Kind\":\"Melee\",\"noBuff\":false}," +
+                "{\"Id\":14,\"Name\":\"Kite Shield\",\"Action\":\"Shield\",\"Element\":\"Shield\",\"Kind\":\"Shield\",\"noBuff\":false,\"UseFor\":\"Any\"}]}";
+            object pu = JsonSerializer.Deserialize(withUse, info)!;
+            var wu = Weapons(pu);
+            Check(UseFor(wu[0]) == "Buffs" && UseFor(wu[1]) == "Any" && UseFor(wu[2]) == null, "useFor is read per entry (RynthAi's PascalCase UseFor)");
+            Check(ShowsUse(wu[0]) && ShowsUse(wu[1]), "caster rows: the Use for picker");
+            Check(!ShowsUse(wu[2]), "a melee row (no field): no picker");
+            Check(!ShowsUse(wu[3]), "a shield row: no picker even with a value");
+            entryType.GetProperty("UseFor", All)!.SetValue(wu[1], "Debuffs");   // what the faces' pick does
+            string useBack = JsonSerializer.Serialize(pu, info);
+            Check(Regex.IsMatch(useBack, "\"id\":12,[^}]*\"useFor\":\"Debuffs\""), "the pick goes back as useFor: " + useBack);
+            Check(Regex.IsMatch(useBack, "\"id\":11,[^}]*\"useFor\":\"Buffs\""), "an untouched caster round-trips its value");
+            Check(!Regex.IsMatch(useBack, "\"id\":13,[^}]*useFor"), "a row without the field writes none back (RynthAi keeps its saved value)");
+            Check(!oldBack.Contains("useFor") && !useBack.Contains("ShowsUseFor"), "an older RynthAi's save carries no useFor; ShowsUseFor is face-only");
+            var useAttr = entryType.GetProperty("UseFor", All)!.GetCustomAttribute<System.Text.Json.Serialization.JsonPropertyNameAttribute>();
+            Check(useAttr?.Name == "useFor", "the wire name is useFor (RynthAi reads it case-insensitively)");
+
+            // The choices and their index (ItemsCommands)
+            Type cmds = engine.GetType("RynthCore.Engine.UI.Data.ItemsCommands", throwOnError: true)!;
+            var choices = (string[])cmds.GetField("UseForChoices", All)!.GetValue(null)!;
+            int Index(string? s) => (int)cmds.GetMethod("UseForIndex", All)!.Invoke(null, new object?[] { s })!;
+            Check(string.Join(",", choices) == "Any,Buffs,Debuffs", "the choices are Any, Buffs, Debuffs (RynthAi's values)");
+            Check(Index("Buffs") == 1 && Index("debuffs") == 2 && Index("Any") == 0, "the index of each (any case)");
+            Check(Index(null) == 0 && Index("Heals") == 0, "anything else shows as Any");
+
             Console.WriteLine(_fails == 0 ? $"All {_asserts} checks passed." : $"{_fails} of {_asserts} checks FAILED.");
             return _fails == 0 ? 0 : 1;
         }

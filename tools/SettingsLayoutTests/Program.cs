@@ -56,6 +56,7 @@ namespace SettingsLayoutTests
             NavmeshViewRows();
             ComboSearch();
             Search();
+            LootItems();
             return Finish();
         }
 
@@ -369,7 +370,7 @@ namespace SettingsLayoutTests
             {
                 "Misc//Auto Cram",                                              // the same switch as Inventory > Packs > Enable Autocram
                 "Display/Text Size (in-game panels)/Damage",                    // the Damage panel's row, labelled Monsters since 2026-12-04
-                "Recharge/Helper Settings (%) — NOT WIRED YET/Heal Others",    // inert sliders: hidden until they do something
+                "Recharge/Helper Settings (%) — NOT WIRED YET/Heal Others",    // the old sliders: Heal Others section since 2026-12-14
                 "Recharge/Helper Settings (%) — NOT WIRED YET/Re-stam Others",
                 "Recharge/Helper Settings (%) — NOT WIRED YET/Infuse Others",
             };
@@ -383,6 +384,8 @@ namespace SettingsLayoutTests
                     if (key == "Misc//Auto Cram") Check(now != null && RowOf(now) is { } r && Label(r) == "Enable Autocram", $"{key} -> Enable Autocram (got {now})");
                     else if (key == "Display/Text Size (in-game panels)/Damage")
                         Check(now == "Interface/Text Size (in-game panels)/Monsters", $"{key} -> the Monsters (Damage panel) text size row (got {now})");
+                    else if (key.EndsWith("/Heal Others", StringComparison.Ordinal))
+                        Check(now == "Recharge/Heal Others - fellowship members (%)/Heal Others", $"{key} -> the Heal Others switch (got {now})");
                     else Check(now == null, $"{key}: its row is gone, so the pin leads nowhere (got {now})");
                     continue;
                 }
@@ -459,7 +462,8 @@ namespace SettingsLayoutTests
             })
                 Check(Where(label) == key, $"{label} is at {key} (got {Where(label) ?? "nothing"})");
             Check(Where("Auto Cram") == null, "the duplicate Auto Cram row is gone (Inventory > Packs > Enable Autocram stays)");
-            Check(Where("Heal Others") == null, "the inert Helper sliders are hidden");
+            foreach (string label in new[] { "Heal Others", "Heal Others At", "Re-stam Others At", "Infuse Others At", "Infuse Only Over Own Mana", "Heal Others Range (m)" })
+                Check(Where(label) == "Recharge/Heal Others - fellowship members (%)/" + label, $"{label} is in the Heal Others section (got {Where(label) ?? "nothing"})");
         }
 
         // The Settings dropdown search (SettingsRows.ComboMatch / FirstComboMatch).
@@ -478,6 +482,55 @@ namespace SettingsLayoutTests
             Check(First(gems, "lifestone") == 1, "Enter picks the first match");
             Check(First(gems, "gem") == 0, "Enter picks the first of several matches, in list order");
             Check(First(gems, "nothing like it") == -1, "no match: Enter picks nothing");
+        }
+
+        // The Loot & Items window's list (UI/Data/LootItemsEntries.cs): the words /rc lootitems takes, and
+        // that the settings entries still find their rows after a Settings regroup.
+        private static void LootItems()
+        {
+            Type entries = _engine.GetType("RynthCore.Engine.UI.Data.LootItemsEntries", throwOnError: true)!;
+            object[] all = ((IEnumerable)entries.GetField("All", All)!.GetValue(null)!).Cast<object>().ToArray();
+            string Of(object e, string name) => (string)e.GetType().GetProperty(name)!.GetValue(e)!;
+            Check(string.Join(",", all.Select(e => Of(e, "Word"))) == "rules,looting,why,inventory,items,sorting,all,selling",
+                "Loot & Items lists its eight entries in order");
+            int Clamp(int i) => (int)entries.GetMethod("Clamp", All)!.Invoke(null, new object[] { i })!;
+            Check(Clamp(-1) == 0 && Clamp(all.Length) == 0 && Clamp(7) == 7, "a saved entry out of range is the first");
+            (bool Ok, string Entry) Parse(string word)
+            {
+                object?[] a = { word, null };
+                bool ok = (bool)entries.GetMethod("TryParse", All)!.Invoke(null, a)!;
+                return (ok, a[1]!.ToString()!);
+            }
+            Check(Parse("Why") == (true, "Why") && Parse("all") == (true, "AllCharacters") && Parse("selling") == (true, "Selling"),
+                "/rc lootitems words, any case");
+            Check(!Parse("nothing").Ok && !Parse("").Ok, "an unknown word is refused");
+            var groups = ((IEnumerable)entries.GetMethod("SellingGroups", All)!.Invoke(null, null)!).Cast<System.Runtime.CompilerServices.ITuple>().ToList();
+            Check(groups.Count == 4, $"Selling & salvage finds all four groups of Settings rows (got {groups.Count}: a Settings section was renamed?)");
+            var labels = groups.SelectMany(g => ((IEnumerable)g[1]!).Cast<object>()).Select(Label).ToList();
+            Check(labels.Contains("Sell") && labels.Contains("Salvage Without The Panel") && labels.Contains("Salvage Click"),
+                "...with selling, salvage and its timers");
+
+            // Every setting on the Looting, Inventory and Vendoring tabs is in exactly one settings entry.
+            Type kinds = _engine.GetType("RynthCore.Engine.UI.Data.LootItemsEntry", throwOnError: true)!;
+            List<string> Shown(string entry) => ((IEnumerable)entries.GetMethod("Rows", All)!
+                    .Invoke(null, new[] { Enum.Parse(kinds, entry) })!).Cast<object>()
+                .Where(r => r.GetType().GetProperty("Kind")!.GetValue(r)!.ToString() is not ("Section" or "Spacer"))
+                .Select(Label).ToList();
+            List<string> looting = Shown("Looting"), items = Shown("ItemSettings"), selling = Shown("Selling");
+            Check(looting.Contains("Enable Looting") && looting.Contains("Corpse Timeout") && looting.Contains("Recover My Corpse"),
+                "Looting settings has the Looting tab");
+            Check(items.Contains("Enable Autostack") && items.Contains("Give Interval (ms)") && items.Contains("Describe Items When Selected")
+                  && !items.Contains("Salvage Click"), "Item settings has the Inventory tab, less salvage");
+            Type schema = _engine.GetType("RynthCore.Engine.UI.Data.SettingsSchema", throwOnError: true)!;
+            var tabs = ((IEnumerable)(schema.GetField("Tabs", All)?.GetValue(null) ?? schema.GetProperty("Tabs", All)!.GetValue(null))!)
+                .Cast<object>();
+            int inSettings = tabs
+                .Where(t => t.GetType().GetProperty("Name")!.GetValue(t)!.ToString() is "Looting" or "Inventory" or "Vendoring")
+                .SelectMany(t => ((IEnumerable)t.GetType().GetProperty("Rows")!.GetValue(t)!).Cast<object>())
+                .Count(r => r.GetType().GetProperty("Kind")!.GetValue(r)!.ToString() is not ("Section" or "Spacer"));
+            Check(looting.Count + items.Count + selling.Count == inSettings,
+                $"...and nothing on those three tabs is missing or twice ({looting.Count}+{items.Count}+{selling.Count} of {inSettings})");
+            Check(Shown("Rules").Count == 0, "the other entries have no rows");
         }
 
         private static int Finish()

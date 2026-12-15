@@ -110,4 +110,11 @@ namespace RynthCore.Engine.ImGuiBackend
         public static bool TryGetItem(uint icon, uint underlay, uint overlay, uint effects, uint itemType, out System.IntPtr texture)
             => global::RynthCore.HostUi.HostIcons.TryGetItem(icon, underlay, overlay, effects, itemType, out texture);
     }
+
+    /// <summary>Script windows' labels in the world: none in RynthHost (the client draws the world; a link client
+    /// gets shapes through draw3d, not these labels).</summary>
+    internal static class ScriptWorldLabels
+    {
+        public static void Publish(global::RynthCore.Engine.UI.ScriptWindows.DisplayList[] lists) { }
+    }
 }

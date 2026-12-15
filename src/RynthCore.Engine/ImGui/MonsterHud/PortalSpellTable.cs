@@ -19,7 +19,10 @@
 //
 //  Only debuffs are kept (non-beneficial enchantments, ~1,500 of ~6,300),
 //  plus every spell's icon id (script windows draw spell icons) and name
-//  (the Inventory panel's item tooltips and the Skills panel's buff lists).
+//  (the Inventory panel's item tooltips and the Skills panel's buff lists),
+//  and one entry per buff family (the categories of beneficial enchantments:
+//  the Classic Buffs tab's Extra Buff Spells and Blacklisted Buff Families,
+//  2026-12-12).
 //  The dat reader is a minimal port of the on-demand reader in
 //  RynthSuite/Shared/RynthCore.TerrainData/DatDatabase.cs (header at 0x140,
 //  B-tree search by id, block chain whose first dword is the next block).
@@ -48,10 +51,24 @@ internal sealed class DebuffSpell
     public bool IsDot => (Flags & 0x10000) != 0;
 }
 
+/// <summary>
+/// One buff family from the client's spell table: a category of beneficial enchantments (ACE's
+/// SpellCategory, RynthAi's spell family). Named after its self-cast spell without the level.
+/// </summary>
+internal sealed class BuffFamily
+{
+    public uint Family;
+    /// <summary>"Strength Self", "Blade Bane", "Alchemy Mastery Self".</summary>
+    public string Name = "";
+    /// <summary>The family's weakest self-cast spell (else its weakest spell): what an Extra Buff Spell stores.</summary>
+    public uint SpellId;
+    public uint Icon;
+}
+
 internal static class PortalSpellTable
 {
     private const uint SpellTableFileId = 0x0E00000E;
-    private const uint FlagBeneficial = 0x4;
+    private const uint FlagBeneficial = 0x4, FlagSelfTargeted = 0x8;
     private const uint MetaEnchantment = 1, MetaPortalSummon = 7, MetaFellowEnchantment = 12;
 
     private sealed class Table
@@ -62,6 +79,11 @@ internal static class PortalSpellTable
         public readonly Dictionary<uint, uint> IconById = new();
         /// <summary>Every spell's name, for item tooltips (Inventory panel) and buff lists (Skills panel).</summary>
         public readonly Dictionary<uint, string> NameById = new();
+        /// <summary>Beneficial enchantments' family (category), by spell id.</summary>
+        public readonly Dictionary<uint, uint> BuffFamilyOfSpell = new();
+        public readonly Dictionary<uint, BuffFamily> BuffFamilyById = new();
+        /// <summary>Every buff family, sorted by name.</summary>
+        public BuffFamily[] BuffFamilies = Array.Empty<BuffFamily>();
     }
 
     private static readonly object Sync = new();
@@ -115,6 +137,39 @@ internal static class PortalSpellTable
         name = string.Empty;
         return false;
     }
+
+    /// <summary>Every buff family, sorted by name; empty until the table is loaded. Any thread.</summary>
+    public static IReadOnlyList<BuffFamily> BuffFamilies => _table?.BuffFamilies ?? Array.Empty<BuffFamily>();
+
+    /// <summary>A buff family by its id (category). Any thread.</summary>
+    public static bool TryGetBuffFamily(uint family, out BuffFamily buffFamily)
+    {
+        Table? t = _table;
+        if (t != null && t.BuffFamilyById.TryGetValue(family, out BuffFamily? f)) { buffFamily = f; return true; }
+        buffFamily = null!;
+        return false;
+    }
+
+    /// <summary>A beneficial enchantment's family (category); 0 for any other spell or before the load. Any thread.</summary>
+    public static uint BuffFamilyOf(uint spellId)
+    {
+        Table? t = _table;
+        return t != null && t.BuffFamilyOfSpell.TryGetValue(spellId, out uint f) ? f : 0;
+    }
+
+    /// <summary>A spell name without its level: "Strength Self VI" -> "Strength Self", "Incantation of Blade Bane" -> "Blade Bane".</summary>
+    public static string StripLevel(string name)
+    {
+        string n = (name ?? "").Trim();
+        if (n.StartsWith("Incantation of ", StringComparison.OrdinalIgnoreCase)) n = n.Substring("Incantation of ".Length);
+        if (n.StartsWith("Aura of ", StringComparison.OrdinalIgnoreCase)) n = n.Substring("Aura of ".Length);
+        if (n.EndsWith(" Incantation", StringComparison.OrdinalIgnoreCase)) n = n.Substring(0, n.Length - " Incantation".Length);
+        foreach (string s in LevelSuffixes)
+            if (n.EndsWith(s, StringComparison.Ordinal)) { n = n.Substring(0, n.Length - s.Length); break; }
+        return n.Trim();
+    }
+
+    private static readonly string[] LevelSuffixes = { " VIII", " VII", " VI", " IV", " V", " III", " II", " I" };
 
     /// <summary>
     /// A debuff by its exact name. Several spells can share a name (monster
@@ -173,6 +228,8 @@ internal static class PortalSpellTable
     private static Table Parse(byte[] raw, out int total)
     {
         var t = new Table();
+        // Each buff family's representative: a self-cast spell over any other, then the weakest.
+        var reps = new Dictionary<uint, (uint Id, string Name, uint Icon, bool Self, uint Power)>();
         var r = new SpanReader(raw);
         r.U32();                         // file id
         total = r.U16();
@@ -207,12 +264,33 @@ internal static class PortalSpellTable
 
             if (icon != 0) t.IconById[id] = icon;
             if (name.Length > 0) t.NameById[id] = name;
+            if (meta == MetaEnchantment && (flags & FlagBeneficial) != 0 && name.Length > 0 && category != 0)
+            {
+                t.BuffFamilyOfSpell[id] = category;
+                bool self = (flags & FlagSelfTargeted) != 0;
+                if (!reps.TryGetValue(category, out var rep) || (self && !rep.Self) || (self == rep.Self && power < rep.Power))
+                    reps[category] = (id, name, icon, self, power);
+            }
             if (meta != MetaEnchantment || (flags & FlagBeneficial) != 0 || name.Length == 0) continue;
             var s = new DebuffSpell { Id = id, Name = name, Category = category, Power = power, Flags = flags, Duration = duration };
             t.ById[id] = s;
             if (!t.ByName.TryGetValue(name, out DebuffSpell? prev) || Better(s, prev))
                 t.ByName[name] = s;
         }
+        var families = new List<BuffFamily>(reps.Count);
+        foreach (var (category, rep) in reps)
+        {
+            var f = new BuffFamily { Family = category, Name = StripLevel(rep.Name), SpellId = rep.Id, Icon = rep.Icon };
+            if (f.Name.Length == 0) f.Name = rep.Name;
+            t.BuffFamilyById[category] = f;
+            families.Add(f);
+        }
+        families.Sort((a, b) =>
+        {
+            int c = string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+            return c != 0 ? c : a.Family.CompareTo(b.Family);
+        });
+        t.BuffFamilies = families.ToArray();
         return t;
     }
 

@@ -1115,10 +1115,20 @@ internal struct RynthCoreAPI
     /// or only failed rolls). Any thread. Requires API v100+.</summary>
     public IntPtr GetCreatureAttributesFn;
 
+    // ── v102: movement at a fraction of full speed (Compatibility\CommandInterpreterHooks.SetMotionSpeed) ──
+
+    /// <summary>v102: <c>int SetMotionSpeed(uint motion, int enabled, float speed, int hold)</c>: starts (1) or stops (0) a
+    /// movement motion (the SetMotion ids: turn right 0x6500000D, turn left 0x6500000E, walk forward 0x45000005, walk
+    /// back 0x45000006, sidestep right 0x6500000F, sidestep left 0x65000010) at <c>speed</c>, 0 to 1 of full (1.0 is
+    /// what SetMotion does). Called again while held it changes the speed. <c>hold</c> 0 = AC's own choice, 1 walk,
+    /// 2 run. Done on AC's game thread before its tick. Returns 1 queued or done, 0 not available, -1 a bad motion or
+    /// speed. Any thread. Requires API v102+.</summary>
+    public IntPtr SetMotionSpeedFn;
+
     /// <summary>Function pointer: int GetClientDataFolder(byte* buffer, int length)
     /// The folder holding the client's .dat files, UTF-8 and NUL-terminated in buffer (cut to fit); returns the
     /// bytes the whole path needs (without the NUL), 0 when unknown. The engine answers acclient.exe's folder.
-    /// Any thread. Requires API v102+.</summary>
+    /// Any thread. Requires API v103+.</summary>
     public IntPtr GetClientDataFolderFn;
 }
 
@@ -1166,9 +1176,6 @@ internal enum WebPanelCode
 {
     Queued = 1, AlreadyClosed = 0, BadArgs = -1, UrlNotAllowed = -2, NoGameWindow = -3,
     Unavailable = -4, ShuttingDown = -5, StaleHandle = -6, RuntimeMissing = -7, CreateFailed = -8, ProcessFailed = -9,
-    // 2026-12-05: the game is in exclusive full screen, where a window over it minimises the game. With
-    // FallbackToBrowser the engine opened the page in the system browser instead (OpenedInBrowser says so).
-    FullScreen = -10,
 }
 
 /// <summary>v94 WebPanelStateNative.Status values. Append only.</summary>
@@ -2058,6 +2065,7 @@ internal unsafe delegate int GetPlayerPickCallbackDelegate(uint* objectId, uint*
 internal unsafe delegate int GetCreatureAttributesCallbackDelegate(uint objectId, uint* values, uint* enchantBits);
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal delegate int SetMotionSpeedCallbackDelegate(uint motion, int enabled, float speed, int hold);
 internal unsafe delegate int GetClientDataFolderCallbackDelegate(byte* buffer, int length);
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

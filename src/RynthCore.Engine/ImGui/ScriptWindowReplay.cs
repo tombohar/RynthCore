@@ -25,7 +25,19 @@
 //      pixel), so a bad id never throws.
 //    - Sizes and offsets in ops are logical at UI scale 1: multiplied by
 //      S = EngineFrameController.FontScale here (the sign is kept, so 0 = auto
-//      and -1 = fill still work).
+//      and -1 = fill still work), and by the window's text size
+//      (ImGuiFonts.StepRatio, 2026-11-25): its text is drawn from a bigger baked
+//      font, so offsets, widths and the canvas grow with it, and a script's
+//      measurements (UiGetInfo's normal-size metrics) stay right at any size.
+//
+//    - Op level 5 (2026-11-26): canvases, item overlays and canvas groups go through one walker
+//      (DrawCanvasOps) with a transform per scope (origin, units per canvas unit, alpha, a colour
+//      blend), so an animation moves, scales or fades a whole group. Front-layer overlays wait in a
+//      fixed array and draw just before their window ends (only on a normal close). Drag sources
+//      and drop targets: Begin/End from the block, EndDragDropSource only after a true Begin. A
+//      payload carries the owner's DragToken; a drop with any other is ignored. Animations are
+//      evaluated from the time (one dictionary lookup each); their pushes on a widget (Alpha, a style
+//      colour) are counted in the scope, so an exception still pops them.
 //
 //  Measurements (Phase 0): replay cost per frame and the input -> reaction
 //  latency are logged every ~10 s while a script window is open
@@ -33,12 +45,14 @@
 // ============================================================================
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using ImGuiNET;
+using RynthCore.Engine.Plugins;
 using RynthCore.Engine.UI;
 using RynthCore.Engine.UI.ScriptWindows;
 
@@ -47,8 +61,15 @@ namespace RynthCore.Engine.ImGuiBackend;
 internal static unsafe class ScriptWindowReplay
 {
     private const byte ScopeRoot = 0, ScopeChild = 1, ScopeTree = 2;
+    // Op level 3 (2026-11-25)
+    // (7 was the canvas's scope until op level 5: a canvas now draws through DrawCanvasOps, without one.)
+    private const byte ScopeTable = 3, ScopeTabBar = 4, ScopeTabItem = 5, ScopeDisabled = 6;
+    // Op level 4 (2026-11-26)
+    private const byte ScopeTooltip = 8, ScopePopup = 9, ScopeCombo = 10, ScopeMenu = 11;
+    // Op level 5 (2026-11-26): a drag source's payload and preview (ImGui's drag tooltip).
+    private const byte ScopeDragSource = 12;
 
-    /// <summary>One open scope: the root body, a Child or an open TreeNode.</summary>
+    /// <summary>One open scope: the root body, a Child, an open TreeNode, or (op level 3) a table, tab bar, tab, disabled block or canvas.</summary>
     private struct Scope
     {
         public byte Kind;
@@ -58,7 +79,74 @@ internal static unsafe class ScriptWindowReplay
         public int End;
         public int Ids;
         public int Colors;
+        /// <summary>PushStyleVars and PushFonts open in this scope (op level 3).</summary>
+        public int Vars, Fonts;
+        /// <summary>A table's key (its sort comes back as an Int event on it) and its op's index.</summary>
+        public uint Key;
+        public int Op;
+        /// <summary>Op level 5, window-like scopes: the front overlays from here on are this window's.</summary>
+        public int DeferBase;
     }
+
+    /// <summary>
+    /// Op level 5: how a canvas-like scope maps canvas units to the screen: O + p * F (F = the UI scale
+    /// times K, the animations' scale), an alpha multiplier and a colour blend for everything in it, and
+    /// its frame rectangle in canvas units (the canvas, the overlay's item, the group's rectangle).
+    /// </summary>
+    private struct Xform
+    {
+        public Vector2 O;
+        public float F, K, Alpha;
+        public uint BlendCol;
+        public float BlendT;
+        public Vector2 FrameMin, FrameMax;
+
+        public readonly Vector2 Map(float u, float v) => O + new Vector2(u, v) * F;
+        public readonly Vector2 Unmap(Vector2 p) => (p - O) / F;
+    }
+
+    /// <summary>Op level 5: what an op's animations do this frame.</summary>
+    private struct AnimFx
+    {
+        public float Alpha, Scale, Dy, Angle, Progress;
+        public uint BlendCol;
+        public float BlendT;
+        public ushort StyleColor;
+    }
+
+    /// <summary>A front-layer overlay (op level 5) waiting for its window's end: its op and its item's rectangle.</summary>
+    private struct Deferred
+    {
+        public int Op;
+        public Vector2 Min, Max;
+    }
+
+    private const int MaxDeferred = 32;
+    private static readonly Deferred[] DeferredOverlays = new Deferred[MaxDeferred];
+    private static int _deferredCount;
+    /// <summary>True while an exception or the budget unwinds the scopes: front overlays are dropped, not drawn.</summary>
+    private static bool _unwinding;
+    private static DisplayList? _replayList;
+    private static byte* _replayPool;
+    private static float _replayScale = 1f;
+    private static double _now;
+    private static bool _motion = true;
+    /// <summary>A polygon's points on screen (AC thread; at most MaxShapePoints).</summary>
+    private static readonly Vector2[] PointBuf = new Vector2[DisplayListParser.MaxShapePoints];
+    /// <summary>A drag payload as ImGui gets it: the owner's token, the window hash, the source key, the data.</summary>
+    private static readonly byte[] DragBuf = GC.AllocateArray<byte>(12 + DisplayListParser.MaxDragData, pinned: true);
+
+    /// <summary>The fonts PushFont names (ScriptFont), as the engine's baked faces.</summary>
+    private static readonly UiFont[] ScriptFonts =
+    {
+        UiFont.Ui9, UiFont.Ui10, UiFont.Ui11, UiFont.Ui14, UiFont.UiBold11, UiFont.UiBold14,
+        UiFont.Mono10, UiFont.Narrow10, UiFont.NarrowBold11, UiFont.Ui18,
+    };
+
+    // The window and frame being replayed (CloseScope reports a table's sort on them).
+    private static ScriptWindow? _replayWindow;
+    private static int _replayFrame;
+    private static ReplayOp[]? _replayOps;
 
     // AC thread only. Root + at most MaxDepth nested blocks.
     private static readonly Scope[] Scopes = new Scope[DisplayListParser.MaxDepth + 1];
@@ -147,17 +235,28 @@ internal static unsafe class ScriptWindowReplay
         ReplayOp[] ops = list.Ops;
         float s = EngineFrameController.FontScale;
         if (!(s > 0f) || !float.IsFinite(s)) s = 1f;
+        s *= ImGuiFonts.StepRatio(UiFont.Ui11);   // the window's text size (the face pushed Ui11 at it)
         uint ack = list.AckSeq;
         ScriptLocals locals = w.Locals;
         ScriptEventQueue events = w.Owner.Events;
+        _replayWindow = w;
+        _replayFrame = frame;
+        _replayOps = ops;
+        _replayList = list;
+        _replayScale = s;
+        _now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+        _motion = EngineSettings.ScriptWindowMotion;
+        _deferredCount = 0;
+        _unwinding = false;
         int visited = 0;
         int open = 0;   // scopes whose closing calls are still owed
 
         fixed (byte* pool = list.Pool)
         {
+            _replayPool = pool;
             try
             {
-                Scopes[0] = new Scope { Kind = ScopeRoot, End = n };
+                Scopes[0] = new Scope { Kind = ScopeRoot, End = n, DeferBase = 0 };
                 open = 1;
                 int i = 0;
                 while (open > 0)
@@ -176,7 +275,8 @@ internal static unsafe class ScriptWindowReplay
                     if (sc.Skip)
                     {
                         if (op.Code == ScriptOp.CollapsingHeader) sc.Skip = false;
-                        else if (op.Code is not (ScriptOp.PushID or ScriptOp.PopID or ScriptOp.PushStyleColor or ScriptOp.PopStyleColor))
+                        else if (op.Code is not (ScriptOp.PushID or ScriptOp.PopID or ScriptOp.PushStyleColor or ScriptOp.PopStyleColor
+                                 or ScriptOp.PushStyleVar or ScriptOp.PopStyleVar or ScriptOp.PushFont or ScriptOp.PopFont))
                         {
                             // IDs and colours still run, so the ID stack after the next header is right.
                             i = op.EndIndex;
@@ -186,6 +286,29 @@ internal static unsafe class ScriptWindowReplay
 
                     int next = i + 1;
                     byte* str = op.Str >= 0 ? pool + op.Str : null;
+                    // Op level 5: a widget's animations (alpha, a style colour, a ProgressBar's fraction),
+                    // pushed in this scope so an exception still pops them. Drawn content (a canvas, an
+                    // overlay) takes its animations as a transform in its case below.
+                    int fxVars = 0, fxColors = 0;
+                    float fxProgress = float.NaN;
+                    if (op.AnimCount > 0 && op.Code is not (ScriptOp.Canvas or ScriptOp.ItemOverlay))
+                    {
+                        AnimFx fx = EvalAnims(list, ref op);
+                        if (fx.Alpha < 0.999f)
+                        {
+                            ImGuiNative.igPushStyleVar_Float(ImGuiStyleVar.Alpha, ImGuiNative.igGetStyle()->Alpha * fx.Alpha);
+                            sc.Vars++;
+                            fxVars = 1;
+                        }
+                        if (fx.BlendT > 0f && fx.StyleColor != AnimSpec.NoStyleColor)
+                        {
+                            Vector4 cur = *ImGuiNative.igGetStyleColorVec4((ImGuiCol)fx.StyleColor);
+                            ImGuiNative.igPushStyleColor_Vec4((ImGuiCol)fx.StyleColor, Vector4.Lerp(cur, Rgba(fx.BlendCol), fx.BlendT));
+                            sc.Colors++;
+                            fxColors = 1;
+                        }
+                        fxProgress = fx.Progress;
+                    }
                     switch (op.Code)
                     {
                         // ── Text ──────────────────────────────────────────
@@ -323,7 +446,7 @@ internal static unsafe class ScriptWindowReplay
                                 w.NoteInput(events.Click(w.Hash, op.Key), frame);
                             break;
                         case ScriptOp.ProgressBar:
-                            ImGuiNative.igProgressBar(op.A, new Vector2(op.B * s, op.C * s), op.Str2 >= 0 ? pool + op.Str2 : null);
+                            ImGuiNative.igProgressBar(float.IsNaN(fxProgress) ? op.A : fxProgress, new Vector2(op.B * s, op.C * s), op.Str2 >= 0 ? pool + op.Str2 : null);
                             break;
 
                         // ── Icons and number inputs (op level 2) ──────────
@@ -458,7 +581,7 @@ internal static unsafe class ScriptWindowReplay
                             ImGuiChildFlags childFlags = op.Flag != 0 ? ImGuiChildFlags.Borders : ImGuiChildFlags.None;
                             bool visible = ImGuiNative.igBeginChild_Str(str, new Vector2(op.A * s, op.B * s), childFlags, (ImGuiWindowFlags)op.Flags) != 0;
                             if (visible && open < Scopes.Length)
-                                Scopes[open++] = new Scope { Kind = ScopeChild, End = op.EndIndex };
+                                Scopes[open++] = new Scope { Kind = ScopeChild, End = op.EndIndex, DeferBase = _deferredCount };
                             else
                             {
                                 ImGuiNative.igEndChild();   // always paired, drawn or not
@@ -474,6 +597,7 @@ internal static unsafe class ScriptWindowReplay
                             ImGuiNative.igSetNextItemOpen(op.Flag != 0 ? (byte)1 : (byte)0, ImGuiCond.Once);
                             byte live = ImGuiNative.igTreeNodeEx_Str(str, (ImGuiTreeNodeFlags)op.Flags);
                             ReportOpen(w, ref op, live, frame);
+                            if (op.Item != 0) ReportItem(w, ref op, frame);   // the node, before its children
                             if (live != 0 && op.Flag != 0 && open < Scopes.Length)
                                 Scopes[open++] = new Scope { Kind = ScopeTree, End = op.EndIndex };
                             else
@@ -494,6 +618,277 @@ internal static unsafe class ScriptWindowReplay
                             if (live == 0 && op.Flag != 0) sc.Skip = true;
                             break;
                         }
+
+                        // ── Op level 3: widgets, style, fonts ────────────
+                        case ScriptOp.RadioButton:
+                            if (ImGuiNative.igRadioButton_Bool(str, op.Flag) != 0)
+                                w.NoteInput(events.Click(w.Hash, op.Key), frame);
+                            break;
+                        case ScriptOp.Plot:
+                        {
+                            float* values = (float*)(pool + op.I0);
+                            byte* overlay = op.Str2 >= 0 ? pool + op.Str2 : null;
+                            var size = new Vector2(op.C * s, op.D * s);
+                            if (op.Flag == 0)
+                                ImGuiNative.igPlotLines_FloatPtr(str, values, op.I1, 0, overlay, op.A, op.B, size, sizeof(float));
+                            else
+                                ImGuiNative.igPlotHistogram_FloatPtr(str, values, op.I1, 0, overlay, op.A, op.B, size, sizeof(float));
+                            break;
+                        }
+                        case ScriptOp.PushStyleVar:
+                        {
+                            float k = DisplayListParser.StyleVarScales(op.Aux) ? s : 1f;
+                            if (op.Flag != 0) ImGuiNative.igPushStyleVar_Vec2((ImGuiStyleVar)op.Aux, new Vector2(op.A * k, op.B * k));
+                            else ImGuiNative.igPushStyleVar_Float((ImGuiStyleVar)op.Aux, op.A * k);
+                            sc.Vars++;
+                            break;
+                        }
+                        case ScriptOp.PopStyleVar:
+                        {
+                            int count = Math.Min((int)op.Aux, sc.Vars);
+                            if (count > 0)
+                            {
+                                sc.Vars -= count;
+                                ImGuiNative.igPopStyleVar(count);
+                            }
+                            break;
+                        }
+                        case ScriptOp.PushFont:
+                            ImGuiNative.igPushFont(ImGuiFonts.Get(ScriptFonts[op.Aux]).NativePtr);
+                            sc.Fonts++;
+                            break;
+                        case ScriptOp.PopFont:
+                            for (int k = Math.Min((int)op.Aux, sc.Fonts); k > 0; k--)
+                            {
+                                sc.Fonts--;
+                                ImGuiNative.igPopFont();
+                            }
+                            break;
+                        case ScriptOp.SetNextItemWidth:
+                            ImGuiNative.igSetNextItemWidth(op.A * s);
+                            break;
+
+                        // ── Op level 3: blocks ────────────────────────────
+                        case ScriptOp.Disabled:
+                            ImGuiNative.igBeginDisabled(op.Flag);
+                            if (open < Scopes.Length) Scopes[open++] = new Scope { Kind = ScopeDisabled, End = op.EndIndex };
+                            else
+                            {
+                                ImGuiNative.igEndDisabled();
+                                next = op.EndIndex;
+                            }
+                            break;
+                        case ScriptOp.Canvas:
+                        {
+                            Vector2 origin;
+                            ImGuiNative.igGetCursorScreenPos(&origin);
+                            var size = new Vector2(op.A * s, op.B * s);
+                            ImGuiNative.igDummy(size);   // the canvas takes its room in the layout
+                            if (op.Key != 0 && op.Flag != 0) ReportCanvas(w, ref op, origin, s, frame);   // op level 4
+                            next = op.EndIndex;
+                            ImDrawList* dl = ImGuiNative.igGetWindowDrawList();
+                            if (dl == null || op.EndIndex == i + 1) break;
+                            // Op level 5: the shapes go through the walker; the canvas's animations move what is
+                            // in it about its centre (the clip stays the canvas's rectangle).
+                            var x = new Xform { O = origin, F = s, K = 1f, Alpha = 1f, FrameMin = Vector2.Zero, FrameMax = new Vector2(op.A, op.B) };
+                            if (op.AnimCount > 0) ApplyFx(ref x, new Vector2(op.A, op.B) * 0.5f, EvalAnims(list, ref op));
+                            ImGuiNative.ImDrawList_PushClipRect(dl, origin, origin + size, 1);
+                            try { DrawCanvasOps(dl, ops, i + 1, op.EndIndex, in x, 0, ref visited, budget, ref over); }
+                            finally { ImGuiNative.ImDrawList_PopClipRect(dl); }
+                            break;
+                        }
+
+                        // ── Op level 5: drawing on an item, input, drag and drop ──
+                        case ScriptOp.InvisibleButton:
+                            if (ImGuiNative.igInvisibleButton(str, new Vector2(op.A * s, op.B * s), (ImGuiButtonFlags)op.Flags) != 0)
+                                w.NoteInput(events.Click(w.Hash, op.Key), frame);
+                            break;
+                        case ScriptOp.ItemOverlay:
+                        {
+                            next = op.EndIndex;
+                            if (op.EndIndex == i + 1 || ImGuiNative.igIsItemVisible() == 0) break;   // nothing to draw, or scrolled away
+                            Vector2 min, max;
+                            ImGuiNative.igGetItemRectMin(&min);
+                            ImGuiNative.igGetItemRectMax(&max);
+                            if (op.Aux == 1 && _deferredCount < MaxDeferred)
+                            {
+                                // Front: over everything in this window, drawn just before it ends.
+                                DeferredOverlays[_deferredCount++] = new Deferred { Op = i, Min = min, Max = max };
+                                break;
+                            }
+                            DrawOverlay(ops, i, min, max, ref visited, budget, ref over);
+                            break;
+                        }
+                        case ScriptOp.DragSource:
+                        {
+                            // An item without an ID (an image, a canvas) gets ImGui's ID from its rectangle.
+                            var flags = (ImGuiDragDropFlags)op.Flags | ImGuiDragDropFlags.SourceAllowNullID;
+                            if ((op.Aux & 1) == 0) flags |= ImGuiDragDropFlags.SourceNoPreviewTooltip;
+                            byte active = ImGuiNative.igBeginDragDropSource(flags);
+                            ReportDrag(w, ref op, active, frame);
+                            if (active != 0 && open < Scopes.Length)
+                                Scopes[open++] = new Scope { Kind = ScopeDragSource, End = op.EndIndex, Key = op.Key, DeferBase = _deferredCount };
+                            else
+                            {
+                                if (active != 0) ImGuiNative.igEndDragDropSource();   // EndDragDropSource only after a true Begin
+                                next = op.EndIndex;
+                            }
+                            break;
+                        }
+                        case ScriptOp.DragPayload:
+                            if (sc.Kind == ScopeDragSource) SetPayload(w, sc.Key, ref op, pool);
+                            break;
+                        case ScriptOp.DropTarget:
+                            next = op.EndIndex;
+                            if (op.Flag == 0) ReplayDropTarget(ops, i, null, ref visited);   // a rectangle target is only ever in a canvas
+                            break;
+                        case ScriptOp.Table:
+                        {
+                            byte visible = ImGuiNative.igBeginTable(str, op.I0, (ImGuiTableFlags)op.Flags, new Vector2(op.A * s, op.B * s), op.C * s);
+                            if (visible != 0 && open < Scopes.Length)
+                                Scopes[open++] = new Scope { Kind = ScopeTable, End = op.EndIndex, Key = op.Key, Op = i };
+                            else
+                            {
+                                if (visible != 0) ImGuiNative.igEndTable();   // EndTable only after a true BeginTable
+                                next = op.EndIndex;
+                            }
+                            break;
+                        }
+                        case ScriptOp.TableSetupColumn:
+                        {
+                            // A fixed width is pixels (scaled); a stretch weight isn't.
+                            float width = (op.Flags & (uint)ImGuiTableColumnFlags.WidthStretch) != 0 ? op.A : op.A * s;
+                            ImGuiNative.igTableSetupColumn(str, (ImGuiTableColumnFlags)op.Flags, width, 0);
+                            break;
+                        }
+                        case ScriptOp.TableHeadersRow:
+                            ImGuiNative.igTableHeadersRow();
+                            break;
+                        case ScriptOp.TableNextRow:
+                            ImGuiNative.igTableNextRow(ImGuiTableRowFlags.None, op.A * s);
+                            break;
+                        case ScriptOp.TableNextColumn:
+                            ImGuiNative.igTableNextColumn();
+                            break;
+                        case ScriptOp.TableSetColumnIndex:
+                            ImGuiNative.igTableSetColumnIndex(op.I0);
+                            break;
+                        case ScriptOp.TabBar:
+                        {
+                            byte visible = ImGuiNative.igBeginTabBar(str, (ImGuiTabBarFlags)op.Flags);
+                            if (visible != 0 && open < Scopes.Length)
+                                Scopes[open++] = new Scope { Kind = ScopeTabBar, End = op.EndIndex };
+                            else
+                            {
+                                if (visible != 0) ImGuiNative.igEndTabBar();
+                                next = op.EndIndex;
+                            }
+                            break;
+                        }
+                        case ScriptOp.TabItem:
+                        {
+                            // As TreeNode: the selected tab is ImGui's; one just picked (recorded unselected) draws
+                            // empty until the next list, which records its content.
+                            byte live = ImGuiNative.igBeginTabItem(str, null, (ImGuiTabItemFlags)op.Flags);
+                            ReportOpen(w, ref op, live, frame);
+                            if (op.Item != 0) ReportItem(w, ref op, frame);   // the tab, before its content
+                            if (live != 0 && op.Flag != 0 && open < Scopes.Length)
+                                Scopes[open++] = new Scope { Kind = ScopeTabItem, End = op.EndIndex };
+                            else
+                            {
+                                if (live != 0) ImGuiNative.igEndTabItem();
+                                next = op.EndIndex;
+                            }
+                            break;
+                        }
+
+                        // ── Op level 4: tooltips ──────────────────────────
+                        case ScriptOp.ItemTooltip:
+                        {
+                            // 0: the item before it, while hovered (BeginItemTooltip); 1: now (BeginTooltip).
+                            byte shown = op.Flag == 0 ? ImGuiNative.igBeginItemTooltip() : ImGuiNative.igBeginTooltip();
+                            if (shown != 0 && open < Scopes.Length)
+                                Scopes[open++] = new Scope { Kind = ScopeTooltip, End = op.EndIndex, DeferBase = _deferredCount };
+                            else
+                            {
+                                if (shown != 0) ImGuiNative.igEndTooltip();   // EndTooltip only after a true Begin
+                                next = op.EndIndex;
+                            }
+                            break;
+                        }
+
+                        // ── Op level 4: popups, combos, menus ─────────────
+                        case ScriptOp.Popup:
+                        {
+                            // OpenPopup from the script: once per new request number, right here at the
+                            // popup's own ID level (ImGui's rule for OpenPopup).
+                            if (op.I0 != 0 && locals.TakePopupRequest(op.Key, (ushort)op.I0, close: false))
+                                ImGuiNative.igOpenPopup_Str(str, ImGuiPopupFlags.None);
+                            byte shown = (PopupKind)op.Aux switch
+                            {
+                                PopupKind.ContextItem => ImGuiNative.igBeginPopupContextItem(str, (ImGuiPopupFlags)op.Flags),
+                                PopupKind.ContextWindow => ImGuiNative.igBeginPopupContextWindow(str, (ImGuiPopupFlags)op.Flags),
+                                PopupKind.Plain => ImGuiNative.igBeginPopup(str, (ImGuiWindowFlags)op.Flags),
+                                _ => ImGuiNative.igBeginPopupModal(str, null, (ImGuiWindowFlags)op.Flags),
+                            };
+                            ReportOpen(w, ref op, shown, frame);
+                            // CloseCurrentPopup from the script: the popup closes (it still ends this frame).
+                            if (shown != 0 && op.I1 != 0 && locals.TakePopupRequest(op.Key, (ushort)op.I1, close: true))
+                                ImGuiNative.igCloseCurrentPopup();
+                            if (shown != 0 && open < Scopes.Length)
+                                Scopes[open++] = new Scope { Kind = ScopePopup, End = op.EndIndex, DeferBase = _deferredCount };
+                            else
+                            {
+                                if (shown != 0) ImGuiNative.igEndPopup();   // EndPopup only after a true Begin
+                                next = op.EndIndex;
+                            }
+                            break;
+                        }
+                        case ScriptOp.Combo2:
+                        {
+                            byte shown = ImGuiNative.igBeginCombo(str, op.Str2 >= 0 ? pool + op.Str2 : null, (ImGuiComboFlags)op.Flags);
+                            if (op.Item != 0) ReportItem(w, ref op, frame);   // the combo, before its list
+                            if (shown != 0 && open < Scopes.Length)
+                                Scopes[open++] = new Scope { Kind = ScopeCombo, End = op.EndIndex, DeferBase = _deferredCount };
+                            else
+                            {
+                                if (shown != 0) ImGuiNative.igEndCombo();
+                                next = op.EndIndex;
+                            }
+                            break;
+                        }
+                        case ScriptOp.Menu:
+                        {
+                            byte shown = ImGuiNative.igBeginMenu(str, op.Flag);
+                            if (op.Item != 0) ReportItem(w, ref op, frame);   // the menu's entry, before its items
+                            if (shown != 0 && open < Scopes.Length)
+                                Scopes[open++] = new Scope { Kind = ScopeMenu, End = op.EndIndex, DeferBase = _deferredCount };
+                            else
+                            {
+                                if (shown != 0) ImGuiNative.igEndMenu();
+                                next = op.EndIndex;
+                            }
+                            break;
+                        }
+                        case ScriptOp.MenuItem:
+                            if (ImGuiNative.igMenuItem_Bool(str, op.Str2 >= 0 ? pool + op.Str2 : null, op.Flag, (byte)op.Aux) != 0)
+                                w.NoteInput(events.Click(w.Hash, op.Key), frame);
+                            break;
+                    }
+                    // Op level 4: the item's hover and clicks, right after it (a header that opens a
+                    // block reported itself before its children).
+                    if (op.Item != 0 && op.Code is not (ScriptOp.TreeNode or ScriptOp.TabItem or ScriptOp.Combo2 or ScriptOp.Menu))
+                        ReportItem(w, ref op, frame);
+                    // Op level 5: the widget's animation pushes end with it.
+                    if (fxColors > 0)
+                    {
+                        sc.Colors -= fxColors;
+                        ImGuiNative.igPopStyleColor(fxColors);
+                    }
+                    if (fxVars > 0)
+                    {
+                        sc.Vars -= fxVars;
+                        ImGuiNative.igPopStyleVar(fxVars);
                     }
                     i = next;
                 }
@@ -501,12 +896,17 @@ internal static unsafe class ScriptWindowReplay
             finally
             {
                 // Normal end: nothing is open. Over budget or an exception: close every open scope
-                // (colours, IDs, TreePop, EndChild) so ImGui's stacks stay balanced.
+                // (colours, IDs, TreePop, EndChild) so ImGui's stacks stay balanced; front overlays
+                // still waiting are dropped, not drawn.
+                _unwinding = open > 0;
                 while (open > 0)
                 {
                     open--;
                     CloseScope(ref Scopes[open]);
                 }
+                _unwinding = false;
+                _deferredCount = 0;
+                _replayPool = null;
             }
         }
         return visited;
@@ -536,11 +936,31 @@ internal static unsafe class ScriptWindowReplay
 
     private static void CloseScope(ref Scope sc)
     {
+        // Op level 5: a window's front overlays, just before it ends (its draw list is still the current
+        // one), over everything in it; an unwind drops them.
+        if (sc.Kind is ScopeRoot or ScopeChild or ScopeTooltip or ScopePopup or ScopeCombo or ScopeMenu or ScopeDragSource
+            && _deferredCount > sc.DeferBase)
+        {
+            int from = sc.DeferBase;
+            if (!_unwinding) DrawDeferred(from);
+            _deferredCount = from;
+        }
         if (sc.Colors > 0)
         {
             int c = sc.Colors;
             sc.Colors = 0;
             ImGuiNative.igPopStyleColor(c);
+        }
+        if (sc.Vars > 0)
+        {
+            int v = sc.Vars;
+            sc.Vars = 0;
+            ImGuiNative.igPopStyleVar(v);
+        }
+        while (sc.Fonts > 0)
+        {
+            sc.Fonts--;
+            ImGuiNative.igPopFont();
         }
         while (sc.Ids > 0)
         {
@@ -549,8 +969,583 @@ internal static unsafe class ScriptWindowReplay
         }
         byte kind = sc.Kind;
         sc.Kind = ScopeRoot;
-        if (kind == ScopeTree) ImGuiNative.igTreePop();
-        else if (kind == ScopeChild) ImGuiNative.igEndChild();
+        switch (kind)
+        {
+            case ScopeTree: ImGuiNative.igTreePop(); break;
+            case ScopeChild: ImGuiNative.igEndChild(); break;
+            case ScopeTable:
+                ReportSort(sc.Key, sc.Op);
+                ImGuiNative.igEndTable();
+                break;
+            case ScopeTabBar: ImGuiNative.igEndTabBar(); break;
+            case ScopeTabItem: ImGuiNative.igEndTabItem(); break;
+            case ScopeDisabled: ImGuiNative.igEndDisabled(); break;
+
+            case ScopeTooltip: ImGuiNative.igEndTooltip(); break;
+            case ScopePopup: ImGuiNative.igEndPopup(); break;
+            case ScopeCombo: ImGuiNative.igEndCombo(); break;
+            case ScopeMenu: ImGuiNative.igEndMenu(); break;
+            case ScopeDragSource: ImGuiNative.igEndDragDropSource(); break;
+        }
+    }
+
+    /// <summary>
+    /// A canvas just placed (op level 4, BeginCanvas with an id): each click on it (left, right, middle) at
+    /// the mouse, in canvas units from its top-left; with CanvasHover, where the mouse is over it whenever
+    /// that moves half a unit or more, and once when it leaves.
+    /// </summary>
+    private static void ReportCanvas(ScriptWindow w, ref ReplayOp op, Vector2 origin, float s, int frame)
+    {
+        bool hovered = ImGuiNative.igIsItemHovered(ImGuiHoveredFlags.None) != 0;
+        bool wasHovered = op.LastOpen != 0;
+        if (!hovered && !wasHovered) return;
+        Vector2 mouse = ImGuiNative.igGetIO()->MousePos;
+        float x = (mouse.X - origin.X) / s, y = (mouse.Y - origin.Y) / s;
+        if (!float.IsFinite(x) || !float.IsFinite(y)) return;
+        ScriptEventQueue events = w.Owner.Events;
+        if (hovered && (op.Flag & DisplayListParser.CanvasClicks) != 0)
+        {
+            for (int b = 0; b < 3; b++)
+                if (ImGuiNative.igIsMouseClicked_Bool((ImGuiMouseButton)b, 0) != 0)
+                    w.NoteInput(events.Canvas(w.Hash, op.Key, x, y, (byte)b, true), frame);
+        }
+        if ((op.Flag & DisplayListParser.CanvasHover) != 0
+            && (hovered != wasHovered || (hovered && (MathF.Abs(x - op.E) >= 0.5f || MathF.Abs(y - op.F) >= 0.5f))))
+        {
+            op.E = x;
+            op.F = y;
+            w.NoteInput(events.Canvas(w.Hash, op.Key, x, y, ScriptEventType.CanvasHoverOnly, hovered), frame);
+        }
+        op.LastOpen = hovered ? (byte)1 : (byte)0;
+    }
+
+    /// <summary>
+    /// The item just drawn (op level 4, IsItemHovered / IsItemClicked): an Item event when its hover
+    /// differs from the one last reported for this list (at first, the one the script knows) or it was
+    /// clicked this frame (left, right, middle; a double click as its own bit).
+    /// </summary>
+    private static void ReportItem(ScriptWindow w, ref ReplayOp op, int frame)
+    {
+        bool hovered = ImGuiNative.igIsItemHovered(ImGuiHoveredFlags.None) != 0;
+        byte flags = hovered ? ScriptItemFlags.Hovered : (byte)0;
+        if (hovered)
+        {
+            if (ImGuiNative.igIsMouseClicked_Bool(ImGuiMouseButton.Left, 0) != 0) flags |= ScriptItemFlags.Left;
+            if (ImGuiNative.igIsMouseClicked_Bool(ImGuiMouseButton.Right, 0) != 0) flags |= ScriptItemFlags.Right;
+            if (ImGuiNative.igIsMouseClicked_Bool(ImGuiMouseButton.Middle, 0) != 0) flags |= ScriptItemFlags.Middle;
+            if (ImGuiNative.igIsMouseDoubleClicked_Nil(ImGuiMouseButton.Left) != 0) flags |= ScriptItemFlags.Double;
+        }
+        bool was = (op.Item & 2) != 0;
+        if (hovered == was && (flags & ScriptItemFlags.Clicks) == 0) return;
+        op.Item = (byte)((op.Item & 1) | (hovered ? 2 : 0));
+        w.NoteInput(w.Owner.Events.ItemState(w.Hash, op.Key, flags), frame);
+    }
+
+    /// <summary>
+    /// A sortable table whose sort isn't the one the script recorded (the player clicked a header, or
+    /// the script doesn't know it yet: a new table, a restarted script): an Int event on its key,
+    /// column * 4 + direction (1 ascending, 2 descending; -1 no sort), once per list, as ReportOpen.
+    /// Inside the table, before EndTable.
+    /// </summary>
+    private static void ReportSort(uint key, int opIndex)
+    {
+        ScriptWindow? w = _replayWindow;
+        ReplayOp[]? ops = _replayOps;
+        if (w == null || ops == null || (uint)opIndex >= (uint)ops.Length) return;
+        ImGuiTableSortSpecs* specs = ImGuiNative.igTableGetSortSpecs();
+        if (specs == null) return;
+        int v = specs->SpecsCount > 0 && specs->Specs != null
+            ? specs->Specs[0].ColumnIndex * 4 + (int)specs->Specs[0].SortDirection
+            : -1;
+        specs->SpecsDirty = 0;
+        ref ReplayOp op = ref ops[opIndex];
+        if (v == op.I1) return;
+        op.I1 = v;
+        w.NoteInput(w.Owner.Events.Int(w.Hash, key, v), _replayFrame);
+    }
+
+    // ── Op level 5: the canvas walker ───────────────────────────────────────
+
+    /// <summary>
+    /// Draws the canvas ops [<paramref name="from"/>, <paramref name="to"/>) through <paramref name="x"/>:
+    /// shapes, text, images, groups (recursively, at most MaxGroupDepth deep, as the parser allows) and
+    /// region drop targets. Counts every op into the frame's budget and stops when it runs out.
+    /// Used by canvases, item overlays (both layers) and groups.
+    /// </summary>
+    private static void DrawCanvasOps(ImDrawList* dl, ReplayOp[] ops, int from, int to, in Xform x, int depth,
+        ref int visited, int budget, ref bool over)
+    {
+        DisplayList list = _replayList!;
+        byte* pool = _replayPool;
+        int end = Math.Min(to, ops.Length);
+        for (int j = from; j < end;)
+        {
+            if (visited >= budget) { over = true; return; }
+            visited++;
+            ref ReplayOp c = ref ops[j];
+            int next = Math.Max(j + 1, c.EndIndex);
+            switch (c.Code)
+            {
+                case ScriptOp.CanvasShape:
+                    DrawShape(dl, in x, ref c, pool, list);
+                    break;
+                case ScriptOp.CanvasText:
+                    DrawText(dl, in x, ref c, pool, list);
+                    break;
+                case ScriptOp.CanvasImage:
+                    DrawImage(dl, in x, ref c, list);
+                    break;
+                case ScriptOp.CanvasGroup:
+                {
+                    if (depth >= DisplayListParser.MaxGroupDepth || c.EndIndex <= j + 1) break;
+                    Xform g = x;
+                    g.FrameMin = new Vector2(Math.Min(c.A, c.C), Math.Min(c.B, c.D));
+                    g.FrameMax = new Vector2(Math.Max(c.A, c.C), Math.Max(c.B, c.D));
+                    if (c.AnimCount > 0) ApplyFx(ref g, (g.FrameMin + g.FrameMax) * 0.5f, EvalAnims(list, ref c));
+                    bool clip = c.Flag != 0;
+                    if (clip) ImGuiNative.ImDrawList_PushClipRect(dl, g.Map(g.FrameMin.X, g.FrameMin.Y), g.Map(g.FrameMax.X, g.FrameMax.Y), 1);
+                    try { DrawCanvasOps(dl, ops, j + 1, c.EndIndex, in g, depth + 1, ref visited, budget, ref over); }
+                    finally { if (clip) ImGuiNative.ImDrawList_PopClipRect(dl); }
+                    break;
+                }
+                case ScriptOp.DropTarget:
+                    ReplayDropTarget(ops, j, c.Flag == 1 ? (Xform?)x : null, ref visited);
+                    break;
+            }
+            if (over) return;
+            j = next;
+        }
+    }
+
+    /// <summary>
+    /// Moves <paramref name="x"/> by an animation: lifted by Dy and scaled by Scale about
+    /// <paramref name="pivot"/> (canvas units), faded by Alpha, and (a blend) every colour in it blended.
+    /// </summary>
+    private static void ApplyFx(ref Xform x, Vector2 pivot, in AnimFx fx)
+    {
+        float k = fx.Scale;
+        x.O += (pivot + new Vector2(0f, fx.Dy)) * x.F - pivot * (x.F * k);
+        x.F *= k;
+        x.K *= k;
+        x.Alpha *= fx.Alpha;
+        if (fx.BlendT > 0f)
+        {
+            x.BlendCol = fx.BlendCol;
+            x.BlendT = fx.BlendT;
+        }
+    }
+
+    /// <summary>A colour (0xAABBGGRR) through a transform's blend and alpha.</summary>
+    private static uint Tint(uint c, in Xform x)
+    {
+        if (x.BlendT > 0f) c = LerpColor(c, x.BlendCol, x.BlendT);
+        if (x.Alpha < 1f)
+        {
+            uint a = (uint)((c >> 24) * Math.Clamp(x.Alpha, 0f, 1f) + 0.5f);
+            c = (c & 0x00FFFFFFu) | (a << 24);
+        }
+        return c;
+    }
+
+    private static uint LerpColor(uint a, uint b, float t)
+    {
+        t = Math.Clamp(t, 0f, 1f);
+        uint r = 0;
+        for (int sh = 0; sh < 32; sh += 8)
+        {
+            float ca = (a >> sh) & 0xFF, cb = (b >> sh) & 0xFF;
+            r |= (uint)(ca + (cb - ca) * t + 0.5f) << sh;
+        }
+        return r;
+    }
+
+    /// <summary>A shape's own animations (about <paramref name="pivot"/>), or the transform as it is.</summary>
+    private static Xform ShapeXform(in Xform x, ref ReplayOp op, DisplayList list, Vector2 pivot, out AnimFx fx)
+    {
+        Xform sx = x;
+        fx = default;
+        fx.Progress = float.NaN;
+        if (op.AnimCount > 0)
+        {
+            fx = EvalAnims(list, ref op);
+            ApplyFx(ref sx, pivot, fx);
+        }
+        return sx;
+    }
+
+    /// <summary>One canvas shape through the scope's transform (op level 3; level 5 adds kinds 6..9, corners and frames).</summary>
+    private static void DrawShape(ImDrawList* dl, in Xform x, ref ReplayOp op, byte* pool, DisplayList list)
+    {
+        var kind = (CanvasShapeKind)op.Flag;
+        bool rectKind = kind is CanvasShapeKind.Rect or CanvasShapeKind.RectFilled or CanvasShapeKind.RectGradient;
+        bool frame = rectKind && (op.Aux & 1) != 0;
+        // The shape in canvas units (a frame rectangle: from the frame's corners).
+        Vector2 a = frame ? x.FrameMin + new Vector2(op.A, op.B) : new Vector2(op.A, op.B);
+        Vector2 b = frame ? x.FrameMax + new Vector2(op.C, op.D) : new Vector2(op.C, op.D);
+        Vector2 pivot = kind switch
+        {
+            CanvasShapeKind.Circle or CanvasShapeKind.CircleFilled or CanvasShapeKind.Arc => a,
+            CanvasShapeKind.TriangleFilled => (a + b + new Vector2(op.E, op.F)) / 3f,
+            CanvasShapeKind.Polyline or CanvasShapeKind.ConvexFilled => PointsCentre(pool, op.I2, op.Aux),
+            _ => (a + b) * 0.5f,
+        };
+        Xform sx = ShapeXform(in x, ref op, list, pivot, out AnimFx fx);
+        uint col = Tint(op.Color, in sx);
+        float rounding = BitConverter.Int32BitsToSingle(op.I0) * sx.F;
+        float thickness = BitConverter.Int32BitsToSingle(op.I1) * sx.F;
+        if (!(thickness > 0f)) thickness = 1f;
+        Vector2 p0 = sx.Map(a.X, a.Y), p1 = sx.Map(b.X, b.Y);
+        // A progress animation fills a rectangle from its left edge.
+        if (rectKind && !float.IsNaN(fx.Progress)) p1.X = p0.X + (p1.X - p0.X) * fx.Progress;
+        var corners = (ImDrawFlags)(op.Flags & DisplayListParser.CornerMask);
+        switch (kind)
+        {
+            case CanvasShapeKind.Line:
+                ImGuiNative.ImDrawList_AddLine(dl, p0, p1, col, thickness);
+                break;
+            case CanvasShapeKind.Rect:
+                ImGuiNative.ImDrawList_AddRect(dl, p0, p1, col, rounding, corners, thickness);
+                break;
+            case CanvasShapeKind.RectFilled:
+                ImGuiNative.ImDrawList_AddRectFilled(dl, p0, p1, col, rounding, corners);
+                break;
+            case CanvasShapeKind.RectGradient:
+                ImGuiNative.ImDrawList_AddRectFilledMultiColor(dl, p0, p1, col, Tint(op.Color2, in sx), Tint(unchecked((uint)op.I2), in sx), Tint(op.Key, in sx));
+                break;
+            case CanvasShapeKind.Circle:
+                ImGuiNative.ImDrawList_AddCircle(dl, p0, op.C * sx.F, col, 0, thickness);
+                break;
+            case CanvasShapeKind.CircleFilled:
+                ImGuiNative.ImDrawList_AddCircleFilled(dl, p0, op.C * sx.F, col, 0);
+                break;
+            case CanvasShapeKind.TriangleFilled:
+                ImGuiNative.ImDrawList_AddTriangleFilled(dl, p0, p1, sx.Map(op.E, op.F), col);
+                break;
+            case CanvasShapeKind.Polyline:
+            case CanvasShapeKind.ConvexFilled:
+            {
+                int n = Math.Min((int)op.Aux, PointBuf.Length);
+                if (n < 2) break;
+                float* src = (float*)(pool + op.I2);
+                for (int k = 0; k < n; k++) PointBuf[k] = sx.Map(src[k * 2], src[k * 2 + 1]);
+                fixed (Vector2* pts = PointBuf)
+                {
+                    if (kind == CanvasShapeKind.Polyline)
+                        ImGuiNative.ImDrawList_AddPolyline(dl, pts, n, col, (ImDrawFlags)(op.Flags & DisplayListParser.PolylineMask), thickness);
+                    else if (n >= 3)
+                        ImGuiNative.ImDrawList_AddConvexPolyFilled(dl, pts, n, col);
+                }
+                break;
+            }
+            case CanvasShapeKind.Arc:
+            {
+                float a0 = op.D + fx.Angle, a1 = op.E + fx.Angle;
+                if (!float.IsNaN(fx.Progress)) a1 = a0 + (a1 - a0) * fx.Progress;
+                ImGuiNative.ImDrawList_PathClear(dl);
+                ImGuiNative.ImDrawList_PathArcTo(dl, p0, op.C * sx.F, a0, a1, 0);
+                ImGuiNative.ImDrawList_PathStroke(dl, col, ImDrawFlags.None, thickness);
+                break;
+            }
+        }
+    }
+
+    /// <summary>The middle of a polygon's points' bounding box (canvas units).</summary>
+    private static Vector2 PointsCentre(byte* pool, int offset, int count)
+    {
+        if (count <= 0) return Vector2.Zero;
+        float* p = (float*)(pool + offset);
+        Vector2 min = new(p[0], p[1]), max = min;
+        for (int k = 1; k < count; k++)
+        {
+            var v = new Vector2(p[k * 2], p[k * 2 + 1]);
+            min = Vector2.Min(min, v);
+            max = Vector2.Max(max, v);
+        }
+        return (min + max) * 0.5f;
+    }
+
+    /// <summary>CanvasText through the transform: the window font at the animation's scale, aligned (op level 5).</summary>
+    private static void DrawText(ImDrawList* dl, in Xform x, ref ReplayOp op, byte* pool, DisplayList list)
+    {
+        if (op.Str < 0) return;
+        byte* str = pool + op.Str;
+        Xform sx = ShapeXform(in x, ref op, list, new Vector2(op.A, op.B), out _);
+        Vector2 pos = sx.Map(op.A, op.B);
+        if (op.Aux != 0)
+        {
+            Vector2 size;
+            ImGuiNative.igCalcTextSize(&size, str, str + op.StrLen, 0, -1f);
+            size *= sx.K;
+            if ((op.Aux & DisplayListParser.AlignCenterX) != 0) pos.X -= size.X * 0.5f;
+            else if ((op.Aux & DisplayListParser.AlignRight) != 0) pos.X -= size.X;
+            if ((op.Aux & DisplayListParser.AlignCenterY) != 0) pos.Y -= size.Y * 0.5f;
+            else if ((op.Aux & DisplayListParser.AlignBottom) != 0) pos.Y -= size.Y;
+        }
+        ImGuiNative.ImDrawList_AddText_FontPtr(dl, ImGuiNative.igGetFont(), ImGuiNative.igGetFontSize() * sx.K, pos, Tint(op.Color, in sx),
+            str, str + op.StrLen, 0f, null);
+    }
+
+    /// <summary>An icon on a canvas (op level 5): the cached texture, or the dim placeholder until it is ready.</summary>
+    private static void DrawImage(ImDrawList* dl, in Xform x, ref ReplayOp op, DisplayList list)
+    {
+        var a = new Vector2(op.A, op.B);
+        var b = new Vector2(op.C, op.D);
+        Xform sx = ShapeXform(in x, ref op, list, (a + b) * 0.5f, out _);
+        Vector2 p0 = sx.Map(a.X, a.Y), p1 = sx.Map(b.X, b.Y);
+        float rounding = op.E * sx.F;
+        if (ScriptIcons.TryGet((ScriptIconKind)op.Flag, unchecked((uint)op.I0), out IntPtr tex))
+            ImGuiNative.ImDrawList_AddImageRounded(dl, tex, p0, p1, Vector2.Zero, Vector2.One, Tint(op.Color, in sx), rounding, ImDrawFlags.None);
+        else
+            ImGuiNative.ImDrawList_AddRectFilled(dl, p0, p1, Tint(PlaceholderU32, in sx), rounding, ImDrawFlags.None);
+    }
+
+    /// <summary>PlaceholderFill as a draw-list colour.</summary>
+    private const uint PlaceholderU32 = 0x59808080;
+
+    // ── Op level 5: overlays on an item ─────────────────────────────────────
+
+    /// <summary>
+    /// An item overlay: its canvas ops from the anchor of the item's rectangle (canvas units, scaled),
+    /// clipped to the rectangle grown by the overlay's pad (and to the window), on the current window's
+    /// draw list. Its animations move it about the item's centre.
+    /// </summary>
+    private static void DrawOverlay(ReplayOp[] ops, int index, Vector2 min, Vector2 max, ref int visited, int budget, ref bool over)
+    {
+        ref ReplayOp op = ref ops[index];
+        ImDrawList* dl = ImGuiNative.igGetWindowDrawList();
+        if (dl == null) return;
+        float s = _replayScale;
+        int anchor = Math.Min((int)op.Flag, 8);
+        Vector2 at = min + (max - min) * new Vector2(anchor % 3 * 0.5f, anchor / 3 * 0.5f);
+        var x = new Xform { O = at, F = s, K = 1f, Alpha = 1f, FrameMin = (min - at) / s, FrameMax = (max - at) / s };
+        if (op.AnimCount > 0) ApplyFx(ref x, (x.FrameMin + x.FrameMax) * 0.5f, EvalAnims(_replayList!, ref op));
+        var pad = new Vector2(op.A * s);
+        ImGuiNative.ImDrawList_PushClipRect(dl, min - pad, max + pad, 1);
+        try { DrawCanvasOps(dl, ops, index + 1, op.EndIndex, in x, 0, ref visited, budget, ref over); }
+        finally { ImGuiNative.ImDrawList_PopClipRect(dl); }
+    }
+
+    /// <summary>The front overlays from <paramref name="from"/> on, at their window's end (CloseScope).</summary>
+    private static void DrawDeferred(int from)
+    {
+        ReplayOp[]? ops = _replayOps;
+        if (ops == null || _replayList == null || _replayPool == null) return;
+        int visited = 0;
+        bool over = false;
+        for (int k = from; k < _deferredCount && k < MaxDeferred; k++)
+        {
+            Deferred d = DeferredOverlays[k];
+            if ((uint)d.Op >= (uint)ops.Length) continue;
+            DrawOverlay(ops, d.Op, d.Min, d.Max, ref visited, int.MaxValue, ref over);
+        }
+        _frameOps += visited;
+    }
+
+    // ── Op level 5: drag and drop ────────────────────────────────────────────
+
+    /// <summary>
+    /// SetDragDropPayload inside an active source: the type, and the owner's token, the window's hash, the
+    /// source's key and the data, so a drop can say where it came from and ignore anything else. ImGui copies
+    /// it (Once: the first frame of the drag).
+    /// </summary>
+    private static void SetPayload(ScriptWindow w, uint sourceKey, ref ReplayOp op, byte* pool)
+    {
+        if (op.Str < 0) return;
+        int n = op.Str2 >= 0 ? Math.Min(op.Str2Len, DisplayListParser.MaxDragData) : 0;
+        Span<byte> buf = DragBuf;
+        BinaryPrimitives.WriteUInt32LittleEndian(buf, w.Owner.DragToken);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf[4..], w.Hash);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf[8..], sourceKey);
+        if (n > 0) new ReadOnlySpan<byte>(pool + op.Str2, n).CopyTo(buf[12..]);
+        fixed (byte* data = DragBuf)
+            ImGuiNative.igSetDragDropPayload(pool + op.Str, data, (uint)(12 + n), ImGuiCond.Once);
+    }
+
+    /// <summary>A source's drag started or stopped (as ReportOpen: once per change for this list).</summary>
+    private static void ReportDrag(ScriptWindow w, ref ReplayOp op, byte active, int frame)
+    {
+        byte v = active != 0 ? (byte)1 : (byte)0;
+        if (v == op.LastOpen) return;
+        op.LastOpen = v;
+        w.NoteInput(w.Owner.Events.DragState(w.Hash, op.Key, v != 0), frame);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ImRectNative
+    {
+        public Vector2 Min, Max;
+    }
+
+    private static delegate* unmanaged[Cdecl]<ImRectNative, uint, byte> _beginTargetCustom;
+    private static bool _beginTargetCustomBound;
+
+    /// <summary>
+    /// BeginDragDropTargetCustom (imgui_internal, not in ImGui.NET), bound from the engine's cimgui by name.
+    /// False without the export: a rectangle target is then inert.
+    /// </summary>
+    private static bool BeginTargetRect(Vector2 min, Vector2 max, uint id)
+    {
+        if (!_beginTargetCustomBound)
+        {
+            _beginTargetCustomBound = true;
+            IntPtr module = EntryPoint.ImGuiNativeHandle;
+            if (module != IntPtr.Zero && NativeLibrary.TryGetExport(module, "igBeginDragDropTargetCustom", out IntPtr fn))
+                _beginTargetCustom = (delegate* unmanaged[Cdecl]<ImRectNative, uint, byte>)fn;
+        }
+        if (_beginTargetCustom == null || !(max.X > min.X) || !(max.Y > min.Y)) return false;
+        return _beginTargetCustom(new ImRectNative { Min = min, Max = max }, id == 0 ? 1u : id) != 0;
+    }
+
+    /// <summary>
+    /// A drop target (op level 5): the item before it (<paramref name="x"/> null) or a rectangle in canvas
+    /// units. While a drag of an accepted type hovers it, the engine draws the highlight (the script's
+    /// colour, fill and rounding, or ImGui's own); a drop from one of this owner's windows becomes a Drop
+    /// event (its position from the target's top-left, logical units; a rectangle: canvas units).
+    /// </summary>
+    private static void ReplayDropTarget(ReplayOp[] ops, int index, Xform? x, ref int visited)
+    {
+        ScriptWindow? w = _replayWindow;
+        byte* pool = _replayPool;
+        if (w == null || pool == null) return;
+        ref ReplayOp op = ref ops[index];
+        float s = _replayScale;
+        Vector2 min, max;
+        bool open;
+        if (x is Xform t)
+        {
+            min = t.Map(Math.Min(op.A, op.C), Math.Min(op.B, op.D));
+            max = t.Map(Math.Max(op.A, op.C), Math.Max(op.B, op.D));
+            open = BeginTargetRect(min, max, ImGuiNative.igGetID_Int(unchecked((int)op.Key)));
+        }
+        else
+        {
+            ImGuiNative.igGetItemRectMin(&min);
+            ImGuiNative.igGetItemRectMax(&max);
+            open = ImGuiNative.igBeginDragDropTarget() != 0;
+        }
+        if (!open) return;
+        try
+        {
+            bool custom = op.Color != 0 || op.Color2 != 0;
+            bool highlighted = false;
+            int end = Math.Min(op.EndIndex, ops.Length);
+            for (int k = index + 1; k < end; k++)
+            {
+                ref ReplayOp acc = ref ops[k];
+                visited++;
+                if (acc.Code != ScriptOp.DropAccept || acc.Str < 0) continue;
+                var flags = (ImGuiDragDropFlags)acc.Flags | ImGuiDragDropFlags.AcceptBeforeDelivery;
+                if (custom) flags |= ImGuiDragDropFlags.AcceptNoDrawDefaultRect;
+                ImGuiPayload* p = ImGuiNative.igAcceptDragDropPayload(pool + acc.Str, flags);
+                if (p == null) continue;
+                if (custom && p->Preview != 0 && !highlighted)
+                {
+                    highlighted = true;
+                    DrawDropHighlight(ref op, min, max, x is Xform tx ? tx.F : s);
+                }
+                if (p->Delivery == 0 || p->DataSize < 12 || p->Data == null) continue;
+                var data = new ReadOnlySpan<byte>(p->Data, p->DataSize);
+                if (BinaryPrimitives.ReadUInt32LittleEndian(data) != w.Owner.DragToken) continue;   // not one of this owner's
+                Vector2 mouse = ImGuiNative.igGetIO()->MousePos;
+                Vector2 at = x is Xform ux ? ux.Unmap(mouse) : (mouse - min) / s;
+                if (!float.IsFinite(at.X) || !float.IsFinite(at.Y)) at = Vector2.Zero;
+                w.NoteInput(w.Owner.Events.Drop(w.Hash, op.Key, BinaryPrimitives.ReadUInt32LittleEndian(data[4..]),
+                    BinaryPrimitives.ReadUInt32LittleEndian(data[8..]), at.X, at.Y,
+                    new ReadOnlySpan<byte>(pool + acc.Str, acc.StrLen), data[12..]), _replayFrame);
+            }
+        }
+        finally
+        {
+            ImGuiNative.igEndDragDropTarget();
+        }
+    }
+
+    /// <summary>The script's own drop highlight: a fill and a 2-unit border, rounded, just outside the target.</summary>
+    private static void DrawDropHighlight(ref ReplayOp op, Vector2 min, Vector2 max, float f)
+    {
+        ImDrawList* dl = ImGuiNative.igGetWindowDrawList();
+        if (dl == null) return;
+        var grow = new Vector2(1.5f * f);
+        float rounding = op.E * f;
+        if (op.Color2 != 0) ImGuiNative.ImDrawList_AddRectFilled(dl, min - grow, max + grow, op.Color2, rounding, ImDrawFlags.None);
+        if (op.Color != 0) ImGuiNative.ImDrawList_AddRect(dl, min - grow, max + grow, op.Color, rounding, ImDrawFlags.None, 2f * f);
+    }
+
+    // ── Op level 5: animation ───────────────────────────────────────────────
+
+    /// <summary>
+    /// An op's animations this frame, from the time and the window's state for each one's key: a new key, a
+    /// different start value or kind (or, for progress, a new target) restarts it at this frame (progress from
+    /// the value last shown). With ScriptWindowMotion off each shows its resting or end state.
+    /// </summary>
+    private static AnimFx EvalAnims(DisplayList list, ref ReplayOp op)
+    {
+        var fx = new AnimFx { Alpha = 1f, Scale = 1f, Progress = float.NaN, StyleColor = AnimSpec.NoStyleColor };
+        AnimSpec[] anims = list.Anims;
+        ScriptWindow? w = _replayWindow;
+        int first = op.AnimFirst, end = first + op.AnimCount;
+        if (w == null || first < 0 || end > anims.Length) return fx;
+        int frame = _replayFrame;
+        for (int k = first; k < end; k++)
+        {
+            ref AnimSpec a = ref anims[k];
+            ref ScriptLocals.AnimState st = ref w.Locals.Anim(a.Key, frame, out bool isNew);
+            bool restart = isNew || st.Start != a.Start || st.Kind != (byte)a.Kind;
+            if (a.Kind == AnimKind.Progress && (restart || st.To != a.P1))
+            {
+                // From the given start; else from where it is (the first time: no animation, it is there).
+                st.From = isNew ? (a.P2 >= 0f ? a.P2 : a.P1)
+                    : restart && a.P2 >= 0f ? a.P2 : st.Value;
+                st.To = a.P1;
+                restart = true;
+            }
+            if (restart)
+            {
+                st.Begin = _now;
+                st.Start = a.Start;
+                st.Kind = (byte)a.Kind;
+            }
+            float t = (float)Math.Max(0.0, _now - st.Begin);
+            float T = a.Time > 0f ? a.Time : 1f;
+            float wave = 0.5f - 0.5f * MathF.Cos(2f * MathF.PI * (t / T));   // 0 at the start, 1 half a period on
+            float u = Math.Clamp(t / T, 0f, 1f);
+            float ease = 1f - (1f - u) * (1f - u) * (1f - u);                  // cubic ease out
+            switch (a.Kind)
+            {
+                case AnimKind.Pulse:
+                    if (!_motion) break;
+                    fx.Alpha *= 1f - (1f - a.P1) * wave;
+                    fx.Scale *= 1f + a.P2 * wave;
+                    break;
+                case AnimKind.Lift:
+                    if (_motion) fx.Dy -= a.P1 * wave;
+                    break;
+                case AnimKind.FadeIn:
+                {
+                    float e = _motion ? ease : 1f;
+                    fx.Alpha *= a.P1 + (1f - a.P1) * e;
+                    fx.Scale *= a.P2 + (1f - a.P2) * e;
+                    break;
+                }
+                case AnimKind.Spin:
+                    if (_motion) fx.Angle += a.P1 * 2f * MathF.PI * (t / T - MathF.Floor(t / T));
+                    break;
+                case AnimKind.Progress:
+                    st.Value = _motion ? st.From + (st.To - st.From) * ease : st.To;
+                    fx.Progress = Math.Clamp(st.Value, 0f, 1f);
+                    break;
+                case AnimKind.Blend:
+                {
+                    bool once = (a.Flags & AnimSpec.BlendOnce) != 0;
+                    float amount = once ? (_motion ? ease : 1f) : (_motion ? wave : 0f);
+                    fx.BlendCol = a.Color;
+                    fx.BlendT = a.P1 * amount;
+                    if (a.StyleColor != AnimSpec.NoStyleColor) fx.StyleColor = a.StyleColor;
+                    break;
+                }
+            }
+        }
+        return fx;
     }
 
     /// <summary>
@@ -698,10 +1693,59 @@ internal sealed class ScriptLocals
         }
     }
 
+    /// <summary>
+    /// Op level 5: one animation's running state, by its key: when it (re)started, the start value and kind
+    /// it started with, and for a progress where it runs from and to and the value last shown.
+    /// </summary>
+    public struct AnimState
+    {
+        public double Begin;
+        public uint Start;
+        public byte Kind;
+        public float From, To, Value;
+        public int Frame;
+    }
+
+    /// <summary>Most animation states a window keeps (past it the ones not drawn in the last frames go).</summary>
+    public const int MaxAnimStates = 256;
+    private readonly Dictionary<uint, AnimState> _anims = new();
+
+    /// <summary>The state for an animation key (made on first use: <paramref name="isNew"/>). Bounded by MaxAnimStates.</summary>
+    public ref AnimState Anim(uint key, int frame, out bool isNew)
+    {
+        if (_anims.Count >= MaxAnimStates && !_anims.ContainsKey(key))
+        {
+            foreach (var kv in _anims)
+                if (frame - kv.Value.Frame > 2) _anims.Remove(kv.Key);
+            if (_anims.Count >= MaxAnimStates) _anims.Clear();
+        }
+        ref AnimState st = ref CollectionsMarshal.GetValueRefOrAddDefault(_anims, key, out bool exists);
+        isNew = !exists;
+        st.Frame = frame;
+        return ref st;
+    }
+
     public readonly LocalMap<bool> Bools = new();
     public readonly LocalMap<int> Ints = new();
     public readonly LocalMap<float> Floats = new();
     private readonly Dictionary<uint, TextLocal> _texts = new();
+    /// <summary>Op level 4: the open and close request numbers last acted on, per popup key.</summary>
+    private readonly Dictionary<uint, (ushort Open, ushort Close)> _popupRequests = new();
+
+    /// <summary>
+    /// A popup's open (or close) request: true the first time this number is seen for the popup, so a
+    /// request carried by several lists acts once. Bounded: past 256 popups the oldest numbers are forgotten.
+    /// </summary>
+    public bool TakePopupRequest(uint key, ushort request, bool close)
+    {
+        _popupRequests.TryGetValue(key, out var r);
+        if ((close ? r.Close : r.Open) == request) return false;
+        if (close) r.Close = request;
+        else r.Open = request;
+        if (_popupRequests.Count >= 256 && !_popupRequests.ContainsKey(key)) _popupRequests.Clear();
+        _popupRequests[key] = r;
+        return true;
+    }
 
     /// <summary>
     /// The InputText buffer for a widget, holding at most <paramref name="maxLen"/> bytes of text
@@ -751,6 +1795,10 @@ internal sealed class ScriptLocals
             foreach (var kv in _texts)
                 if (!kv.Value.Active && frame - kv.Value.Frame > StaleFrames)
                     _texts.Remove(kv.Key);
+        if (_anims.Count > PruneAbove)
+            foreach (var kv in _anims)
+                if (frame - kv.Value.Frame > StaleFrames)
+                    _anims.Remove(kv.Key);
     }
 }
 

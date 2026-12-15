@@ -1,6 +1,8 @@
 // ============================================================================
 //  RynthCore.Engine - UI/PanelSnapMath.cs
-//  The geometry of windows that snap together, so the bar and RynthAi move together.
+//  The geometry of windows that snap together (Tom 2026-12-05: "A cool UI feature
+//  would be if we can SNAP panels together... The bar and RynthAi, etc.. so they
+//  move together").
 //
 //  A docked window dragged near another window's edge (or the screen's) jumps to
 //  it; dropped touching another window it is linked to it: it sits on one side

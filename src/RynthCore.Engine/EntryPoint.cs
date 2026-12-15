@@ -917,6 +917,8 @@ public static class EntryPoint
             Step("time-sync hook", TimeSyncHooks.Initialize);
             Step("create-object hooks", CreateObjectHooks.Initialize);
             Step("delete-object hooks", DeleteObjectHooks.Initialize);
+            // DIAGNOSTIC, PC only: which client path leaks palettes (off without Logs\palprobe.on).
+            Step("palette leak probe", PaletteLeakProbe.Initialize);
             // DB-cache teardown guard — hooks DBCache::DestroyObjectCaches entry so we
             // quiesce the off-thread plugin pump + drop the cached qualities ptr on AC's
             // MAIN thread, BEFORE AC frees its DB objects on client close. Fix for the
@@ -950,6 +952,9 @@ public static class EntryPoint
             Step("vector-update hooks", VectorUpdateServerDispatchHooks.Initialize);
             Step("update-object-inventory hooks", UpdateObjectInventoryHooks.Initialize);
             Step("view-object-contents hooks", ViewObjectContentsHooks.Initialize);
+            // A probe, no behaviour: which client code hides AC's loot window, whose hide closes the
+            // container with a Use (chests closing mid-loot, 2026-11-12). After the logoff probe (its sweep).
+            Step("loot window close probe", LootWindowCloseProbe.Initialize);
             // Loot put straight into a side pack leaves the open corpse's contents list, or the client
             // deletes it 25 s after the corpse closes (2026-12-01).
             Step("ground contents release", GroundContentsRelease.Initialize);
@@ -1270,6 +1275,7 @@ public static class EntryPoint
                     ImGuiBackend.Panels.NavFace.Register();
                     ImGuiBackend.Panels.ItemsFace.Register();
                     ImGuiBackend.Panels.ItemToolFace.Register();   // chest looter + Quick give (RynthAi's Item Tool)
+                    ImGuiBackend.Panels.LootItemsFace.Register();   // one window for loot and items
                     // Load the dashboard state file here, not on AC's thread. NOT through
                     // RynthAiPanel: see the dispatcher invariant above ChatModel.EnsureSettingsLoaded.
                     RynthAiDashboardState.EnsureLoaded();

@@ -1,6 +1,6 @@
 // ============================================================================
 //  RynthCore.Engine - ImGui/Panels/Classic/ClassicLootTab.cs
-//  The Classic look's Loot tab, in the retail style:
+//  The Classic look's Loot tab, in the Classic style:
 //    Looting        the subsystem gem and the loot profile RynthAi loots with
 //                   (the dashboard's Loot picker)
 //    Rules          the loot profile being edited (RynthAi's editing session,
@@ -30,7 +30,7 @@ internal sealed class ClassicLootTab : IClassicTab
 {
     public string Name => "Loot";
 
-    private const int VisibleRows = 14;
+    private int VisibleRows = 14;   // the rows that fit the window (ClassicKit.ListRows), set each frame
 
     private int _selected = -1, _first;
     private float _grab;
@@ -54,28 +54,27 @@ internal sealed class ClassicLootTab : IClassicTab
         float y = o.Y;
         float rowH = Px(22), labelW = Px(52);
 
-        // ── Looting ──
-        Header(dl, new Vector2(o.X, y), w, "Looting", raw.LootingEnabled ? "on" : "off");
-        y += Px(23);
+        // ── Looting: the switch, then the profile it loots with, on one row ──
         {
             bool on = raw.LootingEnabled;
-            if (Gem("##cl_on", "Looting", new Vector2(o.X, y), w / 2, on))
+            float gemW = Px(92);
+            if (Gem("##cl_on", "Looting", new Vector2(o.X, y + (rowH - Px(18)) * 0.5f), gemW, on))
                 RynthAiCommands.SetSubsystemEnabled(3, !on);
             SafeImGui.SetItemTooltip(on ? "Looting on. Click to turn it off." : "Looting off. Click to turn it on.");
-            y += Px(20);
-            TextMid(dl, o.X + Px(3), y, rowH, "Loot with", Text);
-            var ddPos = new Vector2(o.X + labelW + Px(14), y + (rowH - Px(19)) * 0.5f);
-            float ddW = w - labelW - Px(14);
+            TextMid(dl, o.X + gemW + Px(3), y, rowH, "Loot with", Text);
+            var ddPos = new Vector2(o.X + gemW + labelW + Px(14), y + (rowH - Px(19)) * 0.5f);
+            float ddW = w - gemW - labelW - Px(14);
             if (Dropdown("##cl_use", ctx.View?.LootText ?? "None", ddPos, ddW, ctx.Popup.IsOpen) && raw.LootProfiles.Length > 0)
                 ctx.Popup.Open(ddPos + new Vector2(0, Px(19)), ddW, raw.LootProfiles, raw.SelectedLootIdx, i => RynthAiCommands.SelectProfile(1, i));
             SafeImGui.SetItemTooltip("The loot profile RynthAi loots with");
             y += rowH;
         }
 
-        // ── The profile being edited ──
-        y += Px(8);
+        // ── The profile being edited (RynthAi's last message, "Saved", in the header's corner) ──
+        y += Px(6);
         string right = view == null ? "waiting for RynthAi" : view.Unavailable ? "needs a newer RynthAi"
-            : s == null ? "loading" : s.ReadOnly ? "read only" : s.Dirty ? "unsaved changes" : s.Rules.Count + " rules";
+            : s == null ? "loading" : s.Message.Length > 0 ? s.Message
+            : s.ReadOnly ? "read only" : s.Dirty ? "unsaved changes" : s.Rules.Count + " rules";
         Header(dl, new Vector2(o.X, y), w, "Rules", right);
         y += Px(23);
         {
@@ -101,11 +100,13 @@ internal sealed class ClassicLootTab : IClassicTab
             y += rowH + Px(2);
         }
 
-        // The rules.
-        float listW = w - Px(16), rh = Px(17), listH = rh * VisibleRows;
+        // The rules: the rows that fit above the tools row.
+        float listW = w - Px(16), rh = Px(17);
+        VisibleRows = ListRows(y, Px(4 + 21), rh);
+        float listH = rh * VisibleRows;
         float badgeW = Px(58), nameW = Px(130);
         var listMin = new Vector2(o.X, y);
-        dl.AddRectFilled(listMin, listMin + new Vector2(listW, listH), RynthTheme.Argb(0x8C000000));
+        dl.AddRectFilled(listMin, listMin + new Vector2(listW, listH), ListBg);
         int count = s?.Rules.Count ?? 0;
         _first = Wheel(listMin, listMin + new Vector2(w, listH), _first, count, VisibleRows);
         bool editable = s != null && !s.ReadOnly;
@@ -116,7 +117,7 @@ internal sealed class ClassicLootTab : IClassicTab
             var p = new Vector2(o.X, y + r * rh);
             bool sel = i == _selected;
             if (sel) RowSelected(dl, p, p + new Vector2(listW, rh));
-            else if ((i & 1) == 1) dl.AddRectFilled(p, p + new Vector2(listW, rh), AltRow);
+            else if ((i & 1) == 1) dl.AddRectFilled(p, p + new Vector2(listW, rh), Bg(AltRow));
             ImGuiNET.ImGui.PushID(i);
             // The gem: the rule on or off.
             var gp = new Vector2(p.X + Px(3), p.Y);
@@ -178,22 +179,17 @@ internal sealed class ClassicLootTab : IClassicTab
             if (x + Px(46) <= o.X + w && Plate("##cl_why", "Why?", new Vector2(x, y)))
                 LootEditorFace.AskLootWhy();
             SafeImGui.SetItemTooltip(LootEditorFace.LootWhyLabel + "\n" + LootEditorFace.LootWhyTip);
-            y += Px(21);
-        }
 
-        // Save / reload, and RynthAi's last message.
-        {
-            float bw = Px(96);
+            // Save / reload at the row's right end.
+            float bw = Px(72);
             bool dirty = s != null && s.Dirty;
-            if (Button("##cl_save", "Save", new Vector2(o.X, y), bw, ButtonColor.Blue, editable && dirty))
+            if (Button("##cl_save", "Save", new Vector2(o.X + w - 2 * bw - Px(6), y), bw, ButtonColor.Blue, editable && dirty, h: 17))
                 LootEditCommands.Simple("save");
             SafeImGui.SetItemTooltip(dirty ? "Save the changes to " + s!.FileName : "Nothing to save");
-            if (Button("##cl_reload", "Reload", new Vector2(o.X + bw + Px(6), y), bw, ButtonColor.Red, s != null))
+            if (Button("##cl_reload", "Reload", new Vector2(o.X + w - bw, y), bw, ButtonColor.Red, s != null, h: 17))
             { _selected = -1; LootEditCommands.Simple("reload", force: true); }
             SafeImGui.SetItemTooltip(dirty ? "Throw away the unsaved changes and read the file again" : "Read the file again");
-            if (s != null && s.Message.Length > 0)
-                TextClip(dl, o.X + 2 * bw + Px(18), y, Px(32), o.X + w, s.Message, s.MessageOk ? Green : Down, 10);
-            y += Px(32);
+            y += Px(21);
         }
         return y - o.Y;
     }

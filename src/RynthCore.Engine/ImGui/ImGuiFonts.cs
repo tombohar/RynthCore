@@ -185,6 +185,26 @@ internal static unsafe class ImGuiFonts
         return steps;
     }
 
+    /// <summary>A baked font at the normal size (step 0), whatever panel is drawing.</summary>
+    public static ImFontPtr GetNormal(UiFont font)
+    {
+        ImFontPtr f = Fonts[(int)font];
+        return f.NativePtr != null ? f : ImGuiNET.ImGui.GetIO().FontDefault;
+    }
+
+    /// <summary>
+    /// How much bigger <paramref name="font"/> is in the panel being drawn (its text size,
+    /// CurrentStep) than at the normal size: 1 at step 0. Script windows scale what they
+    /// draw by it, so a bigger text size grows their layout with the text.
+    /// </summary>
+    public static float StepRatio(UiFont font)
+    {
+        ImFontPtr normal = Fonts[(int)font];
+        if (normal.NativePtr == null || !(normal.FontSize > 0f)) return 1f;
+        float r = Get(font).FontSize / normal.FontSize;
+        return float.IsFinite(r) && r > 0.25f && r < 8f ? r : 1f;
+    }
+
     /// <summary>A baked font. Before Build (or if it failed) this is ImGui's default font.</summary>
     public static ImFontPtr Get(UiFont font)
     {

@@ -236,6 +236,7 @@ internal static unsafe class LogoffOriginProbe
         RetailVitalsHooks.OnLogoffRequested();
         RetailToolbarHooks.OnLogoffRequested();
         RetailSpellbarHooks.OnLogoffRequested();
+        RetailIndicatorsHooks.OnLogoffRequested();
         long now = Environment.TickCount64;
         IntPtr caller = LogoutLifecycleHooks.LogCaller(fn, "LogoffProbe");
         string callerText = DescribeAcclientAddress(caller);
@@ -736,8 +737,9 @@ internal static unsafe class LogoffOriginProbe
     /// addresses into acclient .text (preceded by a call instruction). AC is built with
     /// frame-pointer omission, so the EBP walk in LogCaller stops at the first AC frame;
     /// this recovers the AC callers above it. Stale values from earlier calls can appear.
+    /// Also LootWindowCloseProbe's (which client code hid the loot window).
     /// </summary>
-    private static void AppendStackSweep(StringBuilder sb)
+    internal static void AppendStackSweep(StringBuilder sb)
     {
         int local = 0;
         long start = (long)(nint)(&local);

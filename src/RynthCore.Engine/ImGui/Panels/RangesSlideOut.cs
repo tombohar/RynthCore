@@ -440,14 +440,16 @@ internal sealed class RangesSlideOut : RynthAiDrawer
         {
             MonsterRulesSnapshot rs = rules.Value;
             Rule? own = rs.FindRule(name);
-            Rule? cover = own == null ? DamageCommands.CoveringRule(rs.Parsed.Rules, name) : null;
-            Rule use = own ?? cover ?? rs.DefaultRule();
+            MonsterRuleLogic.AppliedRule applied = MonsterRuleLogic.Applying(rs.Parsed.Rules, name);
+            Rule? cover = applied.Origin == MonsterRuleLogic.RuleOrigin.NameRule ? applied.Rule : null;
+            Rule use = own ?? applied.Rule;
             prio = use.Priority.ToString(CultureInfo.InvariantCulture);
             dtype = string.IsNullOrEmpty(use.DamageType) ? "Auto" : use.DamageType;
             _factsGold = own != null;
             tip.Append("Priority ").Append(prio).Append(", damage type ").Append(dtype).Append(": ")
                .Append(own != null ? "its own rule." : cover != null ? "the name rule \"" + cover.Name + "\"." : "Default (no rule of its own).")
                .Append('\n');
+            if (applied.Instead.Length > 0) tip.Append(applied.Instead).Append('\n');
         }
         else tip.Append("Monster rules loading…\n");
 

@@ -50,6 +50,12 @@ internal sealed class RynthAiSettings
     // send them, the rows stay hidden and nothing is sent back.
     public bool? FastWeaponSwap { get; set; }
     public bool? KeepHuntingAfterDeath { get; set; }
+    // RynthAi's chat message switches (General > Chat Messages). Nullable: the same.
+    public bool? ChatLootPickups { get; set; }
+    public bool? ChatLootDetails { get; set; }
+    public bool? ChatLootRule { get; set; }   // "Pyreal: [Keep] Pyreal" (2026-12-09)
+    public bool? ChatCasting { get; set; }
+    public bool? ChatStatus { get; set; }
     public bool StartMacroOnLogin { get; set; }
     public bool PatrolOnLogin { get; set; }
     // RynthAi's Hunt On Login (2026-11-11). Nullable: a RynthAi without it doesn't send it, and then the row is
@@ -107,14 +113,20 @@ internal sealed class RynthAiSettings
     public bool? TargetLock { get; set; }
     // Fight the monster I select (RynthAi 2026-11-01). Null: a RynthAi without it; it leaves it alone.
     public bool? FightSelectedTarget { get; set; }
-    // Melee through walls (RynthAi 2026-11-15, on by default). Null until RynthAi sends it; a save from an
-    // engine with the row never sends null over an older RynthAi's value (it leaves an absent one alone).
-    public bool? MeleeThroughWalls { get; set; }
     // Debuff every monster in range before attacking (RynthAi 2026-11-22, off by default). Null until RynthAi
     // sends it; a save sends null back, which RynthAi leaves alone.
     public bool? DebuffAllBeforeAttacking { get; set; }
+    // Swap to a wand for debuffs, and its "Not while a monster is hitting you" (RynthAi 2026-11-29; off, and on
+    // by default). Buffing > Buff with the best melee-defense wand (off by default). Null until RynthAi sends
+    // them; a save sends null back, which RynthAi leaves alone.
+    public bool? DebuffWithWandInMelee { get; set; }
+    public bool? DebuffWandSkipWhenHit { get; set; }
+    public bool? BuffWandPrefersDefense { get; set; }
+    // Melee through walls (RynthAi 2026-11-15, on by default). Null until RynthAi sends it; a save from an
+    // engine with the row never sends null over an older RynthAi's value (it leaves an absent one alone).
+    public bool? MeleeThroughWalls { get; set; }
     public int TargetNoProgressTimeoutSec { get; set; }
-    public int GiveQueueIntervalMs { get; set; } = 150;
+    public int GiveQueueIntervalMs { get; set; }   // 0 = each give as soon as the server answers the last (RynthAi's default)
     // Recharge
     public int HealAt { get; set; } = 60;
     public int RestamAt { get; set; } = 30;
@@ -127,6 +139,11 @@ internal sealed class RynthAiSettings
     public int HealOthersAt { get; set; } = 50;
     public int RestamOthersAt { get; set; } = 10;
     public int InfuseOthersAt { get; set; } = 10;
+    // Heal Others (2026-12-14): the switch, the range and Infuse's own-mana floor. Null = a RynthAi without
+    // Heal Others: its rows stay hidden and nothing is sent back.
+    public bool? HealOthersOn { get; set; }
+    public int? HealOthersRange { get; set; }
+    public int? InfuseOthersMinOwnMana { get; set; }
     // Kits, potions and safety stops
     public bool UsePotions { get; set; } = true;
     public bool UseBuffItems { get; set; } = true;
@@ -255,11 +272,18 @@ internal sealed class RynthAiSettings
     public float? OutdoorHuntRange { get; set; }             // yd from the character: how far the next monster may be
     public float? OutdoorHuntRadius { get; set; }            // yd from where the hunt started (0 = anywhere)
     public int? OutdoorHuntPick { get; set; }                // what it goes for: 0 nearest monster, 1 biggest pack, 2 most XP
+    // RynthAi's monster location tracker (2026-12-11). Null = a RynthAi without it: the row hides.
+    public bool? TrackMobLocations { get; set; }
     public bool OpenDoors { get; set; }
     public float OpenDoorRange { get; set; } = 5f;
     // RynthAi OpenDoorsOnPathOnly: Open Doors opens only a closed door on the path of travel. An older plugin ignores it.
     public bool OpenDoorsOnPathOnly { get; set; }
     public bool AutoUnlockDoors { get; set; }
+    // RynthAi Use When Passing (NavUseNames, NavUseReachYards; 2026-12-09): while a route runs, a listed object
+    // within reach is used once. Null = a RynthAi without it: the rows hide, and a save sends null back,
+    // which RynthAi reads as unchanged.
+    public string? NavUseNames { get; set; }
+    public float? NavUseReachYards { get; set; }
     public int MovementMode { get; set; }
     public float NavStopTurnAngle { get; set; } = 20f;
     public float NavResumeTurnAngle { get; set; } = 10f;
@@ -287,6 +311,12 @@ internal sealed class RynthAiSettings
     // RynthAi's unticked prots and banes (buff base names). Null = never received from RynthAi:
     // sent back as null, which RynthAi reads as "unchanged".
     public System.Collections.Generic.List<string>? DisabledBuffs { get; set; }
+    // The Classic Buffs tab's two lists (2026-12-12): Extra Buff Spells (spell ids, cast on top of the buff
+    // list) and Blacklisted Buff Families (spell family ids, never cast). Null = this RynthAi doesn't send
+    // them (older): sent back as null, which RynthAi reads as "unchanged". Replaced, never edited in place
+    // (a clone shares the list with the snapshot it was made from).
+    public System.Collections.Generic.List<int>? ExtraBuffSpellIds { get; set; }
+    public System.Collections.Generic.List<int>? BlacklistedBuffFamilies { get; set; }
     // Buffing's Idle Margin (minutes) and Skip buffs this character can't use (rows since 2026-11-11).
     // Null until RynthAi sends them (0 is a real margin); a save sends null back, which RynthAi leaves alone.
     public int? RebuffIdleMarginMinutes { get; set; }
@@ -321,11 +351,6 @@ internal sealed class RynthAiSettings
     public int? ChestRelockWaitSec { get; set; }
     public string? LootByNames { get; set; }
     public float? LootByNameRadius { get; set; }
-    // Loot chat lines (General > Chat Messages, 2026-12-09), null until RynthAi sends them:
-    // "[RynthAi] Looted [Keep] Pyreal" (each pickup) and "[RynthAi] Pyreal: [Keep] Pyreal" (which
-    // rule an item matches). The names of the Chat Messages switches (feature/chat-toggles).
-    public bool? ChatLootPickups { get; set; }
-    public bool? ChatLootRule { get; set; }
     public int LootJumpHeight { get; set; } = 10;
     public int LootOwnership { get; set; }
     // Recover your own death corpse whole (default on), and travel back to it after a death
@@ -343,6 +368,8 @@ internal sealed class RynthAiSettings
     // Salvage with the 0x027D request sent straight to the server, no salvage panel on screen
     // (default on; used when the engine has API v81; an older RynthAi doesn't send it).
     public bool SalvageWithoutPanel { get; set; } = true;
+    // Take items only a Salvage rule wants when no UST is carried, and keep them (default off; a RynthAi that predates it ignores it).
+    public bool LootSalvageWithoutUst { get; set; }
     public int LootInterItemDelayMs { get; set; } = 50;
     public int LootContentSettleMs { get; set; } = 100;
     public int LootEmptyCorpseMs { get; set; } = 300;

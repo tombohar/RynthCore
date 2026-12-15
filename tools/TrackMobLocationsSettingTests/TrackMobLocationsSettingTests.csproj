@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Offline checks for the Settings > Navigation > Monster Locations row (2026-12-11): the mirror of
+    RynthAi's TrackMobLocations in UI\Data\SettingsData.cs. Hidden until RynthAi sends the value (an
+    older RynthAi omits it and a save sends null, which RynthAi leaves alone); off unless RynthAi says
+    on; the row edits only that property. References the built engine assembly (x86) and reaches the
+    internal types by reflection, like tools\OutdoorHuntPickTests.
+    Run: dotnet run -c Release   (exit 0 = pass, 1 = fail)
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <PlatformTarget>x86</PlatformTarget>
+    <RuntimeIdentifier>win-x86</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <Platforms>x86</Platforms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RootNamespace>TrackMobLocationsSettingTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\RynthCore.Engine\RynthCore.Engine.csproj" />
+  </ItemGroup>
+
+</Project>

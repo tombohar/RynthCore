@@ -55,7 +55,18 @@ internal static partial class ItemsPanel
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? NoBuff { get; set; }
 
+        // "Use for" of a caster row (RynthAi from 2026-11-29, ItemRule.UseFor): "Any", "Buffs" or "Debuffs" =
+        // which caster buffing and the debuff detour take out. Sent for caster rows only (the faces' cue to draw
+        // the picker), applied back by RynthAi; null = not a caster, or a plugin that predates it: no picker,
+        // and nothing written back (RynthAi keeps its saved value).
+        [JsonPropertyName("useFor")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? UseFor { get; set; }
+
         public bool IsShield => string.Equals(Action, ItemsCommands.ShieldAction, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>The faces draw their "Use for" picker: a caster row (not a shield) from a plugin that sends the field.</summary>
+        [JsonIgnore] public bool ShowsUseFor => !IsShield && UseFor != null;
 
         /// <summary>The faces draw their "No buff" toggle: a shield entry (Action "Shield", the only
         /// kind RynthAi applies it to) from a plugin that sends the field.</summary>

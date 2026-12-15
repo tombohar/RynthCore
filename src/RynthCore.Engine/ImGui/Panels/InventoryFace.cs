@@ -385,10 +385,14 @@ internal sealed partial class InventoryFace : IImGuiPanel
         PhosphorIcons.DrawCentered(dl, icons, PhosphorIcons.Coins, new Vector2(x, p.Y), new Vector2(18, RowH), Amber);
         dl.AddText(new Vector2(x + 20, ty), Text, view.PyrealText);
 
-        // Close (the engine's header is off for this panel).
-        if (IconButton("##inv_close", PhosphorIcons.X, new Vector2(p.X + w - 22, p.Y + 1), new Vector2(22, 22), Amber, BtnFill, font: UiFont.Ui11))
-            ImGuiPanelHost.Close(Title);
-        ImGuiNET.ImGui.SetItemTooltip("Close");
+        // Close (the engine's header is off for this panel). Inside another window (Loot & Items, the
+        // Mini Remote) there is nothing of its own to close.
+        if (!ImGuiPanelHost.DrawingEmbedded)
+        {
+            if (IconButton("##inv_close", PhosphorIcons.X, new Vector2(p.X + w - 22, p.Y + 1), new Vector2(22, 22), Amber, BtnFill, font: UiFont.Ui11))
+                ImGuiPanelHost.Close(Title);
+            ImGuiNET.ImGui.SetItemTooltip("Close");
+        }
 
         // Switch to the Classic (retail) look.
         var tb = new Vector2(p.X + w - 46, p.Y + 1);
@@ -1318,8 +1322,6 @@ internal sealed partial class InventoryFace : IImGuiPanel
         var lines = new List<string>(6);
         if (it.Stack > 1)
             lines.Add(it.MaxStack > 1 ? $"Stack {it.Stack:N0} of {it.MaxStack:N0}" : $"Stack {it.Stack:N0}");
-        if (it.MaxUses > 0)
-            lines.Add(it.IsSalvage ? $"{it.Uses:N0} units" : $"{it.Uses:N0} of {it.MaxUses:N0} uses left");
         lines.Add($"Value {it.Value:N0}    Burden {it.Burden:N0}");
         if (it.Workmanship > 0)
             lines.Add("Workmanship " + it.Workmanship.ToString("0.##", CultureInfo.InvariantCulture));

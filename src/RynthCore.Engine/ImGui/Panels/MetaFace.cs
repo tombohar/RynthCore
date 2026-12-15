@@ -101,7 +101,7 @@ internal sealed partial class MetaFace : IImGuiPanel
 
     // ── Saving ───────────────────────────────────────────────────────────
     private readonly MetaAutosave _autosave = new();
-    private readonly MetaBackupPlan _backup = new();
+    private readonly MetaBackupPlan _backup = MetaBackupPlan.Shared;   // shared with the Classic look's Meta tab
     private readonly MetaSaveWatch _saveWatch = new();   // waits for RynthAi's answer to each change
     private static long NowMs => Environment.TickCount64;
 
@@ -163,6 +163,7 @@ internal sealed partial class MetaFace : IImGuiPanel
     public void Draw()
     {
         TakeSnapshot();
+        if (RuleOnly && !RuleWindowFrame()) return;   // the Edit Meta Rule window (MetaFace.RuleWindow.cs)
         if (_view == View.Editor) EditorGuard();
         // A new rule waits until it is filled in (MetaRuleEdit.ReadyToAdd); Back / close add it anyway.
         if (_view == View.Editor && _autosave.Due(NowMs, _editTyping) && (_editIndex >= 0 || MetaRuleEdit.ReadyToAdd(_editRule)))
@@ -194,6 +195,7 @@ internal sealed partial class MetaFace : IImGuiPanel
         ImGuiNET.ImGui.PopFont();
 
         dl.AddRect(origin, origin + size, BtnBord, 4);
+        if (RuleOnly && _view != View.Editor) ImGuiPanelHost.Close(RuleTitle);   // Close, Delete rule or Discard
     }
 
     private void TakeSnapshot()
@@ -346,7 +348,7 @@ internal sealed partial class MetaFace : IImGuiPanel
         if (string.IsNullOrEmpty(file))
             return (NoFileText, Amber, "This meta has no file yet. Save As names one; after that every change saves on its own.");
         if (_view == View.Editor && _autosave.Dirty && _editIndex < 0 && !_editTyping && !MetaRuleEdit.ReadyToAdd(_editRule))
-            return (DraftText, Amber, "A new rule is added once its condition and action are filled in, or when you go Back.");
+            return (DraftText, Amber, "A new rule is added once its condition and action are filled in, or when you " + (RuleOnly ? "close the window." : "go Back."));
         if (_view == View.Editor && _autosave.Dirty)
             return _editTyping
                 ? (EditingText, Amber, "Saves when you leave the box (Enter, Tab or click elsewhere).")

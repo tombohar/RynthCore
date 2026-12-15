@@ -14,6 +14,7 @@ internal static partial class Program
         GestureDeferWaitsForAPlayingMotion();
         GestureDeferStopsWaitingOnAStuckMotion();
         GestureDeferHeldTimeIsNotLateness();
+        GestureDeferStopsWaitingOnABusyListWithNoSwing();
         RingRefusesStartsDuringATransition();
         RingStopRunsFirstAfterTheWindow();
         CastStopFindsAnOutOfOrderStop();
@@ -81,6 +82,54 @@ internal static partial class Program
         Check(r.Defer(0x200, 20_000, out _) && !r.Wedged, "a new motion at the head: waited on again");
         Check(!r.Defer(0, 20_100, out _) && !r.Wedged, "an empty list clears it");
         Check(r.Defer(0x200, 20_200, out _), "the same pointer coming back after an empty read is a new motion");
+    }
+
+    // R-20261211-215744-dd10: the list stayed non-empty after the fight with no swing, its head
+    // changing on every burst the ring sent, so it waited 2.5 s at a time for 77 s.
+    private static void GestureDeferStopsWaitingOnABusyListWithNoSwing()
+    {
+        _case = "gesture defer busy, no swing";
+        var r = new GestureDeferRule(2_500);
+        // The fight: swing after swing, the attack flag set now and then. The old waits hold.
+        nint head = 0x100;
+        int fightWaits = 0;
+        long last = 0;
+        for (long t = 0; t < 30_000; t += 33, head += 4)
+        {
+            bool swing = (t / 1_000) % 2 == 0;   // set half of each second
+            if (swing) last = t;
+            if (r.Defer(head, t, swing, out bool w)) fightWaits++;
+            Check(!w, $"a fight with swings is never taken as stuck (t={t})");
+        }
+        Check(fightWaits > 0 && !r.Wedged, "swings keep the waits");
+
+        // After the last kill: no swing, the head changes each burst.
+        bool wedgedAt = false;
+        long when = 0;
+        int waitsAfter = 0;
+        for (long t = 30_000; t < 60_000; t += 33, head += 4)
+        {
+            bool d = r.Defer(head, t, false, out bool w);
+            if (w && !wedgedAt) { wedgedAt = true; when = t; }
+            if (wedgedAt && d) waitsAfter++;
+        }
+        Check(wedgedAt && r.WedgedBusy, "a list busy with no swing is taken as stuck");
+        Check(when - last > 2_500 && when - last < 2_600, $"once no swing has been read for 2.5 s (took {when - last} ms)");
+        Check(waitsAfter == 0, $"and the ring no longer waits on it ({waitsAfter} waits)");
+
+        Check(r.Defer(head, 60_000, true, out _) && !r.Wedged, "a swing starts: waited on again");
+        Check(!r.Defer(0, 60_100, false, out _) && !r.Wedged, "an empty list clears everything");
+
+        // Unknown attack flag: only the stuck-head rule, as before.
+        var u = new GestureDeferRule(2_500);
+        bool any = false;
+        for (long t = 0; t < 20_000; t += 33, head += 4) { u.Defer(head, t, null, out bool w); any |= w; }
+        Check(!any && !u.Wedged, "with the attack flag unreadable a changing head is still waited on");
+
+        // A short busy list (a cast, a use) is waited on as before.
+        var c = new GestureDeferRule(2_500);
+        Check(c.Defer(0x900, 0, false, out _), "a cast's gesture: the ring waits");
+        Check(c.Defer(0x904, 2_000, false, out bool cw) && !cw, "2 s into it: still waiting, not stuck");
     }
 
     // R-20261209-002250-6372: a busy motion list with a new head each time held every wait to the
@@ -272,7 +321,7 @@ internal static partial class Program
         var enqueue = new Regex(@"AcMainThreadQueue\.(Enqueue\w+)\(");
         var gate = new Regex(@"AcMainThreadQueue\.MustQueue\(teardown: (true|false|!enabled)\)");
         string[] teardownTrue = { "EnqueueStopCompletely", "EnqueueStopMovement", "EnqueueCancelAttack", "EnqueueCloseContainer" };
-        string[] toggles = { "EnqueueSetAutoRun", "EnqueueSetMotion" };
+        string[] toggles = { "EnqueueSetAutoRun", "EnqueueSetMotion", "EnqueueSetMotionSpeed" };
         int sites = 0, bad = 0;
         foreach (string f in files)
         {
@@ -298,7 +347,7 @@ internal static partial class Program
             }
         }
         // 45 in PR #8, + SalvageDirect (v82, ClientHelperHooks) + RemoveClientObject (v83, DeleteObjectHooks).
-        Check(sites == 47, $"47 gated mutator call sites found (got {sites})");
+        Check(sites == 48, $"48 gated mutator call sites found (got {sites})");
         Check(bad == 0, $"every one opens with AcMainThreadQueue.MustQueue(teardown: ...) and the right teardown value ({bad} wrong)");
     }
 

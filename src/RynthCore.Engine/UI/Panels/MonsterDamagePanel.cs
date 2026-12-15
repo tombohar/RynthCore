@@ -605,7 +605,7 @@ internal static class MonsterDamagePanel
                 {
                     string crit = t.CritN > 0 ? t.Crit.ToString("0", CultureInfo.InvariantCulture) : "—";
                     string nc   = t.NonCritN > 0 ? t.NonCrit.ToString("0", CultureInfo.InvariantCulture) : "—";
-                    string ck   = t.Kills > 0 ? t.Casts.ToString("0.00", CultureInfo.InvariantCulture) : "—";
+                    string ck   = CastsPerKill.Text(t.Casts, t.Kills);
                     string line = $"{DamageSource.FormatTier(t.Tier),-4} {(string.IsNullOrEmpty(t.Elem) ? "" : t.Elem),-8} kills {t.Kills,-4} crit {crit,-5} non-crit {nc,-5} casts/kill {ck}";
                     stack.Children.Add(new TextBlock
                     {
@@ -737,7 +737,7 @@ internal static class MonsterDamagePanel
                 var cur = rw.Data;
                 bool onDefault = !HasCustomRule(cur.Name) && cur.AssignedWid == 0;
                 if (onDefault)
-                    DamageCommands.EditRule(cur.Name, static _ => { });   // turn OFF default → an editable custom rule
+                    DamageCommands.EditRule(cur.Name, MonsterInherit.Cover);   // turn OFF default → an editable custom rule
                 else
                 {
                     DamageCommands.ResetRule(cur.Name);                    // turn ON default → drop the custom rule
@@ -989,7 +989,7 @@ internal static class MonsterDamagePanel
             rw.Crit.Foreground    = r.CritN    > 0 ? Brushes.White : Dim;
             rw.NonCrit.Text = r.NonCritN > 0 ? r.NonCrit.ToString("0") : "—";
             rw.NonCrit.Foreground = r.NonCritN > 0 ? Brushes.White : Dim;
-            rw.Casts.Text   = r.Kills > 0 ? r.Casts.ToString("0.00") : "—";
+            rw.Casts.Text   = CastsPerKill.Text(r.Casts, r.Kills);
             rw.Kills.Text   = r.Kills.ToString();
 
             // Weapon: gold = pinned override, dim "Auto: <best>" = following the recommendation.

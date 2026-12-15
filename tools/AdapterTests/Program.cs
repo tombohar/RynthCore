@@ -57,7 +57,7 @@ internal static class Program
                 Run("the Inventory, Item Count and Spell Bar windows, from the character", InventoryWindow);
                 Run("the headless client", HeadlessClient);
                 Run("shapes in the world (draw3d)", ShapesInTheWorld);
-                Run("the client's data folder (v102)", ClientDataFolder);
+                Run("the client's data folder (v103)", ClientDataFolder);
                 if (Environment.GetEnvironmentVariable("RYNTH_ADAPTER_PLUGIN") is { Length: > 0 } real)
                     Run("a real plugin", () => RealPlugin(real));
                 if (Environment.GetEnvironmentVariable("RYNTH_ADAPTER_SUITE") is { Length: > 0 } suite)
@@ -446,7 +446,7 @@ internal static class Program
     }
 
     /// <summary>
-    /// A plugin asks where the client's .dat files are (GetClientDataFolder, v102) and gets the folder the client
+    /// A plugin asks where the client's .dat files are (GetClientDataFolder, v103) and gets the folder the client
     /// named in HELLO's datDir, as HostIcons uses it; one without a portal dat isn't taken.
     /// </summary>
     private static void ClientDataFolder()
@@ -1448,7 +1448,7 @@ internal static class Program
                 PluginHost.Plugin? p = running.FirstOrDefault(r => r.Name == name);
                 T.Check(p is { Failed: false, Initialized: true }, $"{name} started ({p?.FailReason ?? "not loaded"})");
             }
-            // RynthVision reads the terrain from the client's dats: the host's folder (API v102), not rynth-host's own.
+            // RynthVision reads the terrain from the client's dats: the host's folder (API v103), not rynth-host's own.
             if (RynthCore.Headless.Dat.DatFile.FindAcFolder() != null && optional.ContainsKey("RynthVision"))
             {
                 for (int i = 0; i < 10 && !log.Any(l => l.Contains("[RynthVision] Terrain data")); i++) For(1);

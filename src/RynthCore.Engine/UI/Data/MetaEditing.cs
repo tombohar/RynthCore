@@ -88,6 +88,10 @@ internal sealed class MetaAutosave
 /// </summary>
 internal sealed class MetaBackupPlan
 {
+    /// <summary>The one plan the Meta panel and the Classic look's Meta tab share, so editing in both
+    /// in one session never backs up a file a second time (over the first, untouched copy).</summary>
+    public static MetaBackupPlan Shared { get; } = new();
+
     private readonly HashSet<string> _done = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The panel was opened: the next save of each file backs it up again.</summary>

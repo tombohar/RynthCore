@@ -11,6 +11,10 @@
 //  title bar or background; "fitHeight" follows the height the plugin asks for; "edgeToEdge" has no
 //  padding; a window that failed is asked again every 5 s. What it leaves out: pop-outs, saved places
 //  and sizes, text-size steps, windows that belong to one game server (this host doesn't detect them).
+//  An engine face can stand in for a window of the same title (HostDashboard.StandsIn: the engine's
+//  RynthAi face, which draws the Classic look, while the dashboard's look is Classic): the window isn't
+//  drawn, its bar button opens and closes the face, and whichever was open hands its open state to the
+//  other when the look changes, as the engine's TakeOver and ReleaseTakeOver do.
 //  Runs on the render path of RemoteUi.Frame, with its ImGui context current.
 // ============================================================================
 
@@ -40,7 +44,8 @@ internal sealed class RemoteWindows
 
     private readonly PluginHost _plugins;
     private List<Hosted> _windows = new();
-    private readonly HashSet<string> _open = new(), _seen = new();
+    // _asFace: the windows an engine face stands in for now (HostDashboard.StandsIn).
+    private readonly HashSet<string> _open = new(), _seen = new(), _asFace = new();
     private readonly Dictionary<string, Shown> _state = new();
     private long _nextManifestMs;
 
@@ -53,6 +58,7 @@ internal sealed class RemoteWindows
     /// <summary>Opens or closes a window by its title. False when no plugin offers one.</summary>
     public bool Set(string title, bool open)
     {
+        if (RynthCore.HostUi.HostDashboard.StandsIn(title)) return false;   // the engine face's (HostDashboard.PanelOpen)
         Hosted? h = _windows.FirstOrDefault(w => w.Decl.Title.Equals(title, StringComparison.OrdinalIgnoreCase) && Listed(w));
         if (h == null) return false;
         if (open) _open.Add(h.Key); else _open.Remove(h.Key);
@@ -62,6 +68,7 @@ internal sealed class RemoteWindows
     /// <summary>What a plugin's SetPanelOpen asks: mode 1 open, 0 close, 2 toggle, -1 just ask. 1 open / 0 closed afterwards, -1 no such window.</summary>
     public int PanelOpen(string title, int mode)
     {
+        if (RynthCore.HostUi.HostDashboard.StandsIn(title)) return -1;   // the engine face's (HostDashboard.PanelOpen)
         Hosted? h = _windows.FirstOrDefault(w => w.Decl.Title.Equals(title, StringComparison.OrdinalIgnoreCase) && Listed(w));
         if (h == null) return -1;
         bool open = _open.Contains(h.Key);
@@ -83,10 +90,40 @@ internal sealed class RemoteWindows
             _nextManifestMs = nowMs + ManifestEveryMs;
             ReadManifests();
         }
+        HandOver();
         DrawBar(scale);
         foreach (Hosted h in _windows.ToList())
-            if (Listed(h) && _open.Contains(h.Key))
+            if (Listed(h) && _open.Contains(h.Key) && !_asFace.Contains(h.Key))
                 DrawWindow(h, display, scale, nowMs);
+    }
+
+    /// <summary>
+    /// A window an engine face now stands in for (or no longer does) hands its open state over: the one
+    /// that shows is open if either was, and the other is closed, so a later change carries it back.
+    /// </summary>
+    private void HandOver()
+    {
+        foreach (Hosted h in _windows)
+        {
+            if (!Listed(h)) continue;
+            string title = h.Decl.Title;
+            bool face = RynthCore.HostUi.HostDashboard.StandsIn(title);
+            if (face == _asFace.Contains(h.Key)) continue;
+            if (face)
+            {
+                if (_open.Remove(h.Key)) RynthCore.HostUi.HostDashboard.SetFaceOpen(title, true);
+                _asFace.Add(h.Key);
+            }
+            else
+            {
+                if (RynthCore.HostUi.HostDashboard.FaceOpen(title))
+                {
+                    _open.Add(h.Key);
+                    RynthCore.HostUi.HostDashboard.SetFaceOpen(title, false);
+                }
+                _asFace.Remove(h.Key);
+            }
+        }
     }
 
     private void ReadManifests()
@@ -126,11 +163,13 @@ internal sealed class RemoteWindows
             foreach (Hosted h in bar)
             {
                 ImGui.SameLine();
-                bool on = _open.Contains(h.Key);
+                bool face = _asFace.Contains(h.Key);
+                bool on = face ? RynthCore.HostUi.HostDashboard.FaceOpen(h.Decl.Title) : _open.Contains(h.Key);
                 if (on) ImGui.PushStyleColor(ImGuiCol.Button, ImGui.GetColorU32(ImGuiCol.ButtonActive));
                 if (ImGui.Button(h.Decl.Title + "##rwb_" + h.Key))
                 {
-                    if (on) _open.Remove(h.Key); else _open.Add(h.Key);
+                    if (face) RynthCore.HostUi.HostDashboard.SetFaceOpen(h.Decl.Title, !on);
+                    else if (on) _open.Remove(h.Key); else _open.Add(h.Key);
                 }
                 if (on) ImGui.PopStyleColor();
             }

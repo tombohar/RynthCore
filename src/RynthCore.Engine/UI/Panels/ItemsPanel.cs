@@ -832,7 +832,8 @@ internal static partial class ItemsPanel
         for (int i = 0; i < a.Count; i++)
             if (a[i].Id != b[i].Id || a[i].Name != b[i].Name || a[i].Element != b[i].Element
                 || !string.Equals(a[i].Action, b[i].Action, StringComparison.OrdinalIgnoreCase)
-                || a[i].NoBuff != b[i].NoBuff) return true;   // so this panel never saves back a stale noBuff
+                || a[i].NoBuff != b[i].NoBuff   // so this panel never saves back a stale noBuff
+                || !string.Equals(a[i].UseFor, b[i].UseFor, StringComparison.Ordinal)) return true;   // nor a stale useFor
         return false;
     }
 

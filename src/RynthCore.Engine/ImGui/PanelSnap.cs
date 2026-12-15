@@ -1,7 +1,8 @@
 // ============================================================================
 //  RynthCore.Engine - ImGui/PanelSnap.cs
-//  Docked windows that snap together and move as one, so the bar and RynthAi move
-//  together. Step 1: the toolbar and the docked (in-game) panels;
+//  Docked windows that snap together and move as one (Tom 2026-12-05: "A cool UI
+//  feature would be if we can SNAP panels together... The bar and RynthAi, etc..
+//  so they move together"). Step 1: the toolbar and the docked (in-game) panels;
 //  popped-out windows are left alone.
 //
 //  - Dragging a docked window near another window's edge, or the screen's, makes

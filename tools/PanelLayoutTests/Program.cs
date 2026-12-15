@@ -68,12 +68,13 @@ namespace PanelLayoutTests
                 Run(CommandReplies);
                 Run(NamedLayouts);
                 Run(PulledOnScreenNeverMovesTheSavedSpot);
+                Run(AFormerDefaultSizeCountsAsNeverChosen);
                 Run(TheBarKeepsItsHome);
                 Run(HomeSurvivesAReloadThroughTheStore);
                 Run(PopOutsFollowTheGameWindowAndStayOnScreen);
                 Run(BringWindowsBack);
-                Run(PopOutAfterADockUsesTheLastSpot);
                 Run(AMonitorUnpluggedAndPluggedBackIn);
+                Run(PopOutAfterADockUsesTheLastSpot);
             }
             finally
             {
@@ -348,6 +349,21 @@ namespace PanelLayoutTests
         private static readonly System.Numerics.Vector2 Full = new(1600, 900);
 
         private static System.Numerics.Vector2 V(float x, float y) => new(x, y);
+
+        // 2026-12-05: the Monsters panel's default grew from 1060x460 to 1280x600, and opening a panel
+        // saves its size, so the old default is saved for everyone who ever opened it.
+        private static void AFormerDefaultSizeCountsAsNeverChosen()
+        {
+            Case("placement: a saved former default opens at today's");
+            Eq(HomePlace.OpeningSize(V(0, 0), V(1280, 600), V(1060, 460), Full), V(1280, 600), "nothing saved: the default");
+            Eq(HomePlace.OpeningSize(V(1060, 460), V(1280, 600), V(1060, 460), Full), V(1280, 600), "the former default saved: the default");
+            Eq(HomePlace.OpeningSize(V(1059.1f, 460.9f), V(1280, 600), V(1060, 460), Full), V(1280, 600), "a pixel off from a display scale: still it");
+            Eq(HomePlace.OpeningSize(V(1100, 460), V(1280, 600), V(1060, 460), Full), V(1100, 460), "a size the player chose stays");
+            Eq(HomePlace.OpeningSize(V(1060, 700), V(1280, 600), V(1060, 460), Full), V(1060, 700), "even one with the old width");
+            Eq(HomePlace.OpeningSize(V(1500, 800), V(1280, 600), V(1060, 460), V(1024, 768)), V(1500, 800), "chosen: kept, however big");
+            Eq(HomePlace.OpeningSize(V(0, 0), V(1280, 600), V(1060, 460), V(1024, 768)), V(1024, 600), "never chosen: no wider than the game view");
+            Eq(HomePlace.OpeningSize(V(1060, 460), V(1280, 600), V(1060, 460), V(0, 0)), V(1280, 600), "the game view not known yet");
+        }
 
         private static void PulledOnScreenNeverMovesTheSavedSpot()
         {

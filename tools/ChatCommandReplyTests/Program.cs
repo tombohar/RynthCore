@@ -110,6 +110,7 @@ internal static class Program
         ("characters", "chars", "characters now"),
         ("itemcount", "itemhud", "itemcount now"),
         ("itemtool", "itemtool", "itemtool now"),
+        ("lootitems", "lootitems why", "lootitems nowhere"),
         ("resetbar", "barreset", "resetbar now"),
         ("actionstate", "actions", "actionstate now"),
         ("unlockactions", "unlock", "unlockactions now"),
@@ -290,7 +291,7 @@ internal static class Program
         Check(ChatCommandReplies.OracleSkillsTab("skills") == 0 && ChatCommandReplies.OracleSkillsTab("attributes") == 1
               && ChatCommandReplies.OracleSkillsTab("progression") == 2 && ChatCommandReplies.OracleSkillsTab("none") == -1
               && ChatCommandReplies.OracleSkillsTab("frob") == ChatCommandReplies.InvalidTab, "oracle-skills tabs");
-        Check(ChatCommandReplies.ClassicTab("LOOT") == 5 && ChatCommandReplies.ClassicTab("frob") == -1, "the Classic tabs by name");
+        Check(ChatCommandReplies.ClassicTab("LOOT") == 9 && ChatCommandReplies.ClassicTab("Options") == 0 && ChatCommandReplies.ClassicTab("frob") == -1, "the Classic tabs by name");
         Check(ChatCommandReplies.TryPanelId("0x1F", out uint id) && id == 0x1F && ChatCommandReplies.TryPanelId("12", out id) && id == 12
               && !ChatCommandReplies.TryPanelId("twelve", out _), "AC panel ids: decimal or 0x hex");
     }

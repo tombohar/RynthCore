@@ -82,6 +82,7 @@ internal sealed partial class MetaFace
     private bool _ruleNameActive, _focusRuleName;
 
     private const string BackLabel = PhosphorIcons.ArrowLeft + " Back";
+    private const string CloseLabel = PhosphorIcons.X + " Close";   // Back in the Edit Meta Rule window
     private const string AddLabel = PhosphorIcons.Plus + " Add";
     private const string SetCurrentLabel = PhosphorIcons.MapPin + " Set current";
     private const string EmbedLoadedLabel = PhosphorIcons.Path + " Embed loaded";
@@ -123,6 +124,7 @@ internal sealed partial class MetaFace
             ? "Another meta was loaded while you edited a rule; your last change to it was not saved."
             : "Another meta was loaded, so the rule editor closed.";
         _listNoteAt = NowMs;
+        if (RuleOnly) Classic.ClassicMetaEdits.Note(_listNote);   // the window shuts: say why on the Meta tab
     }
 
     private static string EditFileOf(string? metaPath) =>
@@ -205,13 +207,14 @@ internal sealed partial class MetaFace
         float w = size.X;
 
         // [<- Back]  New rule / Edit rule                Saved
-        float backW = BtnW(BackLabel, 60);
-        if (Button(BackLabel + "##back", top, new Vector2(backW, 22), Mute, BtnFill, BtnBord))
+        string back = RuleOnly ? CloseLabel : BackLabel;
+        float backW = BtnW(back, 60);
+        if (Button(back + "##back", top, new Vector2(backW, 22), Mute, BtnFill, BtnBord))
         {
             LeaveEditor();
             return;
         }
-        ImGuiNET.ImGui.SetItemTooltip("Back to the rule list (saves this rule)");
+        ImGuiNET.ImGui.SetItemTooltip(RuleOnly ? "Close the window (saves this rule)" : "Back to the rule list (saves this rule)");
         float indW = SaveIndicatorWidth(editor: true);
         ImFontPtr bold = ImGuiFonts.Get(UiFont.UiBold11);
         float tx = top.X + backW + 8;
@@ -745,7 +748,7 @@ internal sealed partial class MetaFace
         {
             ImGuiNET.ImGui.PushFont(ImGuiFonts.Get(UiFont.Ui9));
             dl.AddText(new Vector2(p.X, p.Y + (h - ImGuiNET.ImGui.GetFontSize()) * 0.5f), Faded(Mute),
-                _editIndex < 0 ? "Added once it is filled in, or on Back." : "Changes save on their own.");
+                _editIndex < 0 ? (RuleOnly ? "Added once it is filled in, or on Close." : "Added once it is filled in, or on Back.") : "Changes save on their own.");
             ImGuiNET.ImGui.PopFont();
         }
 

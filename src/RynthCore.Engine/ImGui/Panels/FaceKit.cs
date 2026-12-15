@@ -135,18 +135,18 @@ internal static class FaceKit
     public static float ButtonWidth(string label) => ImGuiNET.ImGui.CalcTextSize(label).X + 16;
 
     /// <summary>
-    /// A draggable column edge at screen x (a 6 px handle, resize cursor on hover).
+    /// A draggable column edge at screen x (a <paramref name="grab"/> px handle, resize cursor on hover).
     /// Dragging changes <paramref name="width"/> (never below <paramref name="min"/>);
     /// <paramref name="onCommit"/> runs when the drag ends, to save it. Leaves the
     /// cursor where it was. Returns true while the width is changing.
     /// </summary>
     public static bool ColumnDivider(string id, float x, float top, float height, ref float width, float min,
-        Action<float>? onCommit)
+        Action<float>? onCommit, bool leftEdge = false, bool quiet = false, float grab = 6)
     {
         Vector2 saved = ImGuiNET.ImGui.GetCursorScreenPos();
-        ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(x - 3, top));
+        ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(x - grab * 0.5f, top));
         ImGuiNET.ImGui.SetNextItemAllowOverlap();
-        ImGuiNET.ImGui.InvisibleButton(id, new Vector2(6, height));
+        ImGuiNET.ImGui.InvisibleButton(id, new Vector2(grab, height));
         bool active = ImGuiNET.ImGui.IsItemActive();
         bool hot = active || ImGuiNET.ImGui.IsItemHovered();
         if (hot) ImGuiNET.ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeEW);
@@ -154,6 +154,7 @@ internal static class FaceKit
         if (active)
         {
             float dx = ImGuiNET.ImGui.GetIO().MouseDelta.X;
+            if (leftEdge) dx = -dx;
             if (dx != 0)
             {
                 width = Math.Max(min, width + dx);
@@ -161,8 +162,9 @@ internal static class FaceKit
             }
         }
         if (ImGuiNET.ImGui.IsItemDeactivated()) onCommit?.Invoke(width);
-        ImGuiNET.ImGui.GetWindowDrawList().AddLine(new Vector2(x, top + 3), new Vector2(x, top + height - 3),
-            hot ? Teal : BtnBord, hot ? 2f : 1f);
+        if (hot || !quiet)
+            ImGuiNET.ImGui.GetWindowDrawList().AddLine(new Vector2(x, top + 3), new Vector2(x, top + height - 3),
+                hot ? Teal : BtnBord, hot ? 2f : 1f);
         ImGuiNET.ImGui.SetCursorScreenPos(saved);
         return changed;
     }

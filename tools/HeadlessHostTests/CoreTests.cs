@@ -15,7 +15,7 @@ internal static unsafe class CoreTests
     {
         Fixture f = Fixture.Shared;
         using var _ = f.Context.Enter();
-        T.Eq(f.Api->Version, 102u, "API version");
+        T.Eq(f.Api->Version, 103u, "API version");
         T.Check(f.Api->ImGuiContext == IntPtr.Zero && f.Api->GameHwnd == IntPtr.Zero, "no ImGui, no window");
         T.Eq(((delegate* unmanaged[Cdecl]<uint>)f.Api->GetPlayerIdFn)(), 0x50000001u, "GetPlayerId while in the world");
         T.Eq(Marshal.PtrToStringAnsi(((delegate* unmanaged[Cdecl]<IntPtr>)f.Api->GetAccountNameFn)()), Fixture.Account, "account name");

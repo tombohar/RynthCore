@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Offline checks for what the Monsters panel decides without asking RynthAi: which monster rule
+    covers a monster, in combat's order, and what its cells show (src\RynthCore.Engine\UI\Data\
+    MonsterRuleLogic.cs, with the real rule class, MonsterRule.cs), and keeping the rows where
+    they are under the pointer (HeldOrder.cs), what the weapon pickers offer (CombatItems.cs), the
+    Full table's columns (MonsterColumns.cs), what its cells say (MonsterFullView.cs) and the
+    Simple view's list (MonsterSimpleView.cs); all compiled in as is. Nothing native.
+    Run: dotnet run -c Release   (exit 0 = pass, 1 = fail)
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RootNamespace>MonsterPanelTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\MonsterRule.cs" Link="Engine\MonsterRule.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\MonsterRuleLogic.cs" Link="Engine\MonsterRuleLogic.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\HeldOrder.cs" Link="Engine\HeldOrder.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\CombatItems.cs" Link="Engine\CombatItems.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\CastsPerKill.cs" Link="Engine\CastsPerKill.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\DamageCommands.Rules.cs" Link="Engine\DamageCommands.Rules.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\DamageRows.cs" Link="Engine\DamageRows.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\DamageRowStats.cs" Link="Engine\DamageRowStats.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\DamageWeaponUse.cs" Link="Engine\DamageWeaponUse.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\MonsterColumns.cs" Link="Engine\MonsterColumns.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\MonsterDecision.cs" Link="Engine\MonsterDecision.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\MonsterFullView.cs" Link="Engine\MonsterFullView.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\MonsterInherit.cs" Link="Engine\MonsterInherit.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\MonsterPayload.cs" Link="Engine\MonsterPayload.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\MonsterShapes.cs" Link="Engine\MonsterShapes.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\MonsterSimpleView.cs" Link="Engine\MonsterSimpleView.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\MonsterSpellDefs.cs" Link="Engine\MonsterSpellDefs.cs" />
+  </ItemGroup>
+
+</Project>

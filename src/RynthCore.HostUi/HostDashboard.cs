@@ -73,6 +73,9 @@ internal static unsafe class HostDashboard
         Engine.ImGuiBackend.Panels.ItemToolFace.Register();
         Engine.ImGuiBackend.Panels.SpellBarFace.Register();
         Engine.ImGuiBackend.Panels.LuaFace.Register();
+        // RynthAi's dashboard face, the engine's (and with it the Loot Editor and Dungeon Map stand-ins): it
+        // draws the Classic look in place of RynthAi's window while the look is Classic (StandsIn).
+        Engine.ImGuiBackend.Panels.RynthAiFace.Register();
         foreach (string title in EnginePanels)
             if (!ImGuiPanelHost.HasFace(title)) Engine.ImGuiBackend.Panels.PlaceholderFace.Register(title);
     }
@@ -135,11 +138,64 @@ internal static unsafe class HostDashboard
             OpenPanel(panel, toggle ? 2 : 1);
             return string.Empty;
         }
-        if (verb == "dashboard" && words.Length > 2 && words[2].Equals("classic", StringComparison.OrdinalIgnoreCase))
-            return "The Classic look isn't in RynthHost yet: the dashboard comes back in a few seconds.";
+        if (verb == "dashboard")
+            return DashboardCommand(words);
         return verb.Length == 0
             ? "RynthHost answers /rc for its windows (settings, report, miniremote, skills, ...)."
             : $"/rc {verb} isn't in RynthHost yet.";
+    }
+
+    /// <summary>
+    /// "/rc dashboard [classic|modern|tab &lt;name&gt;]", as the engine's (RynthCoreChatCommands.DashboardCommand,
+    /// with its replies): the RynthAi dashboard's look and the Classic look's tab, then the dashboard opens.
+    /// RynthAi's "Classic look" menu item sends "/rc dashboard classic".
+    /// </summary>
+    private static string DashboardCommand(string[] words)
+    {
+        string title = Engine.ImGuiBackend.Panels.RynthAiFace.Title;
+        string usage = Engine.Compatibility.ChatCommandReplies.Usage("dashboard");
+        if (words.Length == 2)
+            return "The RynthAi dashboard's look is " + (RynthAiDashboardState.Classic ? "Classic" : "Modern") + ". " + usage;
+        bool classic;
+        string? tabName = null;
+        string arg = words[2];
+        if (arg.Equals("tab", StringComparison.OrdinalIgnoreCase))
+        {
+            int i = words.Length > 3 ? Engine.Compatibility.ChatCommandReplies.ClassicTab(words[3]) : -1;
+            if (i < 0) return usage;
+            RynthAiDashboardState.SetClassicTab(i);
+            Engine.ImGuiBackend.Panels.RynthAiFace.SwitchLook(classic: true);
+            classic = true;
+            tabName = Engine.Compatibility.ChatCommandReplies.ClassicTabNames[i];
+        }
+        else if (arg.Equals("classic", StringComparison.OrdinalIgnoreCase)) { Engine.ImGuiBackend.Panels.RynthAiFace.SwitchLook(classic: true); classic = true; }
+        else if (arg.Equals("modern", StringComparison.OrdinalIgnoreCase)) { Engine.ImGuiBackend.Panels.RynthAiFace.SwitchLook(classic: false); classic = false; }
+        else return usage;
+        bool hasDashboard = ImGuiPanelHost.HasFace(title);
+        // RynthAi's window, or this face while the look is Classic (StandsIn): whichever shows now.
+        if (hasDashboard) OpenPanel(title, 1);
+        return Engine.Compatibility.ChatCommandReplies.DashboardReply(classic, tabName, hasDashboard);
+    }
+
+    /// <summary>
+    /// An engine face drawn in place of the plugin window of the same title: the engine's TakeOver the
+    /// other way round. RynthAi's dashboard window takes the "RynthAi" panel's place, as in the engine;
+    /// while the dashboard's look is Classic (the engine's RynthAiDashboardState, the file the player's
+    /// in-game clients share) the engine's own face draws it, as it does in the game.
+    /// </summary>
+    public static bool StandsIn(string title) =>
+        title.Equals(Engine.ImGuiBackend.Panels.RynthAiFace.Title, StringComparison.OrdinalIgnoreCase)
+        && ImGuiPanelHost.HasFace(Engine.ImGuiBackend.Panels.RynthAiFace.Title)
+        && RynthAiDashboardState.Classic;
+
+    /// <summary>Whether the engine face <paramref name="title"/> is open.</summary>
+    public static bool FaceOpen(string title) => ImGuiPanelHost.HasFace(title) && ImGuiPanelHost.IsOpen(title);
+
+    /// <summary>Opens or closes the engine face <paramref name="title"/>.</summary>
+    public static void SetFaceOpen(string title, bool open)
+    {
+        if (!ImGuiPanelHost.HasFace(title) || ImGuiPanelHost.IsOpen(title) == open) return;
+        if (open) ImGuiPanelHost.Open(title); else ImGuiPanelHost.Close(title);
     }
 
     /// <summary>

@@ -86,6 +86,8 @@ internal sealed unsafe class ScriptWindowFace : IImGuiPanel
     {
         float s = EngineFrameController.FontScale;
         if (!(s > 0f) || !float.IsFinite(s)) s = 1f;
+        // Sizes in the units the replay draws in (its text size included); the position on screen without.
+        float z = s * ImGuiFonts.StepRatio(UiFont.Ui11);
         Vector2 pos, size, avail, cursor;
         ImGuiNative.igGetWindowPos(&pos);
         ImGuiNative.igGetWindowSize(&size);
@@ -97,9 +99,9 @@ internal sealed unsafe class ScriptWindowFace : IImGuiPanel
         var g = new ScriptGeometry
         {
             Pos = pos / s,
-            Size = size / s,
-            Avail = avail / s,
-            Cursor = cursor / s,
+            Size = size / z,
+            Avail = avail / z,
+            Cursor = cursor / z,
             Flags = flags,
         };
         ScriptWindow w = _window;

@@ -50,8 +50,8 @@ internal sealed class WorldTransitionState
     /// The hold after a death, a portal or a landblock jump ends. 1 s since 2026-12-05 (was 5 s, from the 10-13
     /// robustness PR, set from one crash): every plugin's use, give, cast, attack and walk was turned away for the
     /// first 5 s after each landing, with no word of it. RynthAi couldn't fight or heal where a Thread drops you,
-    /// and a script's item use 3 s after a portal was refused (14 s lost to every death in a script that
-    /// re-enters after dying). Tom asked for 1 s. Dead and in portal space still hold the whole time.
+    /// and a script's gem or press give 3 s after the hall's portal was refused (14 s lost to every death in
+    /// threads.lua). Tom asked for 1 s. Dead and in portal space still hold the whole time.
     /// </summary>
     public const long SettleMs = 1_000;
 

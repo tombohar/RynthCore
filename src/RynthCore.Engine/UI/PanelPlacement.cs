@@ -101,6 +101,21 @@ internal sealed class HomePlace
             Math.Clamp(pos.Y, 0, Math.Max(0, display.Y - size.Y)));
     }
 
+    /// <summary>
+    /// The size a window opens at when its panel once had another default, <paramref name="former"/>:
+    /// the saved one, unless nothing is saved or what is saved is that former default (opening a panel
+    /// saves its size, so everyone who opened it has it saved without ever choosing it). Then
+    /// <paramref name="first"/>, no bigger than <paramref name="display"/> once that is known. All in
+    /// one unit (the panel specs' logical one).
+    /// </summary>
+    public static Vector2 OpeningSize(Vector2 saved, Vector2 first, Vector2 former, Vector2 display)
+    {
+        // A pixel or two off: a size saved through a display scale does not always come back exact.
+        bool never = saved.X <= 0 || saved.Y <= 0 || (MathF.Abs(saved.X - former.X) <= 2 && MathF.Abs(saved.Y - former.Y) <= 2);
+        if (!never) return saved;
+        return display.X <= 1 || display.Y <= 1 ? first : Vector2.Min(first, display);
+    }
+
     /// <summary>Within half a pixel on both axes (ImGui truncates window positions).</summary>
     public static bool Near(Vector2 a, Vector2 b) => MathF.Abs(a.X - b.X) <= 0.5f && MathF.Abs(a.Y - b.Y) <= 0.5f;
 

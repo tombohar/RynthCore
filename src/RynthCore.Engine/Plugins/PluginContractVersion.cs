@@ -97,15 +97,25 @@ internal static class PluginContractVersion
     /// <summary>The API version with GetPlayerPick and GetCreatureAttributes.</summary>
     public const uint PlayerPick = 100;
 
-    // v101 is the Appraise hotkey (no table change; release 2026.12.13.1).
-    // v102: GetClientDataFolder(buffer, length) -> bytes: the folder holding the client's .dat files (client_portal.dat,
+    // v101: no table change in this build. On the release line (2026.12.12.1) it is the Appraise hotkey: GetPlayerPick
+    //       reports a Hotkey pick kind there. This build has no such hotkey and never reports that kind; the number is
+    //       kept so SetMotionSpeed is v102 on both lines.
+
+    // v102: SetMotionSpeed(motion, enabled, speed, hold): a movement motion at a fraction of full speed through AC's own
+    //       MovePlayer (turn, walk, run, sidestep), changeable while held - the phone's analog stick (RynthRemote 0.12).
+    //       Its table slot follows v100's two (GetPlayerPickFn, GetCreatureAttributesFn), the same shape as the release line.
+    /// <summary>The API version with SetMotionSpeed.</summary>
+    public const uint MotionSpeed = 102;
+
+    // v103: GetClientDataFolder(buffer, length) -> bytes: the folder holding the client's .dat files (client_portal.dat,
     //      client_cell_1.dat), UTF-8. The engine answers acclient.exe's own folder; rynth-host the folder its link client
     //      named in HELLO's datDir (else --ac-folder, else the default install). For plugins that read the dats
     //      themselves (RynthVision's terrain, RynthAi's line of sight and spell components), which used to take the
     //      running program's folder: right in acclient.exe, wrong in rynth-host (2026-12-14). The SDK's
-    //      HasClientDataFolder / GetClientDataFolder. PROVISIONAL: whichever branch merges second renumbers.
+    //      HasClientDataFolder / GetClientDataFolder. Its slot follows SetMotionSpeedFn (v102). It was 102 on the
+    //      rynth-host branch until it met the PC line, where SetMotionSpeed had taken 102 (2026-12-14).
     /// <summary>The API version with GetClientDataFolder.</summary>
-    public const uint ClientDataFolder = 102;
+    public const uint ClientDataFolder = 103;
 
-    public const uint Current = 102;
+    public const uint Current = 103;
 }

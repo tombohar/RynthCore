@@ -174,19 +174,19 @@ its settings menu carries the Discord relay (`UI/Data/Discord`, a webhook/bot cl
 with the player's shared `rynthchat_settings.json`). Bringing it in means a host input path and a relay that stays off,
 not shims.
 
-Not there yet: the other engine panels themselves (chat, RynthNav's panels), the Classic look (it
-needs the retail sprites), the engine's toolbar (the "Rynth" bar stands in), saved window places, pop-outs, and the engine's look for more than one client per process (HostUi is
+Not there yet: the other engine panels themselves (chat, RynthNav's panels), the engine's toolbar (the "Rynth" bar stands in), saved window places, pop-outs, and the engine's look for more than one client per process (HostUi is
 static: the client that attached last has it).
 
-## The client's data folder (API v102, 2026-12-14)
+## The client's data folder (API v103, 2026-12-14)
 
 Plugins that read the game's .dat files themselves (RynthVision's terrain for slopes and water, RynthAi's line of
 sight and spell components) used to look in the running program's folder: acclient.exe's in the game, but
-rynth-host.exe's here. `GetClientDataFolder` (v102; the SDK's `HasClientDataFolder` / `GetClientDataFolder()`) answers
+rynth-host.exe's here. `GetClientDataFolder` (v103; it was v102 until this branch met the release line, where v102 is
+SetMotionSpeed; the SDK's `HasClientDataFolder` / `GetClientDataFolder()`) answers
 the folder instead: the engine acclient.exe's, rynth-host the one it also uses for icons (`HostContext.DatFolder`:
 `--ac-folder` if given, else the client's HELLO `datDir`, else the default install; taken only if it has a
 client_portal.dat). A plugin falls back to its own search on an older host or an empty answer. rynth-host reports
-API 102: the slots it leaves empty between 92 and 102 are zero, and the SDK's checks look at the slot as well.
+API 103: the slots it leaves empty between 92 and 103 (v102's SetMotionSpeed among them) are zero, and the SDK's checks look at the slot as well.
 
 ## Shapes in the world (capability `draw3d`, draft 0.5)
 

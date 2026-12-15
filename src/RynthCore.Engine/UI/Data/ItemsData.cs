@@ -76,6 +76,25 @@ internal static unsafe class ItemsCommands
     public static readonly string[] Elements = { "Slash", "Pierce", "Bludgeon", "Fire", "Cold", "Lightning", "Acid", "Nether" };
     public static readonly string[] ConsumableTypes = { "General", "Lockpick", "HealthKit", "HealthPotion", "ManaPotion", "StaminaPotion", "ManaStone", "Stamina", "Pet" };
 
+    /// <summary>A caster row's "Use for" choices (RynthAi's ItemRule.UseFor values; Any first, the default).</summary>
+    public static readonly string[] UseForChoices = { "Any", "Buffs", "Debuffs" };
+
+    /// <summary>The index of <paramref name="useFor"/> in <see cref="UseForChoices"/> (any case); 0 (Any) for anything else.</summary>
+    public static int UseForIndex(string? useFor)
+    {
+        for (int i = 0; i < UseForChoices.Length; i++)
+            if (string.Equals(UseForChoices[i], useFor, StringComparison.OrdinalIgnoreCase)) return i;
+        return 0;
+    }
+
+    /// <summary>The faces' tooltip on the Use for picker.</summary>
+    public const string UseForTip =
+        "Use for: which jobs this caster is taken out for.\n" +
+        "Buffs: buffing (and spell heals) take it out first. Debuffs: 'Swap to a wand for debuffs' does.\n" +
+        "Any (the default): both, in the list's order. One set to Buffs or Debuffs is used for the other\n" +
+        "only when no caster for that job and no Any caster can come out. The wand you attack with doesn't change.\n" +
+        "Also: /ra itemuse <item> <any|buffs|debuffs>, /ra itemuse status.";
+
     private static IntPtr Export(string name) => PluginExportBinder.Resolve("RynthAi", name);
 
     /// <summary>Saves the whole items payload, already serialized (a copy the caller no longer changes).</summary>
