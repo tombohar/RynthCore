@@ -9,8 +9,9 @@
 //  What it keeps from the engine's host (ImGui/Panels/PluginWindowFace.cs, UI/Sections/PluginWindows.cs):
 //  a "takeOver" window (the dashboard) is open to begin with; "chrome": "none" is a window with no
 //  title bar or background; "fitHeight" follows the height the plugin asks for; "edgeToEdge" has no
-//  padding; a window that failed is asked again every 5 s. What it leaves out: pop-outs, saved places
-//  and sizes, text-size steps, windows that belong to one game server (this host doesn't detect them).
+//  padding; a window that failed is asked again every 5 s. What it leaves out: pop-outs, saved sizes
+//  (places are kept since 2026-12-17: "where each window sits" below), text-size steps, windows that
+//  belong to one game server (this host doesn't detect them).
 //  An engine face can stand in for a window of the same title (HostDashboard.StandsIn: the engine's
 //  RynthAi face, which draws the Classic look, while the dashboard's look is Classic): the window isn't
 //  drawn, its bar button opens and closes the face, and whichever was open hands its open state to the
@@ -18,6 +19,7 @@
 //  Runs on the render path of RemoteUi.Frame, with its ImGui context current.
 // ============================================================================
 
+using System.Globalization;
 using System.Numerics;
 using ImGuiNET;
 using RynthCore.Engine.UI.Sections;
@@ -40,6 +42,7 @@ internal sealed class RemoteWindows
         public long FailedAtMs = -1;
         public float WantHeight, Extra, Width;
         public int Order;
+        public Vector2 LastSize;
     }
 
     private readonly PluginHost _plugins;
@@ -85,6 +88,8 @@ internal sealed class RemoteWindows
     /// <summary>One frame: the plugins' manifests now and then, the button bar, and every window that is open.</summary>
     public void Draw(Vector2 display, float scale, long nowMs)
     {
+        _screenChanged = Math.Abs(display.X - _screen.X) >= 1f || Math.Abs(display.Y - _screen.Y) >= 1f;
+        _screen = display;
         if (nowMs >= _nextManifestMs)
         {
             _nextManifestMs = nowMs + ManifestEveryMs;
@@ -95,6 +100,7 @@ internal sealed class RemoteWindows
         foreach (Hosted h in _windows.ToList())
             if (Listed(h) && _open.Contains(h.Key) && !_asFace.Contains(h.Key))
                 DrawWindow(h, display, scale, nowMs);
+        SavePlacesIfDue(nowMs);
     }
 
     /// <summary>
@@ -199,9 +205,22 @@ internal sealed class RemoteWindows
         bool fit = d.FitHeight && st.WantHeight > 0f;
         if (fit) height = st.WantHeight + st.Extra;
 
-        // Where it first appears: its corner when it names one, else cascaded from the top left.
+        // Where it first appears: where it was last time (window-places.txt), else its corner when it names one, else
+        // cascaded from the top left. Put back where it was whenever the screen changes size, if it fits there.
         Vector2 size = new(width, height);
-        ImGui.SetNextWindowPos(FirstPlace(d, size, display, st.Order), ImGuiCond.FirstUseEver);
+        bool again = !_placed.Contains(h.Key) || _screenChanged;
+        Vector2 known = st.LastSize.X > 0f ? st.LastSize : size;
+        if (again && _places.TryGetValue(h.Key, out string? place) && PlaceAt(place, known, display, out Vector2 at))
+        {
+            ImGui.SetNextWindowPos(at, ImGuiCond.Always);
+            _squeezed.Remove(h.Key);
+        }
+        else
+        {
+            if (again && _places.ContainsKey(h.Key)) _squeezed.Add(h.Key);   // too small a screen: back when it grows
+            ImGui.SetNextWindowPos(FirstPlace(d, size, display, st.Order), ImGuiCond.FirstUseEver);
+        }
+        _placed.Add(h.Key);
         ImGui.SetNextWindowSize(size, fit && !ImGui.IsMouseDown(ImGuiMouseButton.Left) ? ImGuiCond.Always : ImGuiCond.FirstUseEver);
         if (!d.FitHeight)
             ImGui.SetNextWindowSizeConstraints(new Vector2(d.MinWidth * k, d.MinHeight * k), new Vector2(float.MaxValue));
@@ -221,6 +240,7 @@ internal sealed class RemoteWindows
         if (!padded) ImGui.PopStyleVar();
         try
         {
+            NotePlace(h, st, display, nowMs);
             if (visible) Body(h, st, nowMs);
         }
         finally
@@ -261,6 +281,79 @@ internal sealed class RemoteWindows
         ImGui.TextDisabled(result == PluginHost.EmbedFailed
             ? $"{h.Plugin.Name} couldn't draw {h.Decl.Title}. It tries again in a few seconds."
             : $"Waiting for {h.Plugin.Name}...");
+    }
+
+    // ── where each window sits (2026-12-17) ───────────────────────────────────
+    // The client's screen can shrink for a while (Mattekar's Status Only shows the game in a small window): ImGui then
+    // pushes every window inside it, and nothing moved them back when the screen grew again. Each window's place is
+    // kept as the nearest screen corner and the gap to it, put back when the screen changes size (if it fits there)
+    // and when the window first opens, and saved, so it also keeps between starts.
+    private static readonly string PlacesFile = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RynthCore", "rynth-host", "window-places.txt");
+    private readonly Dictionary<string, string> _places = LoadPlaces();
+    private readonly HashSet<string> _placed = new(), _squeezed = new();
+    private Vector2 _screen;
+    private bool _screenChanged;
+    private long _placesDirtyAtMs = -1;
+
+    /// <summary>Inside Begin: remembers where the window is now, unless the screen just changed or is too small for its place.</summary>
+    private void NotePlace(Hosted h, Shown st, Vector2 display, long nowMs)
+    {
+        Vector2 pos = ImGui.GetWindowPos(), size = ImGui.GetWindowSize();
+        st.LastSize = size;
+        if (_screenChanged || _squeezed.Contains(h.Key) || display.X < 50f || display.Y < 50f) return;
+        string now = PlaceOf(pos, size, display);
+        if (_places.TryGetValue(h.Key, out string? old) && old == now) return;
+        _places[h.Key] = now;
+        if (_placesDirtyAtMs < 0) _placesDirtyAtMs = nowMs;
+    }
+
+    private static string PlaceOf(Vector2 pos, Vector2 size, Vector2 display)
+    {
+        bool right = pos.X + size.X / 2f > display.X / 2f, bottom = pos.Y + size.Y / 2f > display.Y / 2f;
+        float dx = right ? display.X - (pos.X + size.X) : pos.X, dy = bottom ? display.Y - (pos.Y + size.Y) : pos.Y;
+        return string.Format(CultureInfo.InvariantCulture, "{0}{1},{2:0},{3:0}", bottom ? "b" : "t", right ? "r" : "l", dx, dy);
+    }
+
+    private static bool PlaceAt(string place, Vector2 size, Vector2 display, out Vector2 at)
+    {
+        at = default;
+        string[] p = place.Split(',');
+        if (p.Length != 3 || p[0].Length != 2
+            || !float.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float dx)
+            || !float.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float dy)) return false;
+        at = new Vector2(p[0][1] == 'r' ? display.X - size.X - dx : dx, p[0][0] == 'b' ? display.Y - size.Y - dy : dy);
+        return at.X >= -2f && at.Y >= -2f && at.X + size.X <= display.X + 2f && at.Y + size.Y <= display.Y + 2f;
+    }
+
+    private static Dictionary<string, string> LoadPlaces()
+    {
+        var places = new Dictionary<string, string>();
+        try
+        {
+            if (File.Exists(PlacesFile))
+                foreach (string line in File.ReadAllLines(PlacesFile))
+                {
+                    int eq = line.LastIndexOf('=');
+                    if (eq > 0) places[line[..eq]] = line[(eq + 1)..].Trim();
+                }
+        }
+        catch { }   // no places: windows open where they always did
+        return places;
+    }
+
+    private void SavePlacesIfDue(long nowMs)
+    {
+        if (_placesDirtyAtMs < 0 || nowMs - _placesDirtyAtMs < 2000) return;
+        _placesDirtyAtMs = -1;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(PlacesFile)!);
+            string tmp = PlacesFile + ".tmp";
+            File.WriteAllLines(tmp, _places.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value));
+            File.Move(tmp, PlacesFile, true);
+        }
+        catch { }   // next change tries again
     }
 
     private static Vector2 FirstPlace(SectionWindowDecl d, Vector2 size, Vector2 display, int order)
