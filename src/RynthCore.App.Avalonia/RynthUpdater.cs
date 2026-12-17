@@ -371,15 +371,24 @@ internal sealed partial class RynthUpdater
         {
             byte[] spki = Convert.FromBase64String(key);
             string id = KeyId(spki);
-            using var ec = ECDsa.Create();
-            ec.ImportSubjectPublicKeyInfo(spki, out _);
-            foreach (JsonElement s in sigs.EnumerateArray())
+            // Windows' own crypto first. Under Wine / Proton it can't import an EC key (NTE_NOT_SUPPORTED, 0x80090029),
+            // which showed as "Couldn't check for updates" on every Linux install: then the same check in managed code.
+            ECDsa? ec = null;
+            try { ec = ECDsa.Create(); ec.ImportSubjectPublicKeyInfo(spki, out _); }
+            catch (CryptographicException) { ec?.Dispose(); ec = null; }
+            using (ec)
             {
-                if (!string.Equals(s.GetProperty("key").GetString(), id, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                byte[] sig = Convert.FromBase64String(s.GetProperty("sig").GetString() ?? "");
-                if (ec.VerifyData(payload, sig, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation))
-                    return payload;
+                foreach (JsonElement s in sigs.EnumerateArray())
+                {
+                    if (!string.Equals(s.GetProperty("key").GetString(), id, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    byte[] sig = Convert.FromBase64String(s.GetProperty("sig").GetString() ?? "");
+                    bool ok;
+                    try { ok = ec != null ? ec.VerifyData(payload, sig, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)
+                                          : P256Verify.Verify(spki, payload, sig); }
+                    catch (CryptographicException) { ok = P256Verify.Verify(spki, payload, sig); }
+                    if (ok) return payload;
+                }
             }
         }
         throw new InvalidDataException("the update feed's signature is not valid");
