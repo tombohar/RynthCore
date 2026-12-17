@@ -72,7 +72,7 @@ internal sealed partial class RynthUpdater
         ["RynthThreads"] = "DreamWeave only: records Fragment Press results and works out what each component brings.",
         ["RynthNet"] = "Links your characters on this PC: broadcast commands, shared vitals and the Characters panel.",
         ["RynthDefective"] = "A shortcut bar with AC's own keys, buttons for AC's panels and the Selection, in place of the retail toolbar.",
-        ["EhRadar"] = "A round radar that is also the map: monsters, players, doors and portals, dungeon floors and day/night.",
+        ["RynthRadar"] = "A round radar that is also the map: monsters, players, doors and portals, dungeon floors and day/night.",
     };
 
     /// <summary>The feed's description, else the launcher's own line, else "".</summary>
