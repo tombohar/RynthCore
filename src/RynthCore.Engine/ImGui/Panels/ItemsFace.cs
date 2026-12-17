@@ -40,6 +40,7 @@ internal sealed class ItemsFace : IImGuiPanel
 
     private ItemsPanel.Payload _data = new();
     private long _seenVersion = -1, _savedAtVersion = -1;
+    private readonly NumberField _keep = new(), _minMana = new();
     private readonly Picker _picker = new("##items_pick");
 
     public void OnShown()
@@ -204,7 +205,7 @@ internal sealed class ItemsFace : IImGuiPanel
         x += 66;
         dl.AddText(new Vector2(x, ty), Text, "Keep count:");
         x += ImGuiNET.ImGui.CalcTextSize("Keep count:").X + 6;
-        int keep = Spinner("##keep", _data.ManaStoneKeepCount, 1, 999, new Vector2(x, p.Y));
+        int keep = _keep.Draw("##keep", _data.ManaStoneKeepCount, 1, 999, new Vector2(x, p.Y));
         if (keep != _data.ManaStoneKeepCount) { _data.ManaStoneKeepCount = keep; Save(); }
         NextLine(new Vector2(p.X - 4, p.Y - 4), 30);
         if (_data.ManaTapMacroOff is bool macroOff)
@@ -228,7 +229,7 @@ internal sealed class ItemsFace : IImGuiPanel
             p = ImGuiNET.ImGui.GetCursorScreenPos() + new Vector2(4, 0);
             dl.AddText(new Vector2(p.X, p.Y + (22 - ImGuiNET.ImGui.GetFontSize()) * 0.5f), Text, "Min MaxMana to tap:");
             float sx = p.X + ImGuiNET.ImGui.CalcTextSize("Min MaxMana to tap:").X + 6;
-            int min = Spinner("##minmana", _data.ManaTapMinMana, 100, 99999, new Vector2(sx, p.Y));
+            int min = _minMana.Draw("##minmana", _data.ManaTapMinMana, 100, 99999, new Vector2(sx, p.Y));
             if (min != _data.ManaTapMinMana) { _data.ManaTapMinMana = min; Save(); }
             NextLine(new Vector2(p.X - 4, p.Y), 28);
         }
@@ -401,16 +402,36 @@ internal sealed class ItemsFace : IImGuiPanel
     }
 
     /// <summary>[-] value [+]; returns the new value (same when nothing was clicked).</summary>
-    private static int Spinner(string id, int value, int min, int max, Vector2 pos)
+    /// <summary>
+    /// A number box to type in: Enter or clicking away keeps the number (pulled into min..max);
+    /// anything that isn't a number puts the old value back.
+    /// </summary>
+    private sealed class NumberField
     {
-        int v = value;
-        ImGuiNET.ImGui.PushID(id);
-        if (IconButton("##dec", PhosphorIcons.Minus, pos, new Vector2(22, 22), Teal, BtnFill)) v = Math.Max(min, v - 1);
-        string text = v.ToString(CultureInfo.InvariantCulture);
-        float tw = ImGuiNET.ImGui.CalcTextSize(text).X;
-        ImGuiNET.ImGui.GetWindowDrawList().AddText(new Vector2(pos.X + 24 + (60 - tw) * 0.5f, pos.Y + (22 - ImGuiNET.ImGui.GetFontSize()) * 0.5f), Text, text);
-        if (IconButton("##inc", PhosphorIcons.Plus, new Vector2(pos.X + 86, pos.Y), new Vector2(22, 22), Teal, BtnFill)) v = Math.Min(max, v + 1);
-        ImGuiNET.ImGui.PopID();
-        return v;
+        private readonly byte[] _buf = new byte[12];
+        private int _shown = int.MinValue;
+        private bool _typing;
+
+        public int Draw(string id, int value, int min, int max, Vector2 pos)
+        {
+            if (!_typing && _shown != value) Show(value);
+            TextBox(id, _buf, pos, 70, "", out bool active, ImGuiInputTextFlags.CharsDecimal | ImGuiInputTextFlags.AutoSelectAll);
+            bool done = ImGuiNET.ImGui.IsItemDeactivatedAfterEdit();
+            _typing = active;
+            if (!done) return value;
+            string text = System.Text.Encoding.UTF8.GetString(_buf, 0, Math.Max(0, Array.IndexOf(_buf, (byte)0))).Trim();
+            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double v)) { Show(value); return value; }
+            int typed = (int)Math.Clamp(Math.Round(v), min, max);
+            Show(typed);
+            return typed;
+        }
+
+        private void Show(int value)
+        {
+            string text = value.ToString(CultureInfo.InvariantCulture);
+            int n = System.Text.Encoding.UTF8.GetBytes(text, 0, text.Length, _buf, 0);
+            _buf[Math.Min(n, _buf.Length - 1)] = 0;
+            _shown = value;
+        }
     }
 }
