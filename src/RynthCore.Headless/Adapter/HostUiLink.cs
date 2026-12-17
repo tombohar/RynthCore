@@ -21,6 +21,7 @@ internal static class HostUiLink
             .Select(p => new HostPlugin(p.Name, string.Empty, p.Initialized && !p.Failed))
             .ToList();
         Bridge.ResolveExport = plugins.FindExport;
+        Bridge.NotifyPluginsUnloaded();   // exports bound for an earlier client's plugins are re-bound to these
         Bridge.RenderEmbed = (string name, string surface, Vector2 size, out Vector2 want) =>
         {
             want = Vector2.Zero;

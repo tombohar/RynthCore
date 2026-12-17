@@ -406,6 +406,7 @@ public sealed unsafe class PluginHost : IDisposable
 
     public void Dispose()
     {
+        RynthCore.HostUi.HostBridge.NotifyPluginsUnloaded();   // the dashboard lets go of these plugins' exports
         foreach (Plugin p in _plugins.AsEnumerable().Reverse().Where(p => p.Initialized).ToList())
         {
             Call(p, "RynthPluginShutdown");

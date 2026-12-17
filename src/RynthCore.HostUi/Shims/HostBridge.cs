@@ -25,6 +25,14 @@ internal static class HostBridge
     /// <summary>A plugin's export by the plugin's name and the export's, or zero.</summary>
     public static Func<string, string, IntPtr> ResolveExport = (_, _) => IntPtr.Zero;
 
+    /// <summary>
+    /// rynth-host is shutting down a client's plugins, or a new client's plugins took over: the dashboard's data
+    /// sources and commands drop the exports they bound (and their snapshots) and bind to the live plugins again,
+    /// as the engine's do on PluginManager.PluginsUnloaded. Without it, after a relog the Items faces kept reading
+    /// and saving through the previous RynthAi copy, which had shut down: empty lists, and saves of those lists.
+    /// </summary>
+    public static void NotifyPluginsUnloaded() => RynthCore.Engine.Plugins.PluginManager.RaiseUnloaded();
+
     /// <summary>Lets a plugin draw one of its surfaces (RynthPluginRenderEmbed) in the window being drawn: 1 drawn, 0 not ready, -1 no plugin, -2 failed.</summary>
     public static HostRenderEmbed RenderEmbed = (string _, string _, Vector2 _, out Vector2 want) => { want = Vector2.Zero; return -1; };
 

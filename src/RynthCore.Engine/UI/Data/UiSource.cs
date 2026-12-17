@@ -109,6 +109,7 @@ internal abstract class UiSource
 internal abstract class UiSource<T> : UiSource where T : class
 {
     private UiSnapshot<T>? _current;
+    private long _version;   // not reset with the snapshot: faces compare against numbers they saw before a reset
 
     protected UiSource(string name, int periodMs) : base(name, periodMs) { }
 
@@ -117,7 +118,7 @@ internal abstract class UiSource<T> : UiSource where T : class
 
     protected void Publish(T value)
     {
-        long version = (Volatile.Read(ref _current)?.Version ?? 0) + 1;
+        long version = Interlocked.Increment(ref _version);
         Volatile.Write(ref _current, new UiSnapshot<T>(version, value));
     }
 
