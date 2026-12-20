@@ -14,6 +14,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using RynthCore.PluginSdk;
+using RynthCore.PluginSdk.Net;
 
 namespace RynthCore.Headless.Host;
 
@@ -27,6 +28,11 @@ public sealed unsafe class PluginHost : IDisposable
         internal PluginLoadContext? Context;
         public bool Initialized, Failed, LoginDelivered;
         public string? FailReason;
+        /// <summary>The server messages it asked for (v78 SetServerMessageInterest): opcodes, and single game event types.</summary>
+        internal HashSet<uint> Opcodes = new(), GameEvents = new();
+
+        internal bool Wants(uint opcode, uint eventType) =>
+            Opcodes.Contains(opcode) || Opcodes.Contains(ServerOpcode.All) || (opcode == ServerOpcode.GameEvent && GameEvents.Contains(eventType));
 
         public IntPtr Export(string name) => Exports.TryGetValue(name, out IntPtr p) ? p : IntPtr.Zero;
     }
@@ -49,6 +55,7 @@ public sealed unsafe class PluginHost : IDisposable
     {
         _ctx = ctx;
         _ctx.Plugins = this;
+        _ctx.Session.RawMessage += OnRawMessage;
         AcclientShims.Install();
     }
 
@@ -230,6 +237,17 @@ public sealed unsafe class PluginHost : IDisposable
                 if (fn != IntPtr.Zero) Call(p, () => ((delegate* unmanaged[Cdecl]<uint, uint, uint, uint, void>)fn)(d.Damage, d.DamageType, d.Critical ? 1u : 0u, d.IsAttacker ? 1u : 0u));
                 break;
             }
+            case PluginEvent.ServerMessage m:
+            {
+                IntPtr fn = p.Wants(m.Opcode, m.EventType) ? p.Export("RynthPluginOnServerMessage") : IntPtr.Zero;
+                if (fn == IntPtr.Zero) break;
+                fixed (byte* d = m.Body)
+                {
+                    IntPtr data = (IntPtr)d;
+                    Call(p, () => ((delegate* unmanaged[Cdecl]<uint, byte*, int, void>)fn)(m.Opcode, (byte*)data, m.Body.Length));
+                }
+                break;
+            }
             case PluginEvent.KillNotification k: CallText(p, "RynthPluginOnKillNotification", k.Text); break;
             case PluginEvent.EnchantmentAdded a:
             {
@@ -256,6 +274,26 @@ public sealed unsafe class PluginHost : IDisposable
                 break;
             }
         }
+    }
+
+    /// <summary>
+    /// v78 SetServerMessageInterest, from the plugin being called now: the server messages it wants on its
+    /// RynthPluginOnServerMessage export, in place of what it asked for before. 1 = streaming, 0 = it has no such export,
+    /// -1 = not called from a plugin. They are delivered with the other events, on the host's tick.
+    /// </summary>
+    internal int SetServerMessageInterest(ReadOnlySpan<uint> opcodes, ReadOnlySpan<uint> gameEvents)
+    {
+        if (_dispatching is not { } p) return -1;
+        (p.Opcodes, p.GameEvents) = (new HashSet<uint>(opcodes.ToArray()), new HashSet<uint>(gameEvents.ToArray()));
+        return p.Export("RynthPluginOnServerMessage") != IntPtr.Zero ? 1 : 0;
+    }
+
+    /// <summary>A server message as it came: queued when a plugin asked for its kind.</summary>
+    private void OnRawMessage(uint opcode, ReadOnlyMemory<byte> message)
+    {
+        if (!_plugins.Any(p => p.Opcodes.Count + p.GameEvents.Count > 0) || !ServerMessage.TryFromWire(message.Span, out ServerMessage msg)) return;
+        uint type = msg.IsGameEvent ? msg.EventType : 0;
+        if (Live().Any(p => p.Wants(opcode, type))) _ctx.Events.Enqueue(new PluginEvent.ServerMessage(opcode, type, msg.Body.ToArray()));
     }
 
     private void CallCombatMode(Plugin p, int cur, int prev)
@@ -406,6 +444,7 @@ public sealed unsafe class PluginHost : IDisposable
 
     public void Dispose()
     {
+        _ctx.Session.RawMessage -= OnRawMessage;
         foreach (Plugin p in _plugins.AsEnumerable().Reverse().Where(p => p.Initialized).ToList())
         {
             Call(p, "RynthPluginShutdown");

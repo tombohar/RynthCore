@@ -44,6 +44,7 @@ internal static unsafe partial class HostApi
         FillSalvagePanel(api);
         FillDraw3D(api);
         FillTraining(api);
+        FillServerMessages(api);
         return api;
     }
 
@@ -56,6 +57,7 @@ internal static unsafe partial class HostApi
     static partial void FillSalvagePanel(RynthCoreApiNative* api);  // HostApi.Salvage.cs
     static partial void FillDraw3D(RynthCoreApiNative* api);        // HostApi.Draw3D.cs (Nav3D, WorldToScreen)
     static partial void FillTraining(RynthCoreApiNative* api);      // HostApi.Training.cs (v79)
+    static partial void FillServerMessages(RynthCoreApiNative* api); // HostApi.ServerMessages.cs (v78)
 
     private static HostContext? Ctx => HostContext.Current;
 

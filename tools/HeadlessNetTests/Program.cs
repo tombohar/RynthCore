@@ -58,6 +58,8 @@ internal static class Program
         RelocateCells();
         InventoryEvents();
         MotionPacking();
+        Case("server messages to the plugins that ask (v78)");
+        ServerMessageTests.Run(Check);
 
         Console.WriteLine();
         Console.WriteLine($"{_checks - _failed}/{_checks} checks passed.");

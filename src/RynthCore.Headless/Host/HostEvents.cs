@@ -30,6 +30,8 @@ public abstract record PluginEvent
     public sealed record EnchantmentAdded(uint SpellId, double Duration) : PluginEvent;
     public sealed record EnchantmentRemoved(uint SpellId) : PluginEvent;
     public sealed record ChatWindowText(string Text, int ChatType) : PluginEvent;
+    /// <summary>A whole server message for the plugins that asked for it (v78): its opcode, the game event type (0: not one) and the bytes after the opcode.</summary>
+    public sealed record ServerMessage(uint Opcode, uint EventType, byte[] Body) : PluginEvent;
 }
 
 public sealed class HostEvents
