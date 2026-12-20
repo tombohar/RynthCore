@@ -58,6 +58,8 @@ internal static class Program
         RelocateCells();
         InventoryEvents();
         MotionPacking();
+        Case("who comes through a portal with us");
+        PortalTests.Run(Check);
 
         Console.WriteLine();
         Console.WriteLine($"{_checks - _failed}/{_checks} checks passed.");
