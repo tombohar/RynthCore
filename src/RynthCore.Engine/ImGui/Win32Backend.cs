@@ -406,6 +406,21 @@ internal static unsafe class Win32Backend
     /// <summary>Deactivates chat capture.  The game HWND retains focus throughout so no
     /// Win32 focus transfer is needed.</summary>
     public static void ReturnFocusToGame() => ChatCaptureActive = false;
+
+    /// <summary>
+    /// A click off the chat while typing in it: typing ends, so the next keys are the game's
+    /// again (a heal key in a fight). The half-typed line stays in the box, as after Escape, and
+    /// Enter or a click on the box carries on typing it. <paramref name="where"/> is for the log.
+    /// AC thread.
+    /// </summary>
+    public static void EndChatCaptureByClick(string where)
+    {
+        if (!ChatCaptureActive) return;
+        ChatCaptureActive = false;
+        try { OnChatCancel?.Invoke(); } catch (Exception ex) { RynthLog.UI($"Win32Backend: chat cancel threw {ex.GetType().Name}: {ex.Message}"); }
+        ImGuiPopOuts.NoteChatKey();   // a popped-out chat redraws its box at once
+        RynthLog.UI($"Win32Backend: a click on {where} ended chat typing (the line stays).");
+    }
     /// <summary>Called by AvaloniaSubclassWndProc when WM_LBUTTONUP arrives via the
     /// SetCapture route so _avPanelMouseDown doesn't get stuck true.</summary>
     internal static void ClearPanelMouseDown() => _avPanelMouseDown = false;
@@ -1148,6 +1163,12 @@ internal static unsafe class Win32Backend
             if (_wantCaptureMouse && IsMouseMessage(msg) && !_heldButtonsBelongToGame
                 && !(msg == WM_MOUSEMOVE && _mouseMovesToGame))
                 return IntPtr.Zero;
+            // Typing in RynthChat: a click that reaches the game (the 3D view, AC's own windows) ends
+            // it, as clicking off a text box does, so a heal key pressed next works. Clicks on our
+            // own windows are judged in the frame (EngineFrameController: only a chat window keeps it).
+            if (ChatCaptureActive && (msg is WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN or WM_XBUTTONDOWN
+                    or WM_LBUTTONDBLCLK or WM_RBUTTONDBLCLK or WM_MBUTTONDBLCLK))
+                EndChatCaptureByClick("the game");
             // The wheel over a click-through panel that zooms with it (it was queued for ImGui above).
             if (_wheelToUi && (msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL))
                 return IntPtr.Zero;

@@ -92,7 +92,8 @@ internal sealed class SettingsRows
     public void Sync()
     {
         var snap = UiSources.Settings.Current;
-        if (snap != null && snap.Version != _seenVersion && !_editing)
+        // A copy with no snapshot behind it takes the first one even while a box is being typed in.
+        if (snap != null && (snap.Version != _seenVersion || _data.Base == null) && (!_editing || _data.Base == null))
         {
             _seenVersion = snap.Version;
             _data = snap.Value.Clone();
@@ -208,10 +209,15 @@ internal sealed class SettingsRows
         ImGuiNET.ImGui.Dummy(new Vector2(0, 4));
     }
 
-    private void SaveCategories(string levels)
+    private void SaveCategories(string levels) => Edit(d => d.DiagCategories = levels);
+
+    /// <summary>One row's edit: applied to the copy and saved (SettingsCommands.ApplyEdit).</summary>
+    private void Edit(Action<RynthAiSettings> edit)
     {
-        _data.DiagCategories = levels;
-        SettingsCommands.Save(_data.Clone());
+        var snap = UiSources.Settings.Current;
+        if (snap != null && _data.Base == null) _seenVersion = snap.Version;
+        if (SettingsCommands.ApplyEdit(ref _data, snap?.Value, edit))
+            SettingsCommands.Save(_data.Clone());
     }
 
     // Label, then a full-width box; the value commits on Enter or focus loss (like the number boxes).
@@ -245,8 +251,7 @@ internal sealed class SettingsRows
             _textEdits.Remove(row);
             if (!string.Equals(text, saved, StringComparison.Ordinal))
             {
-                row.SetText?.Invoke(_data, text);
-                SettingsCommands.Save(_data.Clone());
+                Edit(d => row.SetText?.Invoke(d, text));
             }
         }
         else if (active) _textEdits[row] = text;
@@ -293,10 +298,7 @@ internal sealed class SettingsRows
             // A settings edit is applied to this copy and saved like a typed value (the number
             // boxes re-sync from the copy next frame); Click, when also set, runs after.
             if (row.Edit != null)
-            {
-                row.Edit(_data);
-                SettingsCommands.Save(_data.Clone());
-            }
+                Edit(row.Edit);
             row.Click?.Invoke();
         }
     }
@@ -328,11 +330,7 @@ internal sealed class SettingsRows
         return go;
     }
 
-    private void Changed(SettingRow row, double value)
-    {
-        row.Set!(_data, value);
-        SettingsCommands.Save(_data.Clone());
-    }
+    private void Changed(SettingRow row, double value) => Edit(d => row.Set!(d, value));
 
     // Square dot + label; the whole row toggles.
     /// <summary><paramref name="abgr"/> at <paramref name="a"/> of its alpha (a greyed-out row).</summary>

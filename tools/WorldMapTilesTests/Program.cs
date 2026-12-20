@@ -144,6 +144,10 @@ namespace WorldMapTilesTests
             var (er, eg, eb) = Colour(1, 4, 5);
             Check(got && DX9Backend.Live.TryGetValue(t, out var px) && px.R == er && px.G == eg && px.B == eb && px.A == 255, "its pixels are that tile's, opaque");
             Check(WorldMapTiles.Peek(1, 4, 5, out IntPtr again) && again == t, "peek finds it");
+            float fresh = WorldMapTiles.FadeOf(1, 4, 5);
+            Thread.Sleep(WorldMapTiles.FadeInMs + 50);
+            Check(fresh < 1f && WorldMapTiles.FadeOf(1, 4, 5) == 1f && WorldMapTiles.FadeOf(1, 0, 0) == 1f,
+                "a tile fades in after it arrives; then, and for a tile that isn't loaded, full");
             Check(!WorldMapTiles.TryGet(1, 6, 0, out _) && !WorldMapTiles.TryGet(1, 0, 6, out _) && !WorldMapTiles.TryGet(3, 0, 0, out _) && !WorldMapTiles.TryGet(-1, 0, 0, out _), "out of range: nothing");
 
             // Tiles by column and row: the colours say which one came back.

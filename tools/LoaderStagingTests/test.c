@@ -69,9 +69,10 @@ int main(int argc, char** argv)
     _snprintf_s(n[6], 96, _TRUNCATE, "RynthCore.Engine.p%lu.gen2.dll", dead);
     _snprintf_s(n[7], 96, _TRUNCATE, "RynthCore.Engine.p%lu.gen2.pdb", dead);
     _snprintf_s(n[8], 96, _TRUNCATE, "RynthCore.Engine.p%lu.gen9.dll", live);   // older than the live process: a reused id
-    _snprintf_s(n[9], 96, _TRUNCATE, "RynthCore.Engine.p4.gen1.dll");          // System (pid 4): access denied = leave it
+    _snprintf_s(n[9], 96, _TRUNCATE, "RynthCore.Engine.p4.gen1.dll");          // System (pid 4): never swept, however old
     _snprintf_s(n[10], 96, _TRUNCATE, "RynthCore.Engine.dll.notours");
-    for (int i = 0; i < 11; i++) Touch(n[i], i == 8 ? &year2000 : NULL);
+    _snprintf_s(n[11], 96, _TRUNCATE, "RynthCore.Engine.p0.gen1.dll");         // Idle (pid 0): same
+    for (int i = 0; i < 12; i++) Touch(n[i], (i == 8 || i == 9 || i == 11) ? &year2000 : NULL);
 
     CleanStaleStagingFiles(dir, 3);
     CHECK(!Exists(n[0]) && !Exists(n[1]) && !Exists(n[2]), "own older generations (dll + pdb) deleted");
@@ -79,7 +80,12 @@ int main(int argc, char** argv)
     CHECK(Exists(n[4]) && Exists(n[5]), "a live client's files kept (pid %lu)", live);
     CHECK(dead != 0 && !Exists(n[6]) && !Exists(n[7]), "a closed client's files deleted (pid %lu)", dead);
     CHECK(!Exists(n[8]), "a file older than the process now using its id deleted");
-    CHECK(Exists(n[9]), "pid that can't be opened (access denied) kept");
+    CHECK(Exists(n[9]) && Exists(n[11]), "pids 4 and 0, files older than any process (a reboot's name tunneling), kept");
+    CHECK(ProcessOwnsStagedFile(4, &year2000) == 1 && ProcessOwnsStagedFile(0, &year2000) == 1, "pids 0 and 4 are never judged stale");
+    CHECK(OpenFailureKeepsFile(ERROR_ACCESS_DENIED) && OpenFailureKeepsFile(ERROR_NOT_SUPPORTED) &&
+        OpenFailureKeepsFile(ERROR_GEN_FAILURE) && OpenFailureKeepsFile(0),
+        "an OpenProcess failure that isn't 'no such process' keeps the file");
+    CHECK(!OpenFailureKeepsFile(ERROR_INVALID_PARAMETER), "'no such process' (invalid parameter) is the only failure that lets it go");
     CHECK(Exists(n[10]), "names not matching p<pid>.gen<N> untouched");
     TerminateProcess(pi.hProcess, 0);
     WaitForSingleObject(pi.hProcess, 5000);

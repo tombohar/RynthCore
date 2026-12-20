@@ -56,6 +56,7 @@ internal static partial class Program
         RunReloadStallTests();
 
         RunNativeAttackRearmTests();
+        RunPlayerDescWaitTests();
 
         Console.WriteLine($"{_checks} check(s), {_failed} failed.");
         return _failed == 0 ? 0 : 1;

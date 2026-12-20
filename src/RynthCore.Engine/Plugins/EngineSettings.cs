@@ -65,6 +65,8 @@ internal static class EngineSettings
     // Settings > Diagnostics: the UI frame cost breakdown (ImGui/UiCost.cs; default on, 50 ms).
     private static bool _uiCostLog = true;
     private static int _uiCostThresholdMs = ImGuiBackend.UiCostModel.DefaultThresholdMs;
+    // "InterfaceTextSize": the interface text size in percent (UI/InterfaceTextSize; default 100).
+    private static int _interfaceTextSize = UI.InterfaceTextSize.DefaultPercent;
     // "IltServerNames" / "IltHosts": what counts as Infinite Leaftide (Compatibility/IltInfo.cs).
     // null = not in the file: IltDetect's defaults.
     private static List<string>? _iltServerNames;
@@ -640,6 +642,28 @@ internal static class EngineSettings
         }
     }
 
+    /// <summary>"InterfaceTextSize" in engine.json (default 100, a whole percent 75-200 in steps; UI/InterfaceTextSize):
+    /// multiplies the UI scale of every ImGui window (the DPI scale times this), so all the text and the
+    /// windows' own metrics grow or shrink together. A value between steps snaps to the nearest. Only a
+    /// non-default value is written. Settings > Interface > Text Size. Applies to all your clients; a client
+    /// already running picks a change up when it is set in that client, others when they start.</summary>
+    public static int InterfaceTextSize
+    {
+        get
+        {
+            EnsureLoaded();
+            return _interfaceTextSize;
+        }
+        set
+        {
+            EnsureLoaded();
+            int v = UI.InterfaceTextSize.Clamp(value);
+            if (_interfaceTextSize == v) return;
+            _interfaceTextSize = v;
+            Save("InterfaceTextSize");
+        }
+    }
+
     /// <summary>"UiCostThresholdMs" in engine.json (default 50, valid 5-2000): a UI frame this slow is
     /// logged with its breakdown (<see cref="UiCostLog"/>), and the heartbeat names the top parts while
     /// its ui p95 is over it. Clamped; only a non-default value is written. Settings > Diagnostics,
@@ -978,6 +1002,11 @@ internal static class EngineSettings
                 uctEl.TryGetInt32(out int uct))
                 _uiCostThresholdMs = ImGuiBackend.UiCostModel.ClampThresholdMs(uct);
 
+            if (doc.RootElement.TryGetProperty("InterfaceTextSize", out var itsEl) &&
+                itsEl.ValueKind == JsonValueKind.Number &&
+                itsEl.TryGetInt32(out int its))
+                _interfaceTextSize = UI.InterfaceTextSize.Clamp(its);
+
             if (doc.RootElement.TryGetProperty("ReportEndpoint", out var repEl) &&
                 repEl.ValueKind == JsonValueKind.String &&
                 repEl.GetString() is { Length: > 0 } rep)
@@ -1073,7 +1102,7 @@ internal static class EngineSettings
         "LoadAllServerPlugins", "TransitionGate", "WebPanel",
         "HoldReloadInWorld", "HoldReloadInWorldMaxMinutes",
         "PanelLayoutPerCharacter", "PopOutReturnsToLastSpot",
-        "UiCostLog", "UiCostThresholdMs", "FitGameViewToWindow",
+        "UiCostLog", "UiCostThresholdMs", "FitGameViewToWindow", "InterfaceTextSize",
     };
 
     // The engine.json keys this client changed this session. Every client keeps the whole settings
@@ -1167,6 +1196,8 @@ internal static class EngineSettings
                     w.WriteNumber("HoldReloadInWorldMaxMinutes", _holdReloadInWorldMaxMinutes);
                 if (!_uiCostLog)   // default true: only a false is written
                     w.WriteBoolean("UiCostLog", false);
+                if (_interfaceTextSize != UI.InterfaceTextSize.DefaultPercent)   // only a non-default value is written
+                    w.WriteNumber("InterfaceTextSize", _interfaceTextSize);
                 if (_uiCostThresholdMs != ImGuiBackend.UiCostModel.DefaultThresholdMs)   // only a non-default value is written
                     w.WriteNumber("UiCostThresholdMs", _uiCostThresholdMs);
                 if (_reportEndpoint != null)   // only a hand-set value is written

@@ -156,7 +156,7 @@ internal static class ChatCommandReplies
     {
         V("vendor", "Usage: /rc vendor list | info | status | buy <id|sel> [n] | sell <id|sel> [id ...]", null),
         V("imgui", "Usage: /rc imgui on|off|fonttest|diag", Words("", "on", "off", "fonttest", "diag")),
-        V("ui", "Usage: /rc ui list | open|close|popout|redock|snap <Panel> | channels | retailvitals [on|off] | retailtoolbar [on|off] | retailspellbar [on|off|status] | lootwindow [on|off] | retailloot [on|off] | barsize [0-10|+|-|status] | barrows [1-6|+|-] | baricons [2-30|none|+|-]", null),
+        V("ui", "Usage: /rc ui list | open|close|popout|redock|snap <Panel> | channels | retailvitals [on|off] | retailtoolbar [on|off] | retailspellbar [on|off|status] | lootwindow [on|off] | retailloot [on|off] | barsize [0-10|+|-|status] | barlayout [horizontal|vertical|status] | barrows [1-6|+|-] | baricons [2-30|none|+|-]", null),
         V("chathold", "Usage: /rc chathold [on|off|status]", Words("", "on", "off", "status")),
         V("discord", "Usage: /rc discord [on|off|status|window|test [route]|resume [route]]", null),
         V("plates", PlatesUsage, null, "nameplates"),

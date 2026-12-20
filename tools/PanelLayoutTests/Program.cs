@@ -300,6 +300,13 @@ namespace PanelLayoutTests
             Check(!PanelStateStore.TryGetPanel("Chat", out _), "nothing of the old layout is left in memory");
             Check(PanelStateStore.TryGetPanel("Radar", out var radar) && radar.Left == 500, "the new layout's panels");
             Eq(PanelStateStore.BarRows, (2, 0), "the new layout's bar rows");
+            Check(!PanelStateStore.BarVertical, "a barlayout row without the v field is a horizontal bar");
+            PanelStateStore.SetBarLayout(2, 0, true);
+            Check(PanelStateStore.BarVertical && File.ReadAllText(a).Contains("barlayout=2,0,v", StringComparison.Ordinal), "a vertical bar is saved as barlayout=2,0,v");
+            PanelStateStore.SetBarRows(3, 8);
+            Check(PanelStateStore.BarVertical && File.ReadAllText(a).Contains("barlayout=3,8,v", StringComparison.Ordinal), "changing the rows keeps the bar vertical");
+            PanelStateStore.SetBarLayout(2, 0, false);
+            Check(!PanelStateStore.BarVertical && !File.ReadAllText(a).Contains(",v", StringComparison.Ordinal), "back to horizontal: no v field");
             Check(PanelStateStore.BarPosition == null, "no bar row: no bar position (not the old one)");
             Eq(File.ReadAllBytes(def), defBytes, "switching away from the default never writes it");
 

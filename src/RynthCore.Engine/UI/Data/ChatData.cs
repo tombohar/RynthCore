@@ -1229,6 +1229,17 @@ internal static class ChatModel
         SetInput(text, text.Length, null);
     }
 
+    /// <summary>
+    /// A click on a name in a chat window: "/tell name, " in the input line, ready to type. It never
+    /// sends. A line already half typed goes to the history (Up brings it back). AC's main thread.
+    /// </summary>
+    public static void StartTell(string name)
+    {
+        if (!ChatHooks.RynthChatOwnsChat) return;   // no input line to fill
+        AddHistory(_input.Text);
+        BeginTellTo(name);
+    }
+
     private static void AddHistory(string text)
     {
         if (text.Length == 0 || (History.Count > 0 && History[^1] == text)) return;

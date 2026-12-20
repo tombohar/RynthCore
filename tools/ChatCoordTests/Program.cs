@@ -34,6 +34,17 @@ internal static class Program
         var first = two.Count > 0 ? two[0] : default;
         Check(first.Start == 5 && "from 42.1N, 33.6E to".Substring(first.Start, first.Length) == "42.1N, 33.6E", "the span covers the pair");
 
+        // Two pasted side by side (R-20261214-223000-ddcf): "73.3E  34.1S" also reads as an EW-first pair
+        // across the two; it must not take the second pair down with it.
+        const string pasted = "You say, \"33.4S, 73.3E  34.1S, 74.9E\"";
+        var side = ChatCoords.Find(pasted);
+        Check(side.Count == 2, $"two pairs side by side (got {side.Count})");
+        Check(side.Count == 2 && side[0].Ns == -33.4 && side[0].Ew == 73.3 && side[1].Ns == -34.1 && side[1].Ew == 74.9,
+              "both pairs, in order, with their own values");
+        Check(side.Count == 2 && pasted.Substring(side[1].Start, side[1].Length) == "34.1S, 74.9E", "the second span covers the second pair");
+        var three = ChatCoords.Find("33.4S, 73.3E 34.1S, 74.9E 35.0S, 75.0E");
+        Check(three.Count == 3, $"three pairs, single spaces (got {three.Count})");
+
         // Not coordinates.
         None("give me 5 s, 2 e");
         None("lvl 120N 33E");                // off the map

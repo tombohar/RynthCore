@@ -36,13 +36,12 @@ public sealed class SessionOptions
     public long SilenceTimeoutMs { get; init; } = 45_000;
 }
 
-public sealed partial class ClientSession
+public sealed partial class ClientSession : GameSession
 {
     private readonly SessionOptions _opt;
     private readonly Transport _net;
     private readonly Func<long> _now;
 
-    private long _stateSince;
     private long _lastHeardMs;
     private long _lastPackets;
     private uint _actionSeq;
@@ -50,34 +49,27 @@ public sealed partial class ClientSession
     private bool _logoffConfirmed;
     private string _serverAccount = "";
 
-    public SessionState State { get; private set; } = SessionState.Idle;
     public string? FailReason { get; private set; }
     public IReadOnlyList<(uint Id, string Name)> Characters { get; private set; } = Array.Empty<(uint, string)>();
     public uint CharacterId { get; private set; }
     public uint PlayerId { get; private set; }
-    public string WorldName { get; private set; } = "";
     public int ObjectsSeen { get; private set; }
     public double ServerTime => _net.LastServerTime;
     /// <summary>The server's clock now: the last time sync plus the local time since it arrived (0 before the first).</summary>
-    public double ServerTimeNow => _net.LastServerTime <= 0 ? 0 : _net.LastServerTime + (_now() - _net.LastServerTimeAtMs) / 1000.0;
-    public WorldState World { get; }
+    public override double ServerTimeNow => _net.LastServerTime <= 0 ? 0 : _net.LastServerTime + (_now() - _net.LastServerTimeAtMs) / 1000.0;
 
     public event Action<string>? Log;
-    public event Action<ChatLine>? Chat;
     public event Action<ObjectSeen>? ObjectCreated;
     public event Action<uint>? ObjectDeleted;
-    public event Action<SessionState>? StateChanged;
-    /// <summary>Every whole server message (opcode first), before the session handles it.</summary>
-    public event Action<uint, ReadOnlyMemory<byte>>? RawMessage;
 
     internal Transport Transport => _net;
 
     internal ClientSession(IDatagramLink link, SessionOptions options, Func<long> nowMs)
+        : base(nowMs)
     {
         _opt = options;
         _now = nowMs;
         _net = new Transport(link, nowMs);
-        World = new WorldState(nowMs);
         World.PlayerMoveTo += OnServerMoveTo;
         World.PlayerCorrected += _ => { if (Moving) EndMove(false, "the server moved us"); };
     }
@@ -94,13 +86,6 @@ public sealed partial class ClientSession
         _net.SendLoginRequest(LoginMessages.LoginRequest(_opt.Account, password, (uint)DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
         _lastHeardMs = _now();
         SetState(SessionState.Connecting);
-    }
-
-    /// <summary>Local chat (or an @command).</summary>
-    public void Say(string text)
-    {
-        if (State != SessionState.InWorld) throw new InvalidOperationException("not in world");
-        SendAction(GameActionType.Talk, LoginMessages.TalkPayload(text));
     }
 
     /// <summary>Starts a clean logout; Tick sends the Disconnect once the server confirms.</summary>
@@ -151,7 +136,7 @@ public sealed partial class ClientSession
     private void CheckTimers()
     {
         long now = _now();
-        long inState = now - _stateSince;
+        long inState = now - StateSinceMs;
         switch (State)
         {
             case SessionState.Connecting when inState > _opt.ConnectTimeoutMs:
@@ -173,8 +158,9 @@ public sealed partial class ClientSession
     private void Handle(byte[] m)
     {
         if (!ServerMessage.TryFromWire(m, out ServerMessage msg)) return;
-        RawMessage?.Invoke(msg.Opcode, m);
+        RaiseRawMessage(msg.Opcode, m);
         World.Apply(msg);
+        ReadChat(msg);
         ReadOnlySpan<byte> b = msg.Body;
 
         switch (msg.Opcode)
@@ -255,46 +241,6 @@ public sealed partial class ClientSession
                 if (State == SessionState.LoggingOut) _logoffConfirmed = true;
                 break;
 
-            case Opcode.HearSpeech:
-                if (HearSpeech.TryParse(b, out HearSpeech hs))
-                    Chat?.Invoke(new ChatLine(hs.ChatType, hs.SenderName, hs.SenderId, hs.Text));
-                break;
-
-            case Opcode.HearRangedSpeech:
-                if (HearRangedSpeech.TryParse(b, out HearRangedSpeech hr))
-                    Chat?.Invoke(new ChatLine(hr.ChatType, hr.SenderName, hr.SenderId, hr.Text));
-                break;
-
-            case Opcode.HearEmote:
-            case Opcode.HearSoulEmote:
-                if (HearEmote.TryParse(b, msg.Opcode == Opcode.HearSoulEmote, out HearEmote he))
-                    Chat?.Invoke(new ChatLine(0x0C, he.SenderName, he.SenderId, he.Text));
-                break;
-
-            case Opcode.ServerMessage:
-                if (LoginMessages.TryParseServerMessage(b, out string text, out uint type))
-                    Chat?.Invoke(new ChatLine(type, "", 0, text));
-                break;
-
-            case Opcode.GameEvent:
-                HandleEvent(msg);
-                break;
-        }
-    }
-
-    private void HandleEvent(ServerMessage msg)
-    {
-        ReadOnlySpan<byte> e = msg.EventBody;
-        switch (msg.EventType)
-        {
-            case GameEventType.HearDirectSpeech:
-                if (HearDirectSpeech.TryParse(e, out HearDirectSpeech t))
-                    Chat?.Invoke(new ChatLine(t.ChatType, t.SenderName, t.SenderId, t.Text));
-                break;
-            case GameEventType.ChannelBroadcast:
-                if (ChannelBroadcast.TryParse(e, out ChannelBroadcast c))
-                    Chat?.Invoke(new ChatLine(0x08, c.SenderName, 0, c.Text));
-                break;
         }
     }
 
@@ -327,7 +273,7 @@ public sealed partial class ClientSession
         Info("login complete sent");
     }
 
-    private void SendAction(uint type, ReadOnlySpan<byte> payload)
+    protected override void SendAction(uint type, ReadOnlySpan<byte> payload)
     {
         _net.SendMessage(LoginMessages.GameAction(++_actionSeq, type, payload), MessageQueue.UI);
         ActionSent?.Invoke(type, payload.Length >= 4 ? BinaryPrimitives.ReadUInt32LittleEndian(payload) : 0);
@@ -339,14 +285,6 @@ public sealed partial class ClientSession
     // ── helpers ─────────────────────────────────────────────────────────────
 
     private static uint U32(ReadOnlySpan<byte> b) => b.Length >= 4 ? BinaryPrimitives.ReadUInt32LittleEndian(b) : 0;
-
-    private void SetState(SessionState s)
-    {
-        if (State == s) return;
-        State = s;
-        _stateSince = _now();
-        StateChanged?.Invoke(s);
-    }
 
     private void Fail(string why)
     {

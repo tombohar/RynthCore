@@ -83,10 +83,15 @@ internal sealed class WorldMapTileDrawer
             var (_, c, r) = _tileOrder[i];
             IntPtr tex;
             if (!(request ? WorldMapTiles.TryGet(lv, c, r, out tex) : WorldMapTiles.Peek(lv, c, r, out tex))) continue;
+            // A sharper tile that just arrived fades in over the blurry one under it (the top level
+            // never: nothing is under it).
+            uint tileTint = tint;
+            if (lv < WorldMapTiles.Levels.Count - 1 && WorldMapTiles.FadeOf(lv, c, r) is var fade and < 1f)
+                tileTint = (tint & 0x00FFFFFFu) | ((uint)((tint >> 24) * fade) << 24);
             double left = c * cpt, right = (c + 1) * cpt, topCell = cellsHigh - r * cpt, bottomCell = cellsHigh - (r + 1) * cpt;
             if (mask is RoundMask round)
             {
-                DrawRound(dl, tex, round, proj, left, right, topCell, bottomCell, tint);
+                DrawRound(dl, tex, round, proj, left, right, topCell, bottomCell, tileTint);
                 continue;
             }
             if (!turned)
@@ -94,7 +99,7 @@ internal sealed class WorldMapTileDrawer
                 // Edges from the same formula for both neighbours, rounded to whole pixels: no seams, no gaps.
                 float x0 = MathF.Round(centre.X + (float)((left - ccx) * scale)), x1 = MathF.Round(centre.X + (float)((right - ccx) * scale));
                 float y0 = MathF.Round(centre.Y - (float)((topCell - ccy) * scale)), y1 = MathF.Round(centre.Y - (float)((bottomCell - ccy) * scale));
-                dl.AddImage(tex, new Vector2(x0, y0), new Vector2(x1, y1), Vector2.Zero, Vector2.One, tint);
+                dl.AddImage(tex, new Vector2(x0, y0), new Vector2(x1, y1), Vector2.Zero, Vector2.One, tileTint);
             }
             else
             {
@@ -102,7 +107,7 @@ internal sealed class WorldMapTileDrawer
                 Vector2 tl = proj.Project(left, topCell), tr = proj.Project(right, topCell), br = proj.Project(right, bottomCell), bl = proj.Project(left, bottomCell);
                 Vector2 mid = (tl + br) * 0.5f;
                 tl = Grow(tl, mid); tr = Grow(tr, mid); br = Grow(br, mid); bl = Grow(bl, mid);
-                dl.AddImageQuad(tex, tl, tr, br, bl, new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1), tint);
+                dl.AddImageQuad(tex, tl, tr, br, bl, new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1), tileTint);
             }
         }
     }

@@ -39,6 +39,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: desktopicon; Description: "Create a &desktop shortcut"; GroupDescription: "Additional icons:"
 
 ; Program files
+[InstallDelete]
+; A plugin RynthHost no longer ships under that name: rynth-host offers every folder in plugins\, so the old
+; one would sit beside its new name. EhRadar is RynthRadar since 2026.12.19.2.
+Type: filesandordirs; Name: "{app}\RynthHost\plugins\EhRadar"
+
 [Files]
 ; Launcher + engine runtime + Loot Editor + Route Editor (beta) go to {app} (default C:\Games\RynthCore\)
 ; overwritereadonly: a file left read-only on the player's PC is replaced without a question
@@ -47,6 +52,9 @@ Name: desktopicon; Description: "Create a &desktop shortcut"; GroupDescription: 
 ; This includes {app}\Headless (experimental): rynth-headless.exe with its own 64-bit .NET runtime and
 ; Headless\plugins\<Name>\ (the 64-bit plugin builds it runs), staged by Build-Installer.ps1. Nothing
 ; there is ever loaded by a game client; the x86 plugins below are unchanged.
+; And {app}\RynthHost (experimental, docs/HOST.md): rynth-host.exe with its own 64-bit runtime and
+; RynthHost\plugins\<Name>\, Rynth for other game clients (Mattekar). Setup stops a running host
+; first (PrepareToInstall, below), so its files can be replaced.
 Source: "staging\app\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs overwritereadonly
 
 ; Plugin DLL goes to its canonical home next to plugin data dirs.
@@ -85,6 +93,9 @@ Name: "C:\Games\RynthSuite\RynthAi\ItemGiver";                   Permissions: us
 Name: "{group}\RynthCore"; Filename: "{app}\RynthCore.exe"; WorkingDir: "{app}"; Comment: "Launch RynthCore and inject into Asheron's Call"
 Name: "{group}\Loot Editor"; Filename: "{app}\Tools\LootEditor\RynthCore.LootEditor.exe"; WorkingDir: "{app}\Tools\LootEditor"; Comment: "Edit VTank-style loot profiles"
 Name: "{group}\Route Editor (beta)"; Filename: "{app}\Tools\RouteEditor\RynthNav.RouteEditor.exe"; WorkingDir: "{app}\Tools\RouteEditor"; Comment: "Beta: draw nav routes on a map built from the AC data files"
+; RynthHost (experimental): Rynth for other game clients. --ensure starts one only if none is running;
+; it stops by itself a few minutes after its last client leaves.
+Name: "{group}\RynthHost for Mattekar"; Filename: "{app}\RynthHost\rynth-host.exe"; Parameters: "--ensure"; WorkingDir: "{app}\RynthHost"; Comment: "Run Rynth for Mattekar and other RynthLink clients"
 Name: "{group}\Uninstall RynthCore"; Filename: "{uninstallexe}"
 
 ; Optional Desktop shortcut (created only when the desktopicon task is checked)
@@ -97,7 +108,19 @@ Filename: "{app}\RynthCore.exe"; WorkingDir: "{app}"; Description: "Launch Rynth
 ; bring it back when the upgrade is done.
 Filename: "{app}\RynthCore.exe"; WorkingDir: "{app}"; Flags: nowait runasoriginaluser; Check: CmdLineParamExists('/RELAUNCH')
 
+[Registry]
+; RynthHost's registry entry: Mattekar (beta 2026.12.15.4 on) shows "Load RynthCore plugins" when
+; HKCU\Software\RynthCore\RynthHost exists, and starts the exe it names (--ensure) at login.
+; docs/MATTEKAR_PLAN.md item 5. The value it reads: Path (our proposal); the default value too, the same
+; path, until Mattekar's developer confirms. Removed on uninstall, and Software\RynthCore if then empty.
+Root: HKCU; Subkey: "Software\RynthCore"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\RynthCore\RynthHost"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\RynthCore\RynthHost"; ValueType: string; ValueName: "Path"; ValueData: "{app}\RynthHost\rynth-host.exe"
+Root: HKCU; Subkey: "Software\RynthCore\RynthHost"; ValueType: string; ValueName: ""; ValueData: "{app}\RynthHost\rynth-host.exe"
+
 [UninstallRun]
+; RynthHost: stop a running host, so its files can be removed. Nothing happens when none is running.
+Filename: "{app}\RynthHost\rynth-host.exe"; Parameters: "--stop"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "RynthHostStop"
 ; Decal + RynthCore (experimental): remove the Decal bridge's registration, only
 ; what RynthCore added (see docs/DECAL_BRIDGE_PLAN.md). Every release ships the bridge
 ; ({app}\DecalBridge, staged by Build-Installer.ps1), so this always runs; with nothing
@@ -384,6 +407,40 @@ begin
   MsgBox(Msg, mbInformation, MB_OK);
 end;
 
+{ RynthHost (docs/HOST.md): a running host holds its files open. Setup asks it to stop before it
+  copies anything (rynth-host --stop: exit code 0 = it was running and stopped), and starts it again
+  after the files if it was running, so connected clients (they retry every few seconds) come back. }
+var
+  HostWasRunning: Boolean;
+
+function HostExe: String;
+begin
+  Result := ExpandConstant('{app}\RynthHost\rynth-host.exe');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Result := '';
+  HostWasRunning := False;
+  if FileExists(HostExe) then
+    if Exec(HostExe, '--stop', ExtractFileDir(HostExe), SW_HIDE, ewWaitUntilTerminated, Code) then
+    begin
+      HostWasRunning := (Code = 0);
+      Log('RynthHost --stop: exit code ' + IntToStr(Code));
+    end;
+end;
+
+procedure RestartHost;
+var
+  Code: Integer;
+begin
+  if HostWasRunning and FileExists(HostExe) then
+    if not ExecAsOriginalUser(HostExe, '--ensure', ExtractFileDir(HostExe), SW_HIDE, ewNoWait, Code) then
+      Log('RynthHost: could not start it again (' + SysErrorMessage(Code) + ')');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   { After the files, before [Run] (which relaunches the launcher after an update). }
@@ -391,5 +448,6 @@ begin
   begin
     RegisterDecalBridge;
     OfferVTankImport;
+    RestartHost;
   end;
 end;

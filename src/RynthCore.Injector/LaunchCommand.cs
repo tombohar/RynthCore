@@ -116,6 +116,14 @@ internal static class LaunchCommand
             RynthCore.App.HeadlessAccountModes.PathIn(Path.GetDirectoryName(settingsPath)!), out string? headlessModesError);
         if (headlessModesError != null)
             Log(headlessModesError);
+        HashSet<string> mattekarIds = RynthCore.App.MattekarAccountModes.ReadIds(
+            RynthCore.App.MattekarAccountModes.PathIn(Path.GetDirectoryName(settingsPath)!), out string? mattekarModesError);
+        if (mattekarModesError != null)
+            Log(mattekarModesError);
+        HashSet<string> plainIds = RynthCore.App.PlainClientAccountModes.ReadIds(
+            RynthCore.App.PlainClientAccountModes.PathIn(Path.GetDirectoryName(settingsPath)!), out string? plainModesError);
+        if (plainModesError != null)
+            Log(plainModesError);
 
         // ── Resolve account ──────────────────────────────────────────────────
         List<AccountDto> accounts = settings.AccountProfiles ?? new();
@@ -161,6 +169,12 @@ internal static class LaunchCommand
         if (RynthCore.App.HeadlessAccountModes.IsHeadless(headlessIds, account.Id, (RynthCore.App.InjectionMode)(int)account.InjectionMode))
             Log($"Account '{account.AccountName}' is set to Headless in the launcher; --launch starts it in acclient.exe with RynthCore instead " +
                 "(the launcher starts rynth-headless.exe for it).");
+        if (RynthCore.App.MattekarAccountModes.IsMattekar(mattekarIds, account.Id, (RynthCore.App.InjectionMode)(int)account.InjectionMode))
+            Log($"Account '{account.AccountName}' is set to Project Mattekar in the launcher; --launch starts it in acclient.exe with RynthCore instead " +
+                "(the launcher starts Mattekar for it).");
+        if (RynthCore.App.PlainClientAccountModes.IsPlainClient(plainIds, account.Id, (RynthCore.App.InjectionMode)(int)account.InjectionMode))
+            Log($"Account '{account.AccountName}' is set to None (plain client) in the launcher; --launch starts it in acclient.exe with RynthCore instead " +
+                "(the launcher starts acclient.exe with nothing injected for it).");
         if (account.InjectionMode == InjMode.Decal && !withDecal)
             Log($"WARNING: account '{account.AccountName}' is configured for Decal mode; --launch always injects the RynthCore engine (pass --decal for both).");
         // "Decal + RynthCore" accounts launch as --decal does. Registration of the Decal

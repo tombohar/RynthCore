@@ -22,6 +22,14 @@ internal static class PlayerVitalsHooks
     /// </summary>
     internal static IntPtr KnownPlayerQualitiesPtr { get; private set; }
 
+    // The relog crash guard (PlayerDescWait): after a logout, nothing reads the player's qualities
+    // until the next PlayerDesc.
+    private static readonly PlayerDescWait _descWait = new();
+
+    /// <summary>True from a logout until the next PlayerDesc: AC's Inq* helpers can fault on them.</summary>
+    internal static bool PlayerQualitiesUnsettled =>
+        _descWait.IsUnsettled(Environment.TickCount64, LoginLifecycleHooks.LoginCompleteAtMs);
+
     /// <summary>
     /// Allows other internal hooks to populate the qualities ptr when discovered
     /// via an alternative path (e.g. mid-session injection before the login hook fires).
@@ -39,6 +47,7 @@ internal static class PlayerVitalsHooks
     /// </summary>
     internal static void ResetSession()
     {
+        _descWait.Begin(Environment.TickCount64);
         KnownPlayerQualitiesPtr = IntPtr.Zero;
         // The off-thread base-vitals copy belongs to the old character.
         lock (CacheLock)
@@ -545,6 +554,7 @@ internal static class PlayerVitalsHooks
     {
         var original = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, byte>)_originalSendNoticePlayerDescReceivedPtr;
         byte result = original(playerDescPtr, playerModulePtr);
+        _descWait.Arrived();
         SeedSnapshotFromQualities(playerDescPtr);
         ClientObjectHooks.SetKnownPlayerQualitiesPtr(playerDescPtr);
         KnownPlayerQualitiesPtr = playerDescPtr;

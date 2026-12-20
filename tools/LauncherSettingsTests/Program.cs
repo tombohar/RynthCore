@@ -242,6 +242,138 @@ internal static partial class Program
                 Check(Mode(both, "b") == InjectionMode.DecalBridge && Mode(both, "h") == InjectionMode.Headless, "an id in both: Decal + RynthCore wins");
             });
 
+            // ── Project Mattekar accounts (mattekar-accounts.json) ─────────────────
+            // The Headless arrangement once more, in a file of its own.
+
+            Scenario("mattekar: written as RynthCore, listed in mattekar-accounts.json, round trip", root, () =>
+            {
+                AppSettings s = SampleWithHeadless();
+                s.AccountProfiles.Add(new LaunchAccountProfile { Id = "m", AccountName = "M", InjectionMode = InjectionMode.Mattekar });
+                AppSettingsStore.Save(s);
+                AppSettingsStore.Save(s);
+                CheckSharedFilesSafe();
+                Check(SharedMode("m") == "RynthCore", "m (Mattekar) is written as RynthCore");
+                Check(MattekarIds().SequenceEqual(new[] { "m" }), "mattekar-accounts.json lists only m");
+                Check(HeadlessIds().SequenceEqual(new[] { "h" }) && SidecarIds().SequenceEqual(new[] { "b" }), "the other sidecars as before");
+                Check(BridgeLauncherCanRead(Main_) && OldLauncherCanRead(Main_), "older launchers can read appsettings.json");
+
+                AppSettings loaded = AppSettingsStore.Load();
+                Check(Mode(loaded, "m") == InjectionMode.Mattekar && Mode(loaded, "h") == InjectionMode.Headless &&
+                      Mode(loaded, "b") == InjectionMode.DecalBridge, "load: m Mattekar, the others as saved");
+                Check(AppSettingsStore.LastLoadDiagnostic == null && AppSettingsStore.LastMigrationNote == null, "load: no diagnostics");
+
+                OldLauncherEdit(_ => { });
+                Check(Mode(AppSettingsStore.Load(), "m") == InjectionMode.Mattekar, "an old launcher's save keeps m Mattekar");
+                OldLauncherEdit(accounts => SetMode(accounts, "m", "Decal"));
+                loaded = AppSettingsStore.Load();
+                Check(Mode(loaded, "m") == InjectionMode.Decal, "an old launcher switching m to Decal wins");
+                AppSettingsStore.Save(loaded);
+                Check(!File.Exists(MattekarSidecar), "mattekar-accounts.json removed when no account uses the mode");
+            });
+
+            Scenario("mattekar: migrate a file that says Mattekar itself", root, () =>
+            {
+                string legacy = """
+                { "EnginePath": "X", "AccountProfiles": [
+                  { "Id": "a", "AccountName": "A", "InjectionMode": "RynthCore" },
+                  { "Id": "m", "AccountName": "M", "InjectionMode": "Mattekar" },
+                  { "Id": "n", "AccountName": "N", "InjectionMode": 4 } ] }
+                """;
+                File.WriteAllText(Main_, legacy);
+                File.WriteAllText(Bak, legacy);
+                AppSettings loaded = AppSettingsStore.Load();
+                Check(Mode(loaded, "m") == InjectionMode.Mattekar && Mode(loaded, "n") == InjectionMode.Mattekar, "m and n (numeric 4) kept as Mattekar");
+                Check(AppSettingsStore.LastMigrationNote?.Contains("2 Mattekar account(s)") == true, "migration note: " + AppSettingsStore.LastMigrationNote);
+                CheckSharedFilesSafe();
+                Check(MattekarIds().SequenceEqual(new[] { "m", "n" }), "mattekar-accounts.json written");
+            });
+
+            // ── Plain client accounts (plainclient-accounts.json) ───────────────────
+            // The Headless arrangement once more, in a file of its own.
+
+            Scenario("plain client: written as RynthCore, listed in plainclient-accounts.json, round trip", root, () =>
+            {
+                AppSettings s = SampleWithHeadless();
+                s.AccountProfiles.Add(new LaunchAccountProfile { Id = "p", AccountName = "P", InjectionMode = InjectionMode.PlainClient });
+                AppSettingsStore.Save(s);
+                AppSettingsStore.Save(s);
+                CheckSharedFilesSafe();
+                Check(SharedMode("p") == "RynthCore", "p (plain client) is written as RynthCore");
+                Check(PlainIds().SequenceEqual(new[] { "p" }), "plainclient-accounts.json lists only p");
+                Check(HeadlessIds().SequenceEqual(new[] { "h" }) && SidecarIds().SequenceEqual(new[] { "b" }) && MattekarIds().Count == 0,
+                    "the other sidecars as before");
+                Check(BridgeLauncherCanRead(Main_) && OldLauncherCanRead(Main_), "older launchers can read appsettings.json");
+
+                AppSettings loaded = AppSettingsStore.Load();
+                Check(Mode(loaded, "p") == InjectionMode.PlainClient && Mode(loaded, "h") == InjectionMode.Headless &&
+                      Mode(loaded, "b") == InjectionMode.DecalBridge, "load: p plain client, the others as saved");
+                Check(AppSettingsStore.LastLoadDiagnostic == null && AppSettingsStore.LastMigrationNote == null, "load: no diagnostics");
+
+                OldLauncherEdit(_ => { });
+                Check(Mode(AppSettingsStore.Load(), "p") == InjectionMode.PlainClient, "an old launcher's save keeps p a plain client");
+                OldLauncherEdit(accounts => SetMode(accounts, "p", "Decal"));
+                loaded = AppSettingsStore.Load();
+                Check(Mode(loaded, "p") == InjectionMode.Decal, "an old launcher switching p to Decal wins");
+                AppSettingsStore.Save(loaded);
+                Check(!File.Exists(PlainSidecar), "plainclient-accounts.json removed when no account uses the mode");
+            });
+
+            Scenario("plain client: migrate a file that says PlainClient itself", root, () =>
+            {
+                string legacy = """
+                { "EnginePath": "X", "AccountProfiles": [
+                  { "Id": "a", "AccountName": "A", "InjectionMode": "RynthCore" },
+                  { "Id": "p", "AccountName": "P", "InjectionMode": "PlainClient" },
+                  { "Id": "q", "AccountName": "Q", "InjectionMode": 5 } ] }
+                """;
+                File.WriteAllText(Main_, legacy);
+                File.WriteAllText(Bak, legacy);
+                AppSettings loaded = AppSettingsStore.Load();
+                Check(Mode(loaded, "p") == InjectionMode.PlainClient && Mode(loaded, "q") == InjectionMode.PlainClient, "p and q (numeric 5) kept as plain client");
+                Check(AppSettingsStore.LastMigrationNote?.Contains("2 plain client account(s)") == true, "migration note: " + AppSettingsStore.LastMigrationNote);
+                CheckSharedFilesSafe();
+                Check(PlainIds().SequenceEqual(new[] { "p", "q" }), "plainclient-accounts.json written");
+            });
+
+            Scenario("plain client: Clone and CopyFrom keep the mode", root, () =>
+            {
+                var acct = new LaunchAccountProfile { Id = "p", AccountName = "P", InjectionMode = InjectionMode.PlainClient };
+                var copied = new LaunchAccountProfile();
+                copied.CopyFrom(acct);
+                Check(acct.Clone().InjectionMode == InjectionMode.PlainClient && copied.InjectionMode == InjectionMode.PlainClient, "plain client kept");
+            });
+
+            Scenario("mattekar: launch arguments", root, () =>
+            {
+                var ace = new LaunchServerProfile { Name = "Ace", Host = "play.example.org", Port = 9000, Emulator = AcEmulatorKind.Ace };
+                var gdle = new LaunchServerProfile { Name = "Gdle", Host = "10.0.0.2", Port = 9050, Emulator = AcEmulatorKind.Gdle };
+                var acct = new LaunchAccountProfile { Id = "m", AccountName = "Acct" };
+                const string pw = "p \"w\\";   // a space, quote marks and a trailing backslash: passed as one value each
+                Check(string.Join("|", MattekarLaunch.Arguments(ace, acct, pw, "Some Char")) == "-a|Acct|-v|" + pw + "|-h|play.example.org:9000|-user|Some Char",
+                    "ACE: -a -v -h, then -user with the character as one value");
+                Check(string.Join("|", MattekarLaunch.Arguments(gdle, acct, pw, null)) == "-h|10.0.0.2|-p|9050|-a|Acct:" + pw,
+                    "GDLE: -h -p -a account:password, no -user without a character");
+                Check(!MattekarLaunch.Arguments(ace, acct, pw, "  ").Contains("-user"), "a blank character: no -user");
+                Check(!MattekarLaunch.Arguments(ace, acct, pw, "x").Contains("-rodat"), "no -rodat (acclient's)");
+                string masked = MattekarLaunch.Masked(ace, acct, "Some Char");
+                Check(!masked.Contains(pw) && masked.Contains(AcLaunchArgumentBuilder.PasswordMask) && masked.Contains("\"Some Char\""),
+                    "Masked: no password, the character quoted: " + masked);
+                Check(MattekarLaunch.Problem(new LaunchServerProfile { Name = "x" }, acct)?.Contains("host and a port") == true, "a server without host: refused");
+                Check(MattekarLaunch.Problem(ace, acct)?.Contains("No password") == true, "no saved password: refused");
+            });
+
+            Scenario("mattekar: finding Mattekar and RynthHost", root, () =>
+            {
+                string la = @"C:\Users\x\AppData\Local";
+                string release = Path.Combine(la, "Mattekar", "Mattekar.exe"), beta = Path.Combine(la, "Mattekar-beta", "Mattekar.exe");
+                Check(MattekarLaunch.FindFrontDoor(la, p => p == beta) == beta, "only the beta: the beta's");
+                Check(MattekarLaunch.FindFrontDoor(la, p => p == beta || p == release) == release, "both: the release channel's");
+                Check(MattekarLaunch.FindFrontDoor(la, _ => false) == null, "neither: null");
+                string host = Path.Combine(@"C:\Games\RynthCore", "RynthHost", "rynth-host.exe");
+                Check(MattekarLaunch.RynthHostPath(@"C:\Games\RynthCore", p => p == host) == host, "RynthHost beside the launcher");
+                Check(MattekarLaunch.RynthHostPath(@"C:\Games\RynthCore", _ => false) == null, "no RynthHost: null");
+            });
+
             Scenario("headless: Clone and CopyFrom keep every field", root, () =>
             {
                 var full = new LaunchAccountProfile
@@ -1198,6 +1330,24 @@ internal static partial class Program
     }
 
     private static string HeadlessSidecar => Path.Combine(_dir, HeadlessAccountModes.FileName);
+
+    private static string PlainSidecar => Path.Combine(_dir, PlainClientAccountModes.FileName);
+
+    private static List<string> PlainIds()
+    {
+        if (!File.Exists(PlainSidecar)) return new();
+        JsonNode node = JsonNode.Parse(File.ReadAllText(PlainSidecar))!;
+        return node["PlainClientAccountIds"]!.AsArray().Select(n => (string)n!).ToList();
+    }
+
+    private static string MattekarSidecar => Path.Combine(_dir, MattekarAccountModes.FileName);
+
+    private static List<string> MattekarIds()
+    {
+        if (!File.Exists(MattekarSidecar)) return new();
+        JsonNode node = JsonNode.Parse(File.ReadAllText(MattekarSidecar))!;
+        return node["MattekarAccountIds"]!.AsArray().Select(n => (string)n!).ToList();
+    }
 
     private static List<string> HeadlessIds()
     {

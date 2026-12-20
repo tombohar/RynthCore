@@ -76,7 +76,14 @@ internal sealed partial class RynthUpdater
     public enum PluginState { UpToDate, NeedsUpdate, LocalBuild, NeedsNewerEngine }
 
     /// <summary>A plugin split out of one the player has, to be installed beside it (see <see cref="Companions"/>).</summary>
-    public sealed record CompanionInstall(PluginEntry Entry, string Path, string Reason);
+    public sealed record CompanionInstall(PluginEntry Entry, string Path, string Reason)
+    {
+        /// <summary>
+        /// A renamed plugin (<see cref="Companions"/> with Renamed): the old name's path in the player's list, which
+        /// the caller takes out once the new one is in (or null: a split, the parent stays).
+        /// </summary>
+        public string? Replaces { get; init; }
+    }
 
     public sealed record CheckResult(Manifest Manifest, int InstalledCoreRelease, IReadOnlyList<PluginStatus> Plugins)
     {
@@ -115,10 +122,15 @@ internal sealed partial class RynthUpdater
     /// simply new (RynthOracle, RynthInventory: 2026.10.4.3 auto-installed them this way) is offered
     /// instead, under Available plugins with a "New" badge (<see cref="RecentlyAdded"/>); players who
     /// already got them keep them.
+    ///
+    /// Renamed (2026-12-19): the plugin itself got a new name, so the new one is installed and listed in the old
+    /// one's place (<see cref="CompanionInstall.Replaces"/>); the old file stays on disk, out of the list. The
+    /// plugin carries its settings over itself. Without this the old build would keep loading, never updated.
     /// </summary>
-    private static readonly (string ParentFile, string ChildName, string Reason)[] Companions =
+    private static readonly (string ParentFile, string ChildName, string Reason, bool Renamed)[] Companions =
     {
-        ("RynthCore.Plugin.RynthAi.dll", "RynthLua", "Lua scripting, which moved out of RynthAi"),
+        ("RynthCore.Plugin.RynthAi.dll", "RynthLua", "Lua scripting, which moved out of RynthAi", false),
+        ("RynthCore.Plugin.EhRadar.dll", "RynthRadar", "EhRadar's new name; its settings come along", true),
     };
 
     private static readonly HttpClient Http = CreateHttp();
@@ -242,7 +254,7 @@ internal sealed partial class RynthUpdater
         var result = new List<CompanionInstall>();
         List<string> paths = pluginPaths.ToList();
         HashSet<string> offered = ReadOfferedCompanions();
-        foreach (var (parentFile, childName, reason) in Companions)
+        foreach (var (parentFile, childName, reason, renamed) in Companions)
         {
             if (offered.Contains(childName)) continue;
             string? parent = paths.FirstOrDefault(p =>
@@ -250,15 +262,18 @@ internal sealed partial class RynthUpdater
             PluginEntry? child = manifest.Plugins.FirstOrDefault(e => string.Equals(e.Name, childName, StringComparison.OrdinalIgnoreCase));
             if (parent == null || child == null) continue;
             if (EngineBlocker(child, manifest).Length > 0) continue;   // not yet: offered once RynthCore is updated
-            if (paths.Any(p => string.Equals(Path.GetFileName(p), child.File, StringComparison.OrdinalIgnoreCase)))
+            string? listed = paths.FirstOrDefault(p => string.Equals(Path.GetFileName(p), child.File, StringComparison.OrdinalIgnoreCase));
+            if (listed != null)
             {
-                MarkCompanionOffered(childName);   // already there: nothing to do, ever
+                // Already there: nothing to do, ever; a renamed one still takes the old name out of the list.
+                if (renamed) result.Add(new CompanionInstall(child, listed, reason) { Replaces = parent });
+                else MarkCompanionOffered(childName);
                 continue;
             }
             // C:\Games\RynthSuite\RynthAi\x.dll -> C:\Games\RynthSuite\RynthLua\<file>
             string? suiteDir = Path.GetDirectoryName(Path.GetDirectoryName(parent));
             if (string.IsNullOrEmpty(suiteDir)) continue;
-            result.Add(new CompanionInstall(child, Path.Combine(suiteDir, childName, child.File), reason));
+            result.Add(new CompanionInstall(child, Path.Combine(suiteDir, childName, child.File), reason) { Replaces = renamed ? parent : null });
         }
         return result;
     }

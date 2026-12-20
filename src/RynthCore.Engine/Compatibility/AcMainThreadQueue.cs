@@ -107,6 +107,9 @@ internal static class AcMainThreadQueue
         // class. Carries the 5 hold-flags packed into A (bit0=shift, bit1=W,
         // bit2=X, bit3=Z, bit4=C).
         LaunchJumpWithMotion,
+        // v102 SetMotionSpeed: a movement motion at a fraction of full speed (CommandInterpreter::MovePlayer).
+        // A = motion, B = on(1)/off(0), C = the speed's float bits, D = hold (0 none, 1 walk, 2 run).
+        SetMotionSpeed,
         // v70 WieldItem: CM_Inventory::Event_GetAndWieldItem (the 0x001A GetAndWieldItem
         // game action) is an inventory send like GiveObjectTo, so it runs here too.
         WieldItem,
@@ -252,6 +255,7 @@ internal static class AcMainThreadQueue
         ActionKind.ChangeCombatMode => true,
         ActionKind.SetAutoRun => e.A != 0,
         ActionKind.SetMotion => e.B != 0,
+        ActionKind.SetMotionSpeed => e.B != 0,
         ActionKind.DoMovement or ActionKind.TurnToHeading or ActionKind.Jump
             or ActionKind.CommenceJump or ActionKind.TapJump or ActionKind.DoJumpAutonomous
             or ActionKind.LaunchJumpWithMotion => true,
@@ -272,6 +276,7 @@ internal static class AcMainThreadQueue
     {
         ActionKind.SetAutoRun => a == 0,
         ActionKind.SetMotion => b == 0,
+        ActionKind.SetMotionSpeed => b == 0,
         ActionKind.StopMovement or ActionKind.StopCompletely or ActionKind.CancelAttack
             or ActionKind.CloseContainer => true,
         _ => false,
@@ -301,6 +306,7 @@ internal static class AcMainThreadQueue
     {
         ActionKind.SetAutoRun => e.A != 0 ? "SetAutoRun(on)" : "SetAutoRun(off)",
         ActionKind.SetMotion => e.B != 0 ? $"SetMotion(0x{e.A:X8}, on)" : $"SetMotion(0x{e.A:X8}, off)",
+        ActionKind.SetMotionSpeed => e.B != 0 ? $"SetMotionSpeed(0x{e.A:X8}, {BitConverter.UInt32BitsToSingle(e.C):0.00})" : $"SetMotionSpeed(0x{e.A:X8}, off)",
         ActionKind.ChangeCombatMode => $"ChangeCombatMode({e.A})",
         ActionKind.UseObject => $"UseObject(0x{e.A:X8})",
         ActionKind.MeleeAttack or ActionKind.MissileAttack => $"{e.Kind}(0x{e.A:X8})",
@@ -489,6 +495,9 @@ internal static class AcMainThreadQueue
 
     public static bool EnqueueSetMotion(uint motion, bool enabled) =>
         Enqueue(ActionKind.SetMotion, motion, enabled ? 1u : 0u, 0);
+
+    public static bool EnqueueSetMotionSpeed(uint motion, bool enabled, float speed, int hold) =>
+        Enqueue(ActionKind.SetMotionSpeed, motion, enabled ? 1u : 0u, BitConverter.SingleToUInt32Bits(speed), (uint)hold);
 
     public static bool EnqueueJump(float extent) =>
         Enqueue(ActionKind.Jump, BitConverter.SingleToUInt32Bits(extent), 0, 0);
@@ -909,6 +918,9 @@ internal static class AcMainThreadQueue
                     case ActionKind.SetMotion:
                         CommandInterpreterHooks.SetMotion(e.A, e.B != 0);
                         break;
+                    case ActionKind.SetMotionSpeed:
+                        CommandInterpreterHooks.RunSetMotionSpeed(e.A, e.B != 0, BitConverter.UInt32BitsToSingle(e.C), (int)e.D, out _);
+                        break;
                 }
             }
             catch
@@ -1266,6 +1278,7 @@ internal static class AcMainThreadQueue
     {
         ActionKind.SetAutoRun => e.A == 0,
         ActionKind.SetMotion => e.B == 0,
+        ActionKind.SetMotionSpeed => e.B == 0,
         ActionKind.StopMovement or ActionKind.StopCompletely => true,
         _ => false,
     };

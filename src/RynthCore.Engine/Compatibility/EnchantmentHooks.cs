@@ -385,6 +385,10 @@ internal static class EnchantmentHooks
         if (!MainThreadGuard.IsOnMainThread())
             return -1;
 
+        // Relog: the player's qualities are half built until the next PlayerDesc.
+        if (objectId == ClientHelperHooks.GetPlayerId() && PlayerVitalsHooks.PlayerQualitiesUnsettled)
+            return -1;
+
         if (!ClientObjectHooks.TryGetWeenieObjectPtr(objectId, out IntPtr weeniePtr))
             return -1;
 

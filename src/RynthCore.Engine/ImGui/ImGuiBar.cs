@@ -39,6 +39,13 @@
 //  still just the grip and caret. Set from the grip's right-click menu, Settings >
 //  Display or /rc ui barrows / baricons; kept in panel_state.txt's barlayout= row.
 //
+//  Vertical (a 2026-12-16 #rynthsuite Discord ask): "Vertical bar" in the grip menu (also Settings >
+//  Display and /rc ui barlayout) stacks the icons top to bottom, the caret under the grip, RL and pop out
+//  under the first column's last icon; Rows and Icons per row then read as columns and icons per column,
+//  and a new column starts at the top beside the last. Saved as a third field of the barlayout= row;
+//  horizontal stays the default. The window's place, snapping (PanelSnap) and the pop-out all work from
+//  the window's measured size, so they follow either shape; a bar icon's dropdown opens beside the icon.
+//
 //  The bar is always this ImGui face while the ImGui layer is on (Tom, 2026-10-14:
 //  the Avalonia and Both faces are gone). The old choice (face key "__bar" in
 //  panel_faces.txt, the grip's and panel buttons' Avalonia / ImGui / Both menu
@@ -57,6 +64,7 @@ using ImGuiNET;
 using RynthCore.Engine.Compatibility;
 using RynthCore.Engine.UI;
 using RynthCore.Engine.UI.ScriptWindows;
+using static RynthCore.Engine.ImGuiBackend.BarLook;
 
 namespace RynthCore.Engine.ImGuiBackend;
 
@@ -120,63 +128,6 @@ internal static class ImGuiBar
     // registered (EntryPoint registers them when RynthILT is installed).
     private static readonly string[] IltPanels = { Panels.BountiesFace.Title, Panels.GuardianFace.Title };
 
-    // Known panels' icons (DrakBot's where the same window exists); others show their first letter.
-    private static readonly Dictionary<string, string> PanelIcons = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["RynthAi"] = PhosphorIcons.Robot,
-        ["Chat"] = PhosphorIcons.ChatCircleText,
-        ["ChatFilters"] = PhosphorIcons.Funnel,
-        ["Radar"] = PhosphorIcons.Compass,
-        ["Vision"] = PhosphorIcons.Eye,
-        ["Nav"] = PhosphorIcons.MapTrifold,
-        ["RynthNav"] = PhosphorIcons.NavigationArrow,
-        ["Tracker"] = PhosphorIcons.ChartLineUp,
-        ["Lua"] = PhosphorIcons.FileCode,
-        ["Settings"] = PhosphorIcons.Gear,
-        ["Damage"] = PhosphorIcons.ChartBar,
-        ["Meta"] = PhosphorIcons.ListChecks,
-        ["Items"] = PhosphorIcons.Backpack,
-        ["Loot Editor"] = PhosphorIcons.TreasureChest,
-        ["Skills"] = PhosphorIcons.GraduationCap,
-        ["Sense"] = PhosphorIcons.Binoculars,
-        ["Status"] = PhosphorIcons.Info,
-        ["Inventory"] = PhosphorIcons.Package,   // not Backpack: the dashboard's Items launcher has that
-        ["Log"] = PhosphorIcons.TerminalWindow,
-        ["Item Count"] = PhosphorIcons.Bag,
-        ["Mini Remote"] = PhosphorIcons.SquaresFour,
-        ["Characters"] = PhosphorIcons.UsersThree,
-        ["Item Tool"] = PhosphorIcons.Wrench,   // RynthAi's chest looter + Quick give
-        // Plugin windows with a bar button of their own (script windows, by title).
-        ["RynthSort"] = PhosphorIcons.SortAscending,
-        ["Oracle"] = PhosphorIcons.Sparkle,
-        ["Global Inventory"] = PhosphorIcons.GlobeHemisphereWest,
-        // RynthDefective's weapon picker showed the letter D (2026-12-02, report R-20261201-172835-d875),
-        // beside the other D, DreamWeave Skills (RynthServers names its own icon now). The item bar
-        // ("Defective") gets one too, should its button ever show: RynthDefective hides it where the
-        // Shortcuts bar stands in.
-        ["Defective"] = PhosphorIcons.Lightning,          // one-touch use
-        ["Defective Weapons"] = PhosphorIcons.Sword,
-    };
-
-    /// <summary>A panel's bar icon: its Phosphor icon, else its first letter (letter = true).</summary>
-    internal static string IconFor(string title, out bool letter)
-    {
-        letter = !PanelIcons.TryGetValue(title, out string? icon);
-        if (!letter) return icon!;
-        return FirstLetter(title);
-    }
-
-    /// <summary>The bar's letter fallback: the first letter or digit of <paramref name="text"/>, upper-cased, else "?".</summary>
-    private static string FirstLetter(string text)
-    {
-        foreach (char c in text)
-            if (char.IsLetterOrDigit(c)) return char.ToUpperInvariant(c).ToString();
-        return "?";
-    }
-
-    // Square buttons, logical px (x the DPI scale).
-    private const float ButtonSize = 20f, ButtonGap = 3f;
-
     /// <summary>
     /// The bar's text size step (the nearest one already baked) and its scale factor. The one
     /// place either is worked out, so the bar's fonts and its metrics always agree.
@@ -213,7 +164,8 @@ internal static class ImGuiBar
     // The bar's rows and icons-per-row limit (BarLayout). Read from panel_state once, then kept
     // here so a change shows at once (the file is written in the background); one reference, so
     // a reader on another thread never sees half a change.
-    private sealed record RowSettings(int Rows, int MaxPerRow);
+    // Vertical: the icons stack top to bottom and Rows / MaxPerRow read as columns / icons per column.
+    private sealed record RowSettings(int Rows, int MaxPerRow, bool Vertical);
     private static RowSettings? _rowSettings;
     // Icons per row as last drawn: where the icons-per-row "-" starts from when there is no limit.
     private static int _shownPerRow = 1;
@@ -225,7 +177,7 @@ internal static class ImGuiBar
             RowSettings? cur = Volatile.Read(ref _rowSettings);
             if (cur != null) return cur;
             var (rows, max) = PanelStateStore.BarRows;
-            Interlocked.CompareExchange(ref _rowSettings, new RowSettings(rows, max), null);
+            Interlocked.CompareExchange(ref _rowSettings, new RowSettings(rows, max, PanelStateStore.BarVertical), null);
             return Volatile.Read(ref _rowSettings)!;
         }
     }
@@ -240,19 +192,33 @@ internal static class ImGuiBar
     public static int ShownPerRow => Volatile.Read(ref _shownPerRow);
 
     /// <summary>Sets the bar's rows and icons-per-row limit (clamped; BarLayout) and saves them. Any thread.</summary>
-    public static void SetRowLayout(int rows, int maxPerRow)
+    public static void SetRowLayout(int rows, int maxPerRow) => SetLayout(rows, maxPerRow, RowLayout.Vertical);
+
+    /// <summary>The bar stacks its icons top to bottom (false: a row, the default). Any thread.</summary>
+    public static bool Vertical => RowLayout.Vertical;
+
+    /// <summary>Switches the bar between rows and a vertical stack, keeping the two numbers, and saves it. Any thread.</summary>
+    public static void SetVertical(bool vertical)
     {
-        var next = new RowSettings(BarLayout.ClampRows(rows), BarLayout.ClampMaxPerRow(maxPerRow));
-        if (next == RowLayout) return;
-        Volatile.Write(ref _rowSettings, next);
-        UiBackgroundWriter.Enqueue("persist bar rows", () => PanelStateStore.SetBarRows(next.Rows, next.MaxPerRow));
+        RowSettings cur = RowLayout;
+        SetLayout(cur.Rows, cur.MaxPerRow, vertical);
     }
 
-    /// <summary>"Bar rows: 2, icons per row: no limit." for chat. Any thread.</summary>
+    private static void SetLayout(int rows, int maxPerRow, bool vertical)
+    {
+        var next = new RowSettings(BarLayout.ClampRows(rows), BarLayout.ClampMaxPerRow(maxPerRow), vertical);
+        if (next == RowLayout) return;
+        Volatile.Write(ref _rowSettings, next);
+        UiBackgroundWriter.Enqueue("persist bar rows", () => PanelStateStore.SetBarLayout(next.Rows, next.MaxPerRow, next.Vertical));
+    }
+
+    /// <summary>"Bar rows: 2, icons per row: no limit." for chat (columns on a vertical bar). Any thread.</summary>
     public static string DescribeRowLayout()
     {
         RowSettings cur = RowLayout;
-        return $"Bar rows: {cur.Rows.ToString(CultureInfo.InvariantCulture)}, icons per row: {BarLayout.DescribeMaxPerRow(cur.MaxPerRow).ToLowerInvariant()}.";
+        string lines = BarLayout.LinesLabel(cur.Vertical).ToLowerInvariant();
+        string per = BarLayout.PerLineLabel(cur.Vertical).ToLowerInvariant();
+        return $"Bar {(cur.Vertical ? "vertical" : "horizontal")}, {lines}: {cur.Rows.ToString(CultureInfo.InvariantCulture)}, {per}: {BarLayout.DescribeMaxPerRow(cur.MaxPerRow).ToLowerInvariant()}.";
     }
 
     private const string PopOutTitle = "__bar";
@@ -312,7 +278,9 @@ internal static class ImGuiBar
             Vector2 at = saved.HasValue
                 ? new Vector2((float)saved.Value.Left, (float)saved.Value.Top)
                 : ImGuiPopOuts.ClientOriginOnScreen() + _pos;
-            ImGuiPopOuts.Open(PopOutTitle, (int)at.X, (int)at.Y, (int)(400 * s), (int)(28 * s), 0, 0, s,
+            // The first size is a guess until the content reports its own (a vertical bar is tall and thin).
+            int w0 = (int)((Vertical ? 28 : 400) * s), h0 = (int)((Vertical ? 400 : 28) * s);
+            ImGuiPopOuts.Open(PopOutTitle, (int)at.X, (int)at.Y, w0, h0, 0, 0, s,
                 draw: DrawPopped,
                 onMoved: static (x, y) => UiBackgroundWriter.Enqueue("persist bar", () => PanelStateStore.SetBarFloatingState(true, x, y)),
                 sizeToContent: true, fromSaved: saved.HasValue);
@@ -377,22 +345,6 @@ internal static class ImGuiBar
         | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoMove
         | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoFocusOnAppearing
         | ImGuiWindowFlags.NoBringToFrontOnFocus | ImGuiWindowFlags.NoNav;
-
-    private static void PushBarWindowStyle(float s)
-    {
-        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(4, 3) * s);
-        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(ButtonGap, ButtonGap) * s);
-        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, RynthTheme.BarRounding);
-        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);
-        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.One);
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.WindowBg, RynthTheme.BarBackground);
-    }
-
-    private static void PopBarWindowStyle()
-    {
-        ImGuiNET.ImGui.PopStyleColor();
-        ImGuiNET.ImGui.PopStyleVar(5);
-    }
 
     public static void Draw(float s)
     {
@@ -483,11 +435,15 @@ internal static class ImGuiBar
         var square = new Vector2(ButtonSize, ButtonSize) * s;
         var dl = ImGuiNET.ImGui.GetWindowDrawList();
         ImFontPtr iconFont = ImGuiFonts.Get(UiFont.Ui14);
+        RowSettings rows = RowLayout;   // one read: the layout can change from another thread mid-frame
+        bool vertical = rows.Vertical;
 
         // Grip (the RC label's place, in its light green): the bar's drag handle
-        // (the Avalonia bar drags from its left edge, over the same spot).
+        // (the Avalonia bar drags from its left edge, over the same spot). A vertical bar's grip
+        // is the full button width and a little shorter, with the caret under it.
         Vector2 rcPos = ImGuiNET.ImGui.GetCursorScreenPos();
-        ImGuiNET.ImGui.InvisibleButton("##bardrag", new Vector2(square.X * 0.8f, square.Y));
+        Vector2 gripSize = vertical ? new Vector2(square.X, square.Y * 0.8f) : new Vector2(square.X * 0.8f, square.Y);
+        ImGuiNET.ImGui.InvisibleButton("##bardrag", gripSize);
         if (popped)
         {
             // Popped out, the window itself moves (it follows the cursor from here on).
@@ -507,20 +463,23 @@ internal static class ImGuiBar
         SafeImGui.SetItemTooltip(_tooltip);
         if (ImGuiNET.ImGui.IsItemClicked(ImGuiMouseButton.Right))
             ImGuiNET.ImGui.OpenPopup("##bar_menu");
-        PhosphorIcons.DrawCentered(dl, iconFont, PhosphorIcons.DotsSixVertical, rcPos, new Vector2(square.X * 0.8f, square.Y), RynthTheme.RcLabel);
+        PhosphorIcons.DrawCentered(dl, iconFont, PhosphorIcons.DotsSixVertical, rcPos, gripSize, RynthTheme.RcLabel);
         BarMenu(s);
 
-        // Collapse: the bar folds to its grip and this caret.
+        // Collapse: the bar folds to its grip and this caret (beside the grip; under it on a vertical bar,
+        // pointing up to fold and down to show).
         bool collapsed = RynthAiDashboardState.BarCollapsed;
-        ImGuiNET.ImGui.SameLine(0, 0);
+        if (!vertical) ImGuiNET.ImGui.SameLine(0, 0);
         Vector2 cPos = ImGuiNET.ImGui.GetCursorScreenPos();
-        var caretSize = new Vector2(square.X * 0.6f, square.Y);
+        var caretSize = vertical ? new Vector2(square.X, square.Y * 0.6f) : new Vector2(square.X * 0.6f, square.Y);
         if (ImGuiNET.ImGui.InvisibleButton("##barcollapse", caretSize))
             RynthAiDashboardState.SetBarCollapsed(!collapsed);
         bool caretHot = ImGuiNET.ImGui.IsItemHovered();
         SafeImGui.SetItemTooltip(collapsed ? "Show the bar" : "Fold the bar to this button");
-        PhosphorIcons.DrawCentered(dl, iconFont, collapsed ? PhosphorIcons.CaretRight : PhosphorIcons.CaretLeft, cPos, caretSize,
-            caretHot ? RynthTheme.RcLabel : 0xFF9A9A9Au);
+        string caret = vertical
+            ? (collapsed ? PhosphorIcons.CaretDown : PhosphorIcons.CaretUp)
+            : (collapsed ? PhosphorIcons.CaretRight : PhosphorIcons.CaretLeft);
+        PhosphorIcons.DrawCentered(dl, iconFont, caret, cPos, caretSize, caretHot ? RynthTheme.RcLabel : 0xFF9A9A9Au);
         double menuNow = ImGuiNET.ImGui.GetTime();
         _menuRects.Clear();
         if (collapsed) { _menuHover.Update(null, false, menuNow); _overMenu = false; return; }
@@ -531,11 +490,14 @@ internal static class ImGuiBar
         int iltCount = IltPanelCount();
         ScriptBarItem[] scripts = ScriptWindowRegistry.BarItems;
         int icons = _buttons!.Length + (iltCount > 0 ? 1 : 0) + (scripts.Length > 0 ? 1 : 0);
-        RowSettings rows = RowLayout;
         int perRow = BarLayout.PerRow(icons, rows.Rows, rows.MaxPerRow);
         Volatile.Write(ref _shownPerRow, perRow);
-        ImGuiNET.ImGui.SameLine();
+        // Horizontal: the icons start beside the caret. Vertical: under it, and each new column starts at
+        // that height (iconsY), one button and a gap right of the last.
+        if (!vertical) ImGuiNET.ImGui.SameLine();
         float iconsX = ImGuiNET.ImGui.GetCursorPosX();
+        float iconsY = ImGuiNET.ImGui.GetCursorPosY();
+        var lay = new SlotLayout(perRow, iconsX, iconsY, vertical, (ButtonSize + ButtonGap) * s);
         int slot = 0;
 
         PushBarButtonStyle(s);
@@ -545,7 +507,7 @@ internal static class ImGuiBar
         string? menuHovered = null;
         foreach (ButtonInfo b in _buttons!)
         {
-            NextSlot(ref slot, perRow, iconsX, s, iconFont, popped);
+            NextSlot(ref slot, lay, s, iconFont, popped);
             bool open = BarOpenState.IsOpen(b.OpenKey, IsOpenCheck);
             if (IconButton(b.Id, b.Letter ? letterFont : iconFont, b.Icon, square, RynthTheme.BarText, open))
             {
@@ -564,7 +526,7 @@ internal static class ImGuiBar
         // (Bounties, Guardian). With one panel it toggles that panel; with more it opens a menu.
         if (iltCount > 0)
         {
-            NextSlot(ref slot, perRow, iconsX, s, iconFont, popped);
+            NextSlot(ref slot, lay, s, iconFont, popped);
             string? only = iltCount == 1 ? FirstIltPanel() : null;
             bool open = BarOpenState.AnyOpen(IltPanels, IsOpenCheck);
             if (IconButton("##ilt", iconFont, PhosphorIcons.Leaf, square, RynthTheme.BarText, open))
@@ -580,7 +542,7 @@ internal static class ImGuiBar
         // RynthSort's) has a button of its own instead (EnsureButtons) and isn't listed here.
         if (scripts.Length > 0)
         {
-            NextSlot(ref slot, perRow, iconsX, s, iconFont, popped);
+            NextSlot(ref slot, lay, s, iconFont, popped);
             bool open = BarOpenState.AnyOpen(ScriptKeys(scripts), IsOpenCheck);
             if (IconButton("##scripts", iconFont, PhosphorIcons.AppWindow, square, RynthTheme.BarText, open))
                 ImGuiNET.ImGui.OpenPopup("##scripts_menu");
@@ -588,7 +550,7 @@ internal static class ImGuiBar
         }
 
         // Every icon fit on the first row: RL and pop out follow them.
-        if (slot <= perRow) DrawControls(s, iconFont, popped);
+        if (slot <= perRow) DrawControls(s, iconFont, popped, lay);
         PopBarButtonStyle();
 
         // Drawn after the bar buttons' style is popped, so the menu has the normal look.
@@ -621,9 +583,16 @@ internal static class ImGuiBar
         float width = square.X + 2f * inset;
         float height = items.Length * square.Y + (items.Length - 1) * ButtonGap * s + 6f * s;
         float x = min.X - inset, y = max.Y;                                           // icons straight under the parent
+        bool vertical = RowLayout.Vertical;
+        if (vertical) { x = max.X; y = min.Y - 3f * s; }                              // a vertical bar: beside the parent, not over the icons below it
         if (display.X > 1 && display.Y > 1)
         {
-            if (y + height > display.Y && min.Y - height >= 0f) y = min.Y - height;   // flush above instead
+            if (vertical)
+            {
+                if (x + width > display.X) x = min.X - width;                         // flush left of it instead
+                y = Math.Max(0f, Math.Min(y, display.Y - height));
+            }
+            else if (y + height > display.Y && min.Y - height >= 0f) y = min.Y - height;   // flush above instead
             x = Math.Max(0f, Math.Min(x, display.X - width));
         }
         ImGuiNET.ImGui.SetNextWindowPos(new Vector2(x, y), ImGuiCond.Always);
@@ -699,31 +668,45 @@ internal static class ImGuiBar
         if (window != null) ((delegate* unmanaged[Cdecl]<void*, void>)_bringToFront)(window);
     }
 
+    /// <summary>Where a bar's icons go: how many to a line and where the first one sits (window coordinates).</summary>
+    private readonly record struct SlotLayout(int PerRow, float IconsX, float IconsY, bool Vertical, float Stride);
+
     /// <summary>
-    /// Places the next icon: beside the last one, or at the start of a new row (under the first
-    /// icon) every <paramref name="perRow"/> icons. Leaving the first row, RL and pop out go at
-    /// its end first. AC thread, inside the bar window with the bar buttons' style pushed.
+    /// Places the next icon. Horizontal: beside the last one, or at the start of a new row (under the first
+    /// icon) every PerRow icons. Vertical: under the last one, or at the top of a new column (one button and a
+    /// gap right of the last) every PerRow icons. Leaving the first row or column, RL and pop out go at its
+    /// end first. AC thread, inside the bar window with the bar buttons' style pushed.
     /// </summary>
-    private static void NextSlot(ref int slot, int perRow, float iconsX, float s, ImFontPtr iconFont, bool popped)
+    private static void NextSlot(ref int slot, SlotLayout lay, float s, ImFontPtr iconFont, bool popped)
     {
-        // Slot 0: DrawContent's SameLine after the caret already placed it.
+        // Slot 0: DrawContent's cursor (beside the caret, or under it when vertical) already placed it.
         if (slot > 0)
         {
-            if (slot % perRow != 0) ImGuiNET.ImGui.SameLine();
-            else
+            bool newLine = slot % lay.PerRow == 0;
+            if (newLine && slot == lay.PerRow) DrawControls(s, iconFont, popped, lay);
+            if (lay.Vertical)
             {
-                if (slot == perRow) DrawControls(s, iconFont, popped);
-                ImGuiNET.ImGui.SetCursorPosX(iconsX);
+                // Every icon sets its own X (a new line starts back at the window's edge); the first of a
+                // column also goes back up to the top.
+                float x = lay.IconsX + (slot / lay.PerRow) * lay.Stride;
+                if (newLine) ImGuiNET.ImGui.SetCursorPos(new Vector2(x, lay.IconsY));
+                else ImGuiNET.ImGui.SetCursorPosX(x);
             }
+            else if (!newLine) ImGuiNET.ImGui.SameLine();
+            else ImGuiNET.ImGui.SetCursorPosX(lay.IconsX);
         }
         slot++;
     }
 
-    /// <summary>RL and pop out, after the first row's last icon (or the caret on a bar with no icons). AC thread.</summary>
-    private static void DrawControls(float s, ImFontPtr iconFont, bool popped)
+    /// <summary>RL and pop out, after the first row's last icon (or the caret on a bar with no icons); below the first column's last icon when vertical. AC thread.</summary>
+    private static void DrawControls(float s, ImFontPtr iconFont, bool popped, SlotLayout lay)
     {
         var square = new Vector2(ButtonSize, ButtonSize) * s;
-        ImGuiNET.ImGui.SameLine(0, 6 * s);
+        if (lay.Vertical)
+        {
+            ImGuiNET.ImGui.SetCursorPos(new Vector2(lay.IconsX, ImGuiNET.ImGui.GetCursorPosY() + 3 * s));
+        }
+        else ImGuiNET.ImGui.SameLine(0, 6 * s);
         if (IconButton("##reload", iconFont, PhosphorIcons.ArrowsClockwise, square, RynthTheme.ReloadLabel))
         {
             // By hand: not held while a plugin objects (combat, looting); the player chose the moment.
@@ -733,7 +716,7 @@ internal static class ImGuiBar
         ImGuiNET.ImGui.SetItemTooltip("Engine reload (RL) — shut down, FreeLibrary, reload from disk, re-init.");
 
         // The bar draws only as the ImGui face (ResolveFace), so it pops out as itself.
-        ImGuiNET.ImGui.SameLine();
+        if (lay.Vertical) ImGuiNET.ImGui.SetCursorPosX(lay.IconsX); else ImGuiNET.ImGui.SameLine();
         if (IconButton("##popout", iconFont, popped ? PhosphorIcons.ArrowSquareIn : PhosphorIcons.ArrowSquareOut, square, RynthTheme.PopOutLabel))
             SetPoppedOut(!popped);
         SafeImGui.SetItemTooltip(popped ? "Dock the bar back into the game window." : "Pop the bar out into its own floating window.");
@@ -818,34 +801,24 @@ internal static class ImGuiBar
         return keys;
     }
 
-    /// <summary>
-    /// A square bar button (the bar's button style) with an icon, or a letter, centred on it.
-    /// <paramref name="open"/>: its window is open, so it draws in the theme's accent.
-    /// </summary>
-    private static bool IconButton(string id, ImFontPtr font, string icon, Vector2 size, uint color, bool open = false)
-    {
-        Vector2 at = ImGuiNET.ImGui.GetCursorScreenPos();
-        if (open)
-        {
-            ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Button, RynthTheme.BarButtonOpen);
-            ImGuiNET.ImGui.PushStyleColor(ImGuiCol.ButtonHovered, RynthTheme.BarButtonOpenHover);
-            ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Border, RynthTheme.BarButtonOpenBorder);
-        }
-        bool clicked = ImGuiNET.ImGui.Button(id, size);
-        if (open) ImGuiNET.ImGui.PopStyleColor(3);
-        PhosphorIcons.DrawCentered(ImGuiNET.ImGui.GetWindowDrawList(), font, icon, at, size, color);
-        return clicked;
-    }
-
     /// <summary>The grip's right-click menu: the bar's size, its rows and "Report a problem".</summary>
     private static void BarMenu(float s)
     {
         if (!ImGuiNET.ImGui.BeginPopup("##bar_menu")) return;
         ImGuiNET.ImGui.TextDisabled("RynthCore bar");
+        BarOrientationRow();
         BarSizeRows(s);
         BarLayoutRows(s);
         ReportRow();
         ImGuiNET.ImGui.EndPopup();
+    }
+
+    /// <summary>The grip menu's "Vertical bar" check: icons stacked top to bottom instead of in rows (BarLayout).</summary>
+    private static void BarOrientationRow()
+    {
+        bool vertical = RowLayout.Vertical;
+        if (ImGuiNET.ImGui.MenuItem("Vertical bar", "", vertical)) SetVertical(!vertical);
+        ImGuiNET.ImGui.SetItemTooltip("Stack the icons top to bottom. Also: Settings > Display, or /rc ui barlayout.");
     }
 
     /// <summary>The bar's own popup: smaller / bigger, the current size, reset (the panels' text size popup, for the bar).</summary>
@@ -890,13 +863,14 @@ internal static class ImGuiBar
     private static void BarLayoutRows(float s)
     {
         RowSettings cur = RowLayout;
+        string line = cur.Vertical ? "column" : "row";
         ImGuiNET.ImGui.Separator();
-        int d = Stepper("##br_rows", "Rows", cur.Rows.ToString(CultureInfo.InvariantCulture),
-            cur.Rows > BarLayout.MinRows, cur.Rows < BarLayout.MaxRows, "Fewer rows", "More rows", s);
+        int d = Stepper("##br_rows", BarLayout.LinesLabel(cur.Vertical), cur.Rows.ToString(CultureInfo.InvariantCulture),
+            cur.Rows > BarLayout.MinRows, cur.Rows < BarLayout.MaxRows, "Fewer " + line + "s", "More " + line + "s", s);
         if (d != 0) SetRowLayout(cur.Rows + d, cur.MaxPerRow);
-        d = Stepper("##br_max", "Icons per row", BarLayout.DescribeMaxPerRow(cur.MaxPerRow),
+        d = Stepper("##br_max", BarLayout.PerLineLabel(cur.Vertical), BarLayout.DescribeMaxPerRow(cur.MaxPerRow),
             cur.MaxPerRow != BarLayout.MinPerRow, cur.MaxPerRow != BarLayout.NoLimit,
-            "Fewer icons per row (more rows when the bar has more icons)", "More icons per row (past 30: no limit)", s);
+            $"Fewer icons per {line} (more {line}s when the bar has more icons)", $"More icons per {line} (past 30: no limit)", s);
         if (d != 0) SetRowLayout(cur.Rows, BarLayout.StepMaxPerRow(cur.MaxPerRow, d, ShownPerRow));
     }
 
@@ -934,24 +908,6 @@ internal static class ImGuiBar
         if (ImGuiNET.ImGui.MenuItem(PhosphorIcons.Warning + " Report a problem..."))
             Report.ProblemReport.OpenPanel();
         ImGuiNET.ImGui.SetItemTooltip("Tell the staff what went wrong (also /rc report).");
-    }
-
-    private static void PushBarButtonStyle(float s)
-    {
-        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, Vector2.Zero);
-        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1f);
-        ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 2f);
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Button, RynthTheme.BarButton);
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.ButtonHovered, RynthTheme.FrameHover);
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.ButtonActive, RynthTheme.FrameActive);
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Border, RynthTheme.BarButtonBorder);
-        ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, RynthTheme.BarText);
-    }
-
-    private static void PopBarButtonStyle()
-    {
-        ImGuiNET.ImGui.PopStyleColor(5);
-        ImGuiNET.ImGui.PopStyleVar(3);
     }
 
     /// <summary>Bit i set: ImGuiOnlyBarPanels[i] gets a button now (a face, and for Skills no Oracle tabs).</summary>
@@ -1015,6 +971,6 @@ internal static class ImGuiBar
             list.Add(new ButtonInfo(title, id, icon, letter, title, BarOpenState.KeyFor(title, w.PanelKey), Window: w));
         }
         _buttons = list.ToArray();
-        _tooltip = $"RynthCore {EntryPoint.BuildStamp}\nDrag here to move the bar. Right-click: bar size and rows. Ctrl+wheel over the bar: size.";
+        _tooltip = $"RynthCore {EntryPoint.BuildStamp}\nDrag here to move the bar. Right-click: vertical bar, bar size and rows. Ctrl+wheel over the bar: size.";
     }
 }

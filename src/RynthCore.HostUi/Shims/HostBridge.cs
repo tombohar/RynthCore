@@ -1,0 +1,86 @@
+// ============================================================================
+//  RynthCore.HostUi - Shims/HostBridge.cs
+//  What the engine's dashboard files get from the program that hosts them. In
+//  acclient.exe that is the engine; in rynth-host it is RynthCore.Headless, which
+//  fills these in before the first frame (HostDashboard.Attach). Everything here
+//  runs on the one thread that ticks the plugins and draws the panels.
+// ============================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace RynthCore.HostUi;
+
+/// <summary>A plugin the host has loaded, as the dashboard's files see one.</summary>
+internal readonly record struct HostPlugin(string Name, string Version, bool Running);
+
+internal delegate int HostRenderEmbed(string pluginName, string surface, Vector2 size, out Vector2 want);
+
+internal static class HostBridge
+{
+    /// <summary>The loaded plugins, in load order.</summary>
+    public static Func<IReadOnlyList<HostPlugin>> Plugins = () => Array.Empty<HostPlugin>();
+
+    /// <summary>A plugin's export by the plugin's name and the export's, or zero.</summary>
+    public static Func<string, string, IntPtr> ResolveExport = (_, _) => IntPtr.Zero;
+
+    /// <summary>Lets a plugin draw one of its surfaces (RynthPluginRenderEmbed) in the window being drawn: 1 drawn, 0 not ready, -1 no plugin, -2 failed.</summary>
+    public static HostRenderEmbed RenderEmbed = (string _, string _, Vector2 _, out Vector2 want) => { want = Vector2.Zero; return -1; };
+
+    /// <summary>A line for the host's log.</summary>
+    public static Action<string> Log = _ => { };
+
+    /// <summary>A chat command typed for the player (a /ra or /rc line), as the dashboard's buttons send some.</summary>
+    public static Action<string> RunCommand = _ => { };
+
+    /// <summary>The currently selected object in the client, 0 for none.</summary>
+    public static Func<uint> SelectedObject = () => 0;
+
+    /// <summary>The Inventory panel's reads and item actions (Shims/Inventory.cs); null without a character.</summary>
+    public static IHostInventory? Inventory;
+
+    /// <summary>The world and character in it ("" for both outside the world): the per-character files' key.</summary>
+    public static Func<(string Server, string Character)> Character = () => (string.Empty, string.Empty);
+
+    /// <summary>The spell bar: the eight tabs of spell favourites (null when unknown), the cast-busy state, and a cast.</summary>
+    public static Func<uint[][]?> SpellBars = () => null;
+    public static Func<int> CastBusy = () => 0;
+    /// <summary>Target 0: AC's own rule (on yourself for a spell cast on yourself, else the selected target).</summary>
+    public static Func<uint, uint, bool> Cast = (_, _) => false;
+
+    /// <summary>An object's name, when the host knows it.</summary>
+    public static Func<uint, string?> ObjectName = _ => null;
+
+    /// <summary>True while the character is in the world.</summary>
+    public static Func<bool> InWorld = () => false;
+
+    /// <summary>An object's icon layers (icon, underlay, overlay, UI effects, item type), null when unknown.</summary>
+    public static Func<uint, (uint Icon, uint Underlay, uint Overlay, uint Effects, uint ItemType)?> ObjectIcon = _ => null;
+
+    /// <summary>A spell's icon id, 0 when unknown.</summary>
+    public static Func<uint, uint> SpellIcon = _ => 0;
+
+    /// <summary>The client's client_portal.dat (icons), null when there is none to read.</summary>
+    public static Func<string?> PortalDat = () => null;
+
+    // ── the Skills panel (Shims/Skills.cs) ──────────────────────────────
+
+    /// <summary>The server's clock (seconds), 0 before the first sync.</summary>
+    public static Func<double> ServerTime = () => 0;
+
+    /// <summary>The player's skills, attributes, vitals and XP into the snapshot; false when not in the world.</summary>
+    public static Func<Engine.Compatibility.PlayerProgress, bool> ReadPlayerProgress = _ => false;
+
+    /// <summary>The player's enchantments (spell, expiry, StatMod type, key, value, category); the count, -1 when unknown.</summary>
+    public static Func<uint[], double[], uint[], uint[], float[], uint[], int> ReadStatBuffs = (_, _, _, _, _, _) => -1;
+
+    /// <summary>The portal SkillTable and XpTable, null when the client's dat can't be read.</summary>
+    public static Func<Engine.ImGuiBackend.Panels.SkillDatTables?> SkillTables = () => null;
+
+    /// <summary>True when raises can be sent (a session is attached).</summary>
+    public static Func<bool> TrainingAvailable = () => false;
+
+    /// <summary>Sends a raise (kind 1 attribute, 2 vital, 3 skill: XP) or a train (4: credits), as the plugin API does.</summary>
+    public static Func<uint, uint, uint, bool> SendTraining = (_, _, _) => false;
+}

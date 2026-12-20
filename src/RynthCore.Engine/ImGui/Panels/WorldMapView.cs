@@ -53,7 +53,7 @@ internal readonly struct MapPlayer
     public double ShowEw => Have ? Ew : LastEw;
 }
 
-internal sealed class WorldMapView
+internal sealed partial class WorldMapView
 {
     public enum Kind { Town, Landmark, Dungeon, Lifestone, Bindstone, Portal, Vendor, Npc, Count }
     public static readonly string[] KindNames = { "Towns", "Landmarks", "Dungeons", "Lifestones", "Bindstones", "Portals", "Vendors", "NPCs" };
@@ -139,23 +139,44 @@ internal sealed class WorldMapView
     // ── Commands from the face ───────────────────────────────────────────
     public void FitWorld() { _fitNext = true; }
 
+    // Smooth zoom: the wheel and the buttons set where the zoom is going; each frame goes part of the
+    // way (in log space, about the point under the cursor).
+    private float _zoomTarget = float.NaN;
+    private Vector2? _zoomAbout;
+    private const float ZoomRate = 14f;   // per second, exponential
+
     public void ZoomBy(float k, Vector2? about = null)
     {
-        float old = _scale;
-        float next = Math.Clamp(_scale * k, MinScale, MaxScaleNow);
-        if (next == old) return;
-        if (about is Vector2 m && !_st.Follow)
-            (_ccx, _ccy) = Proj.CentreForZoomAbout(m, next);
+        float from = float.IsNaN(_zoomTarget) ? _scale : _zoomTarget;
+        float next = Math.Clamp(from * k, MinScale, MaxScaleNow);
+        if (next == from) return;
+        _zoomTarget = next;
+        _zoomAbout = about is Vector2 m && !_st.Follow ? m : null;
+    }
+
+    /// <summary>One frame of the zoom's glide toward its target (about the cursor point it started at).</summary>
+    private void StepZoom()
+    {
+        if (float.IsNaN(_zoomTarget)) return;
+        float target = Math.Clamp(_zoomTarget, MinScale, MaxScaleNow);   // another map may allow less
+        float dt = Math.Clamp(ImGuiNET.ImGui.GetIO().DeltaTime, 0f, 0.1f);
+        float next = MathF.Exp(MathF.Log(_scale) + (MathF.Log(target) - MathF.Log(_scale)) * (1f - MathF.Exp(-ZoomRate * dt)));
+        if (MathF.Abs(next / target - 1f) < 0.004f) next = target;
+        if (_zoomAbout is Vector2 m) (_ccx, _ccy) = Proj.CentreForZoomAbout(m, next);
         _scale = next;
+        if (next == target) StopZoom();
         _st.Scale = _scale;
         WorldMapSettings.MarkDirty();
     }
+
+    private void StopZoom() { _zoomTarget = float.NaN; _zoomAbout = null; }
 
     /// <summary>Centres on a map point (degrees), zooming in to at least <paramref name="minScale"/>, and rings it for a few seconds.</summary>
     public void Show(string name, double ns, double ew, float minScale)
     {
         Follow = false;
         _ccx = CellOf(ew); _ccy = CellOf(ns);
+        StopZoom();
         if (_scale < minScale) { _scale = Math.Min(minScale, MaxScaleNow); _st.Scale = _scale; WorldMapSettings.MarkDirty(); }
         _hiName = name; _hiNs = ns; _hiEw = ew;
         _hiUntilMs = Environment.TickCount64 + 6000;
@@ -201,12 +222,14 @@ internal sealed class WorldMapView
         if (_fitNext)
         {
             _fitNext = false;
+            StopZoom();
             Follow = false; Rotate = false;
             _scale = Math.Clamp(Math.Min(csize.X, csize.Y) / (float)WorldMapTiles.CellsHigh, MinScale, MaxScale);
             _st.Scale = _scale;
             _ccx = WorldMapTiles.CellsWide * 0.5; _ccy = WorldMapTiles.CellsHigh * 0.5;
             WorldMapSettings.MarkDirty();
         }
+        StepZoom();
         if (_scale > MaxScaleNow) { _scale = MaxScaleNow; _st.Scale = _scale; }
         _phi = _st.Rotate && !float.IsNaN(pl.Heading) && pl.Have ? MapProjection.PhiForHeading(pl.Heading) : 0f;
         if (_st.Follow && pl.Known) { _ccx = CellOf(pl.ShowEw); _ccy = CellOf(pl.ShowNs); }
@@ -224,11 +247,13 @@ internal sealed class WorldMapView
         if (WorldMapSettings.Characters) DrawCharacters(dl, canvasMin, canvasMax);
         DrawHighlight(dl);
         DrawTarget(dl, st);
+        if (_editAiRoute) DrawAiRoute(dl);   // RynthAi's nav route (WorldMapView.AiRoute.cs)
         DrawPlayer(dl, pl);
         dl.PopClipRect();
         dl.AddRect(canvasMin, canvasMax, BtnBord);
         DrawScaleBar(dl, canvasMin, canvasMax);
         DrawCompass(dl, canvasMax);
+        if (_editAiRoute) DrawAiRouteBar(dl, canvasMin, canvasMax);
 
         if (!WorldMapTiles.IsOpen || WorldMapTiles.Levels.Count == 0)
             DrawCentred(dl, _centre, WorldMapTiles.Status.Length > 0 ? WorldMapTiles.Status : "Loading the map...");
@@ -763,25 +788,37 @@ internal sealed class WorldMapView
             HoverText = (name.Length > 0 ? name + "   " : "") + where + FromYou(pl, hn, he);
         }
 
-        if (hovered && ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Left)) { _pressing = true; _pressMoved = false; }
-        if (hovered && ImGuiNET.ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left) && pl.Known) { Follow = true; _pressing = false; }
-        if (_pressing && ImGuiNET.ImGui.IsMouseDown(ImGuiMouseButton.Left) && ImGuiNET.ImGui.IsMouseDragging(ImGuiMouseButton.Left, 4f))
+        // Edit route has the left button first: a point's drag, a click that adds one. What it leaves
+        // (a drag on empty map) pans as always.
+        bool editing = _editAiRoute && AiNav is { MapEdit: >= 1 };
+        bool draggingPoint = _aiDrag >= 0;
+        if (!(editing && InputAiRoute(hovered, mouse)))
         {
-            _pressMoved = true;
-            Vector2 d = io.MouseDelta;
-            if (float.IsFinite(d.X) && float.IsFinite(d.Y) && d != Vector2.Zero)
+            if (hovered && ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Left)) { _pressing = true; _pressMoved = false; }
+            if (hovered && !editing && ImGuiNET.ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left) && pl.Known) { Follow = true; _pressing = false; }
+            if (_pressing && ImGuiNET.ImGui.IsMouseDown(ImGuiMouseButton.Left) && ImGuiNET.ImGui.IsMouseDragging(ImGuiMouseButton.Left, 4f))
             {
-                Follow = false;
-                (_ccx, _ccy) = Proj.CentreAfterDrag(d);
+                _pressMoved = true;
+                Vector2 d = io.MouseDelta;
+                if (float.IsFinite(d.X) && float.IsFinite(d.Y) && d != Vector2.Zero)
+                {
+                    Follow = false;
+                    (_ccx, _ccy) = Proj.CentreAfterDrag(d);
+                }
             }
+            if (_pressing && ImGuiNET.ImGui.IsMouseReleased(ImGuiMouseButton.Left))
+            {
+                if (!_pressMoved && hovered && !Mini) OpenMenuAt(mouse);
+                _pressing = false;
+            }
+            if (!ImGuiNET.ImGui.IsMouseDown(ImGuiMouseButton.Left)) _pressing = false;
         }
-        if (_pressing && ImGuiNET.ImGui.IsMouseReleased(ImGuiMouseButton.Left))
+        if (hovered && !draggingPoint && ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Right))
         {
-            if (!_pressMoved && hovered && !Mini) OpenMenuAt(mouse);
-            _pressing = false;
+            // On a route point while editing: delete it ("Undo delete" puts it back). Else the map menu.
+            if (editing && AiRoutePointAt(mouse) is int point) DeleteAiPoint(point);
+            else if (!(editing && OverAiUndo(mouse))) OpenMenuAt(mouse);
         }
-        if (!ImGuiNET.ImGui.IsMouseDown(ImGuiMouseButton.Left)) _pressing = false;
-        if (hovered && ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Right)) OpenMenuAt(mouse);
 
         if (hovered)
         {

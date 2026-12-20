@@ -2002,6 +2002,48 @@ public readonly unsafe struct RynthCoreHost
         return ok == 1;
     }
 
+    // ── v102: movement at a fraction of full speed ───────────────────────────
+
+    /// <summary>v102: <see cref="SetMotionSpeed"/>. True only on an engine at API 102 or newer that fills it.</summary>
+    public bool HasSetMotionSpeed => _api.Version >= 102 && _api.SetMotionSpeedFn != IntPtr.Zero;
+
+    /// <summary>
+    /// v102: starts (<paramref name="enabled"/>) or stops a movement motion at <paramref name="speed"/> (0 to 1 of
+    /// full; 1.0 is what SetMotion does) - the analog stick. The motion ids are SetMotion's: turn right 0x6500000D, turn
+    /// left 0x6500000E, walk forward 0x45000005, walk back 0x45000006, sidestep right 0x6500000F, sidestep left 0x65000010.
+    /// Called again while held it changes the speed. <paramref name="hold"/> 0 = AC's own walk/run choice, 1 walk, 2 run
+    /// (a forward at hold 2 runs at up to the run speed). On AC's game thread before its tick. True when queued. Any thread.
+    /// </summary>
+    public bool SetMotionSpeed(uint motion, bool enabled, float speed, int hold = 0)
+    {
+        if (!HasSetMotionSpeed) return false;
+        return ((delegate* unmanaged[Cdecl]<uint, int, float, int, int>)_api.SetMotionSpeedFn)(motion, enabled ? 1 : 0, speed, hold) == 1;
+    }
+
+    /// <summary>v103: <see cref="GetClientDataFolder"/>. True only on a host at API 103 or newer that fills it.</summary>
+    public bool HasClientDataFolder => _api.Version >= 103 && _api.GetClientDataFolderFn != IntPtr.Zero;
+
+    /// <summary>
+    /// v103: the folder holding the client's .dat files (client_portal.dat, client_cell_1.dat). In the game that is
+    /// acclient.exe's folder; in rynth-host the folder the link client named (datDir), else rynth-host's --ac-folder or
+    /// the default install. "" when unknown or on an older host: then fall back to your own search. Any thread.
+    /// </summary>
+    public string GetClientDataFolder()
+    {
+        if (!HasClientDataFolder) return string.Empty;
+        var fn = (delegate* unmanaged[Cdecl]<byte*, int, int>)_api.GetClientDataFolderFn;
+        byte[] buffer = new byte[520];
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            int needed;
+            fixed (byte* b = buffer) needed = fn(b, buffer.Length);
+            if (needed <= 0) return string.Empty;
+            if (needed < buffer.Length) return System.Text.Encoding.UTF8.GetString(buffer, 0, needed);
+            buffer = new byte[needed + 1];
+        }
+        return string.Empty;
+    }
+
     // ── v94: a web panel over the game window (number provisional) ───────────
 
     /// <summary>

@@ -84,6 +84,7 @@ internal static partial class Program
         NpcTells();
         CompactCombatLines();
         CollapseRepeatedLines();
+        TellTargets();
 
         Console.WriteLine();
         Console.WriteLine($"{_checks - _failed}/{_checks} checks passed.");

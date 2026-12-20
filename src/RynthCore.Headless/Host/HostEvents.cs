@@ -44,8 +44,15 @@ public sealed class HostEvents
 
     public long Dropped { get; private set; }
 
+    /// <summary>
+    /// While true nothing is queued: the world is being rebuilt from history (a client's replay), which
+    /// the plugins must not hear as things happening now. They get the objects once, at login.
+    /// </summary>
+    public bool Suppressed { get; set; }
+
     public void Enqueue(PluginEvent e)
     {
+        if (Suppressed) return;
         lock (_gate)
         {
             if (_pending.Count >= Cap)

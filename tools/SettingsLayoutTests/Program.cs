@@ -87,6 +87,11 @@ namespace SettingsLayoutTests
             Check(string.Join(",", Words("Nav point (yd)")) == "nav,point,yd", "words: letters and digits, lower case");
             Check(Find("").Count == 0 && Find("  ").Count == 0 && Find("()").Count == 0, "nothing typed: nothing listed");
             Check(Find("zzqxv").Count == 0, "a word nothing has finds nothing");
+            // The interface text size row is found by what a player types for it (2026-12-18).
+            foreach (string q in new[] { "interface text size", "text size", "text", "size" })
+                Check(All_(Find(q)).Any(x => Label(x.Row) == "Interface Text Size"), $"'{q}' finds Interface Text Size");
+            Check(All_(Find("vertical")).Any(x => Label(x.Row) == "Toolbar Layout") || All_(Find("toolbar layout")).Any(x => Label(x.Row) == "Toolbar Layout"),
+                "'toolbar layout' finds Toolbar Layout");
 
             // Every hit is a real row of its tab at its index, a kind that holds a value, never a heading.
             int bad = 0;
@@ -468,6 +473,8 @@ namespace SettingsLayoutTests
             }
             foreach (var (label, key) in new[]
             {
+                ("Interface Text Size", "Interface/Text Size (in-game panels)/Interface Text Size"),   // 2026-12-18, first of the text size rows
+                ("Toolbar Layout", "Interface/RynthCore Toolbar/Toolbar Layout"),                       // 2026-12-18, horizontal or vertical bar
                 ("Hide retail radar", "Interface/Hide The Game's Own/Hide retail radar"),
                 ("Lock your vitals plate", "Interface/Your Vitals/Lock your vitals plate"),
                 ("Borderless Windowed", "Game Client/Game Window/Borderless Windowed"),

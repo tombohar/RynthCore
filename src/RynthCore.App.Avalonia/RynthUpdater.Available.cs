@@ -72,6 +72,7 @@ internal sealed partial class RynthUpdater
         ["RynthThreads"] = "DreamWeave only: records Fragment Press results and works out what each component brings.",
         ["RynthNet"] = "Links your characters on this PC: broadcast commands, shared vitals and the Characters panel.",
         ["RynthDefective"] = "A shortcut bar with AC's own keys, buttons for AC's panels and the Selection, in place of the retail toolbar.",
+        ["RynthRadar"] = "A round radar that is also the map: monsters, players, doors and portals, dungeon floors and day/night.",
     };
 
     /// <summary>The feed's description, else the launcher's own line, else "".</summary>
@@ -320,6 +321,23 @@ internal static class PluginListEdits
         bool removed = RemoveAll(paths, path) > 0;
         if (disabled != null) RemoveAll(disabled, path);
         return removed;
+    }
+
+    /// <summary>
+    /// A renamed plugin: <paramref name="newPath"/> takes <paramref name="oldPath"/>'s place in the list, ticked or
+    /// unticked as the old one was. True when the list changed. Never touches either file.
+    /// </summary>
+    public static bool Replace(IList<string> paths, IList<string>? disabled, string oldPath, string newPath)
+    {
+        bool wasOff = disabled != null && disabled.Any(p => string.Equals(p, oldPath, StringComparison.OrdinalIgnoreCase));
+        bool changed = Add(paths, newPath);
+        changed |= Remove(paths, disabled, oldPath);
+        if (wasOff && disabled != null && !disabled.Any(p => string.Equals(p, newPath, StringComparison.OrdinalIgnoreCase)))
+        {
+            disabled.Add(newPath);
+            changed = true;
+        }
+        return changed;
     }
 
     private static int RemoveAll(IList<string> list, string path)

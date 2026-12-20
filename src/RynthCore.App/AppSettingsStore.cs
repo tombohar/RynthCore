@@ -32,6 +32,8 @@ internal static class AppSettingsStore
     private static string BackupPath => SettingsPath + ".bak";
     private static string DecalAccountsPath => DecalAccountModes.PathIn(SettingsDirectory);
     private static string HeadlessAccountsPath => HeadlessAccountModes.PathIn(SettingsDirectory);
+    private static string MattekarAccountsPath => MattekarAccountModes.PathIn(SettingsDirectory);
+    private static string PlainClientAccountsPath => PlainClientAccountModes.PathIn(SettingsDirectory);
 
     /// <summary>
     /// The folder appsettings.json lives in (%APPDATA%\RynthCore, or <see cref="DirectoryOverride"/>).
@@ -229,26 +231,38 @@ internal static class AppSettingsStore
         List<LaunchAccountProfile> accounts = settings.AccountProfiles ?? new List<LaunchAccountProfile>();
         int legacyDecal = accounts.Count(a => a.InjectionMode == InjectionMode.DecalBridge);
         int legacyHeadless = accounts.Count(a => a.InjectionMode == InjectionMode.Headless);
+        int legacyMattekar = accounts.Count(a => a.InjectionMode == InjectionMode.Mattekar);
+        int legacyPlain = accounts.Count(a => a.InjectionMode == InjectionMode.PlainClient);
 
         HashSet<string> decalIds = DecalAccountModes.ReadIds(DecalAccountsPath, out string? decalError);
         HashSet<string> headlessIds = HeadlessAccountModes.ReadIds(HeadlessAccountsPath, out string? headlessError);
-        if (decalError != null || headlessError != null)
-            LastMigrationNote = string.Join(" ", new[] { decalError, headlessError }.Where(e => e != null));
+        HashSet<string> mattekarIds = MattekarAccountModes.ReadIds(MattekarAccountsPath, out string? mattekarError);
+        HashSet<string> plainIds = PlainClientAccountModes.ReadIds(PlainClientAccountsPath, out string? plainError);
+        if (decalError != null || headlessError != null || mattekarError != null || plainError != null)
+            LastMigrationNote = string.Join(" ", new[] { decalError, headlessError, mattekarError, plainError }.Where(e => e != null));
         foreach (LaunchAccountProfile account in accounts)
         {
             if (DecalAccountModes.IsDecalBridge(decalIds, account.Id, account.InjectionMode))
                 account.InjectionMode = InjectionMode.DecalBridge;
             else if (HeadlessAccountModes.IsHeadless(headlessIds, account.Id, account.InjectionMode))
                 account.InjectionMode = InjectionMode.Headless;
+            else if (MattekarAccountModes.IsMattekar(mattekarIds, account.Id, account.InjectionMode))
+                account.InjectionMode = InjectionMode.Mattekar;
+            else if (PlainClientAccountModes.IsPlainClient(plainIds, account.Id, account.InjectionMode))
+                account.InjectionMode = InjectionMode.PlainClient;
         }
 
-        if (legacyDecal + legacyHeadless > 0)
+        if (legacyDecal + legacyHeadless + legacyMattekar + legacyPlain > 0)
         {
-            var moved = new List<string>(2);
+            var moved = new List<string>(4);
             if (legacyDecal > 0)
                 moved.Add($"{legacyDecal} \"Decal + RynthCore\" account(s) to {DecalAccountModes.FileName}");
             if (legacyHeadless > 0)
                 moved.Add($"{legacyHeadless} Headless account(s) to {HeadlessAccountModes.FileName}");
+            if (legacyMattekar > 0)
+                moved.Add($"{legacyMattekar} Mattekar account(s) to {MattekarAccountModes.FileName}");
+            if (legacyPlain > 0)
+                moved.Add($"{legacyPlain} plain client account(s) to {PlainClientAccountModes.FileName}");
             string what = string.Join(" and ", moved);
             try
             {
@@ -275,6 +289,10 @@ internal static class AppSettingsStore
             accounts.Where(a => a.InjectionMode == InjectionMode.DecalBridge).Select(a => a.Id));
         HeadlessAccountModes.WriteIds(HeadlessAccountsPath,
             accounts.Where(a => a.InjectionMode == InjectionMode.Headless).Select(a => a.Id));
+        MattekarAccountModes.WriteIds(MattekarAccountsPath,
+            accounts.Where(a => a.InjectionMode == InjectionMode.Mattekar).Select(a => a.Id));
+        PlainClientAccountModes.WriteIds(PlainClientAccountsPath,
+            accounts.Where(a => a.InjectionMode == InjectionMode.PlainClient).Select(a => a.Id));
 
         // Atomic write: serialize to a temp file, then swap it in. A crash or
         // power cut mid-write can no longer truncate the live file (which holds
@@ -311,7 +329,7 @@ internal static class AppSettingsStore
 
         public override void Write(Utf8JsonWriter writer, InjectionMode value, JsonSerializerOptions options)
         {
-            InjectionMode shared = value is InjectionMode.DecalBridge or InjectionMode.Headless
+            InjectionMode shared = value is InjectionMode.DecalBridge or InjectionMode.Headless or InjectionMode.Mattekar or InjectionMode.PlainClient
                 ? AccountModeSidecar.SharedMode
                 : value;
             writer.WriteStringValue(shared.ToString());

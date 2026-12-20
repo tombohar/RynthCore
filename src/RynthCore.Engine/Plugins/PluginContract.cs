@@ -1115,6 +1115,22 @@ internal struct RynthCoreAPI
     /// and the profile's enchantment bits (low 9: enchanted, bits 16..24: upward). 1 known, 0 none (never assessed,
     /// or only failed rolls). Any thread. Requires API v100+.</summary>
     public IntPtr GetCreatureAttributesFn;
+
+    // ── v102: movement at a fraction of full speed (Compatibility\CommandInterpreterHooks.SetMotionSpeed) ──
+
+    /// <summary>v102: <c>int SetMotionSpeed(uint motion, int enabled, float speed, int hold)</c>: starts (1) or stops (0) a
+    /// movement motion (the SetMotion ids: turn right 0x6500000D, turn left 0x6500000E, walk forward 0x45000005, walk
+    /// back 0x45000006, sidestep right 0x6500000F, sidestep left 0x65000010) at <c>speed</c>, 0 to 1 of full (1.0 is
+    /// what SetMotion does). Called again while held it changes the speed. <c>hold</c> 0 = AC's own choice, 1 walk,
+    /// 2 run. Done on AC's game thread before its tick. Returns 1 queued or done, 0 not available, -1 a bad motion or
+    /// speed. Any thread. Requires API v102+.</summary>
+    public IntPtr SetMotionSpeedFn;
+
+    /// <summary>Function pointer: int GetClientDataFolder(byte* buffer, int length)
+    /// The folder holding the client's .dat files, UTF-8 and NUL-terminated in buffer (cut to fit); returns the
+    /// bytes the whole path needs (without the NUL), 0 when unknown. The engine answers acclient.exe's folder.
+    /// Any thread. Requires API v103+.</summary>
+    public IntPtr GetClientDataFolderFn;
 }
 
 /// <summary>v94 WebPanelOpen argument (Pack 4; 48 bytes on x86). Mirrors RynthCore.PluginSdk/WebPanelTypes.cs.</summary>
@@ -2051,6 +2067,15 @@ internal unsafe delegate int GetPlayerPickCallbackDelegate(uint* objectId, uint*
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal unsafe delegate int GetCreatureAttributesCallbackDelegate(uint objectId, uint* values, uint* enchantBits);
+
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal delegate int SetMotionSpeedCallbackDelegate(uint motion, int enabled, float speed, int hold);
+
+// Cdecl like every slot: without it a delegate is stdcall on x86, the engine popped the arguments the plugin
+// (cdecl) popped again, and the stack was 8 bytes off: acclient died in coreclr (0xC0000409, stack cookie) as
+// RynthAi started (2026.12.15.1 and .2). x64 (rynth-host, the tests) has one convention, so only x86 showed it.
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal unsafe delegate int GetClientDataFolderCallbackDelegate(byte* buffer, int length);
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal unsafe delegate uint VendorBuyCallbackDelegate(uint vendorId, VendorTradeEntryNative* entries, int count);

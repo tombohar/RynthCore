@@ -214,6 +214,10 @@ public struct RynthCoreApiNative
     // v100: the player's last pick, and a creature's assessed attributes
     public IntPtr GetPlayerPickFn;           // int GetPlayerPick(uint* objectId, uint* kind) -> sequence number (0 none yet)
     public IntPtr GetCreatureAttributesFn;   // int GetCreatureAttributes(uint id, uint* values6, uint* enchantBits) -> 1 known, 0 none
+    // v102: movement at a fraction of full speed
+    public IntPtr SetMotionSpeedFn;          // int SetMotionSpeed(uint motion, int enabled, float speed, int hold) -> 1 queued, 0 not available, -1 bad motion/speed
+    // v103: where the client's .dat files are
+    public IntPtr GetClientDataFolderFn;     // int GetClientDataFolder(byte* utf8, int length) -> bytes needed, 0 unknown
 }
 
 /// <summary>

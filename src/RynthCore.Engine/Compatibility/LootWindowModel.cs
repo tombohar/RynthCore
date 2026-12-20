@@ -703,7 +703,7 @@ internal static class LootWindowModel
         }
         if (tip != null && tip.Id == id && now - _lastTooltipAt < 1_000) return;
         _lastTooltipAt = now;
-        Volatile.Write(ref _tooltip, InventoryModel.BuildItemTooltip(id, it.Item.SpellId, appraised, !appraised && sentRecently));
+        Volatile.Write(ref _tooltip, InventoryModel.BuildItemTooltip(id, it.Item, appraised, !appraised && sentRecently));
     }
 
     private static long _lastTooltipAt;

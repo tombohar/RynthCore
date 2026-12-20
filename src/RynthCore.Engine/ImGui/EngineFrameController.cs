@@ -242,7 +242,7 @@ internal static class EngineFrameController
     /// </summary>
     internal static void StartEarlyFontBake()
     {
-        float scale = UiScale.ForWindow(FindGameWindow());
+        float scale = UI.InterfaceTextSize.Effective(UiScale.ForWindow(FindGameWindow()), Plugins.EngineSettings.InterfaceTextSize);
         if (ImGuiFonts.StartInitialBake(scale))
             RynthLog.UI($"EngineFrameController: the font atlas bakes now, before login (scale {scale:0.##}).");
     }
@@ -301,8 +301,9 @@ internal static class EngineFrameController
         // scale: docked positions are stored in Avalonia logical units, so
         // the two must agree for a panel to land in the same place in
         // either face (plan section 4.4).
-        _uiScale = UiScale.ForWindow(_gameHwnd);
-        RynthLog.UI($"EngineFrameController: ImGui scale {_uiScale:0.##} (Avalonia input scale {UI.AvaloniaOverlay.InputScale:0.##}).");
+        _dpiScale = UiScale.ForWindow(_gameHwnd);
+        _uiScale = UI.InterfaceTextSize.Effective(_dpiScale, Plugins.EngineSettings.InterfaceTextSize);
+        RynthLog.UI($"EngineFrameController: ImGui scale {_uiScale:0.##} (DPI {_dpiScale:0.##} x interface text size {Plugins.EngineSettings.InterfaceTextSize}%; Avalonia input scale {UI.AvaloniaOverlay.InputScale:0.##}).");
         RynthTheme.Apply(ImGuiNET.ImGui.GetStyle(), _uiScale);
         Compatibility.MemoryUse.Mark("ImGui theme applied");
     }
@@ -378,6 +379,8 @@ internal static class EngineFrameController
             // in ImGui-off mode so Avalonia owner-window binding works.
             MainThreadHangWatchdog.Step = "EndScene: engine pipeline (layout, prefetches, queues)";
             EnsureCore(pDevice);
+            // Exclusive full screen as the device reads it, for the web panel (a Reset hook Decal blocks can't see it).
+            D3D9.DeviceResetHook.ObserveDevice(pDevice);
 
             // Settings > Game Client: borderless windowed + AC window placement. Throttled; reads only
             // here - the window itself is changed from the game WndProc (AcWindowChrome).
@@ -753,8 +756,31 @@ internal static class EngineFrameController
         finally { ImGuiNET.ImGui.SetCurrentContext(previous); }
     }
 
-    /// <summary>DPI scale the fonts and style were built for (see Init).</summary>
+    /// <summary>The UI scale the fonts and style were built for: the DPI scale times the interface text size (see Init).</summary>
     private static float _uiScale = 1f;
+    // The DPI scale alone: what saved window places convert by (ImGuiPanelHost.PlacementScale), so the
+    // interface text size grows the windows' contents without moving them.
+    private static float _dpiScale = 1f;
+
+    /// <summary>The game window's DPI scale (not the interface text size): logical units to client pixels for window places.</summary>
+    internal static float DpiScale => _dpiScale;
+
+    /// <summary>
+    /// The player changed the interface text size (Settings > Interface): the base style is re-applied at
+    /// the new scale, the pop-outs' styles and chrome follow, and the fonts re-bake for it (debounced; the
+    /// frames in between draw with the old atlas). Between frames, main context current. AC thread.
+    /// </summary>
+    private static void FollowInterfaceTextSize()
+    {
+        float want = UI.InterfaceTextSize.Effective(_dpiScale, Plugins.EngineSettings.InterfaceTextSize);
+        if (MathF.Abs(want - _uiScale) < 0.001f) return;
+        float old = _uiScale;
+        _uiScale = want;
+        RynthTheme.Apply(ImGuiNET.ImGui.GetStyle(), _uiScale);
+        ImGuiPopOuts.OnUiScaleChanged(old, _uiScale);
+        ImGuiFonts.RequestRebuild(150);
+        RynthLog.UI($"EngineFrameController: interface text size {Plugins.EngineSettings.InterfaceTextSize}%: ImGui scale {old:0.##} -> {_uiScale:0.##}.");
+    }
     private static int _themeApplied;   // RynthTheme.Version the base style was coloured at
 
     /// <summary>The scale the fonts and style were built for.</summary>
@@ -865,6 +891,7 @@ internal static class EngineFrameController
             // changes (RequestRebuild debounces); here it is swapped in and its texture made.
             DX9Backend.ReleaseRetiredFontTexture();   // the texture a rebuild replaced last frame
             long rebuildStart = Stopwatch.GetTimestamp();
+            FollowInterfaceTextSize();
             if (ImGuiFonts.PumpRebuild(io, _uiScale, out string rebuilt))
             {
                 DX9Backend.RebuildFontTexture(pDevice);
@@ -961,6 +988,7 @@ internal static class EngineFrameController
                     ImGuiBar.Draw(_uiScale);
                 UiCost.Stop(UiCost.Bar, cPart);
                 ImGuiPanelHost.DrawAll(_uiScale);   // times each panel by title, and its own upkeep (UiCost)
+                EndChatOnClickOff();
                 PanelSnap.DrawGuides();
                 // Settings drawer bodies RynthAi's window didn't draw this frame let their sources go.
                 cPart = UiCost.Start();
@@ -1042,6 +1070,24 @@ internal static class EngineFrameController
         {
             ImGuiNET.ImGui.SetCurrentContext(previousContext);
         }
+    }
+
+    /// <summary>
+    /// Typing in RynthChat: a click on any other RynthCore window (the bar, a panel, a nameplate)
+    /// ends it, so the next keys are the game's again (UI/Data/ChatClickOff). A chat window and its
+    /// popups keep it. A click on the game itself is ended in Win32Backend's WndProc. After DrawAll,
+    /// so a click that starts typing (the chat's input box, Tell) has already done so. AC thread.
+    /// </summary>
+    private static void EndChatOnClickOff()
+    {
+        if (!Win32Backend.ChatCaptureActive) return;
+        bool clicked = ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Left)
+            || ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Right)
+            || ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Middle);
+        bool overUi = ImGuiNET.ImGui.GetIO().WantCaptureMouse;
+        if (!UI.Data.ChatClickOff.Ends(typing: true, clicked, overUi, ImGuiPanelHost.HoveredShowsChat, Hud.MonsterHud.WantsMouse))
+            return;
+        Win32Backend.EndChatCaptureByClick(!overUi ? "a nameplate" : ImGuiPanelHost.HoveredTitle ?? "a RynthCore window");
     }
 
     private static void ArbitrateTextFocus(bool imguiText)

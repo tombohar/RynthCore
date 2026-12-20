@@ -111,7 +111,12 @@ internal static class RynthTrackerPanel
         root.Children.Add(stack);
 
         // ── Hub snapshot (500ms) ───────────────────────────────────────
-        var values = new[] { sessionVal, xpHrVal, lumHrVal, killHrVal, xpVal, lumVal, killVal, xpkVal, deathVal };
+        // By label: the snapshot has rows this face doesn't show (Lum/5m, pass-up, Radiance).
+        var values = new[]
+        {
+            ("Session", sessionVal), ("XP/hr", xpHrVal), ("Lum/hr", lumHrVal), ("Kls/hr", killHrVal),
+            ("XP", xpVal), ("Lum", lumVal), ("Kills", killVal), ("XP/kl", xpkVal), ("Deaths", deathVal),
+        };
         long seen = -1;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         timer.Tick += (_, _) =>
@@ -119,8 +124,8 @@ internal static class RynthTrackerPanel
             var snap = UiSources.Tracker.Current;
             if (snap == null || snap.Version == seen) return;
             seen = snap.Version;
-            for (int i = 0; i < values.Length; i++)
-                values[i].Text = snap.Value.Values[i];
+            foreach (var (label, block) in values)
+                block.Text = snap.Value.ValueOf(label);
             // Opacity may have been changed by the ImGui face.
             stack.Background = MakeBg();
         };

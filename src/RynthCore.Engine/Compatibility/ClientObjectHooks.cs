@@ -1046,6 +1046,10 @@ internal static class ClientObjectHooks
         if (weeniePtr == IntPtr.Zero)
             return false;
 
+        // Relog: between logout and the next PlayerDesc the player's qualities are half built.
+        if (PlayerVitalsHooks.PlayerQualitiesUnsettled)
+            return false;
+
         if (_weenieQualitiesOffset < 0)
         {
             if (_pendingPlayerDescPtr != IntPtr.Zero)
@@ -1326,8 +1330,8 @@ internal static class ClientObjectHooks
         _lastPlayerStatsPrefetchUtc = DateTime.UtcNow;
 
         uint playerId = ClientHelperHooks.GetPlayerId();
-        if (playerId == 0)
-            return;
+        if (playerId == 0 || PlayerVitalsHooks.PlayerQualitiesUnsettled)
+            return;   // unsettled (relog): keep the last snapshot rather than publish zeros
 
         try
         {
@@ -2423,6 +2427,10 @@ internal static class ClientObjectHooks
             return false;
 
         uint playerId = ClientHelperHooks.GetPlayerId();
+
+        // Relog: no cold-start reseed (below) from a player whose PlayerDesc hasn't arrived.
+        if (objectId == playerId && PlayerVitalsHooks.PlayerQualitiesUnsettled)
+            return false;
 
         // Cold-start self-heal: if this is the player and the qualities ptr
         // was never seeded (SendNoticePlayerDescReceived fired before our

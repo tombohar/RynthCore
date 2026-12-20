@@ -11,7 +11,7 @@
 param(
     [string]$RynthSuite = "C:\Projects\RynthSuite",
     [string]$Out = "C:\Games\RynthCore\Test\plugins-clr",
-    [string[]]$Plugins = @("RynthAi", "RynthChat", "RynthNav", "RynthTracker", "RynthLua", "RynthVision")
+    [string[]]$Plugins = @("RynthAi", "RynthChat", "RynthNav", "RynthTracker", "RynthLua", "RynthVision", "RynthRadar")
 )
 
 $ErrorActionPreference = "Stop"

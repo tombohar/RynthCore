@@ -32,6 +32,12 @@ internal static class CommandInterpreterHooks
     // behaves as before (no send).
     private const int VtblSendMovementEventIndex = 19;
     private const int ReferenceCommandInterpreterSendMovementEvent = 0x006B55C0;
+    // CommandInterpreter::MovePlayer(motion, enabled, speed, applyHold, run) (0x006B4E80, thiscall, ret 0x14). Virtual, but
+    // ACCmdInterp does not override it. Its speed argument becomes MovementParameters.speed for CMotionInterp::DoMotion, so
+    // a turn or a walk can run at any fraction instead of SetMotion's fixed 1.0 (motion-speed spike, 2026-12-13).
+    private const int ReferenceCommandInterpreterMovePlayer = 0x006B4E80;
+    private const int MovePlayerOffsetFromSetAutoRun = ReferenceCommandInterpreterMovePlayer - ReferenceCommandInterpreterSetAutoRun;
+    private static readonly byte[] MovePlayerPrologue = [ 0x81, 0xEC, 0xD8, 0x00, 0x00, 0x00, 0x56, 0x8B, 0xF1 ];
     private const int SendMovementEventOffsetFromSetAutoRun = ReferenceCommandInterpreterSendMovementEvent - ReferenceCommandInterpreterSetAutoRun;
 
     // CommandInterpreter.autoRun (int): SetAutoRun(val, ...) compares and writes [this+0x48];
@@ -58,6 +64,9 @@ internal static class CommandInterpreterHooks
 
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)]
     private delegate void SetMotionDelegate(IntPtr thisPtr, uint motion, int enabled);
+
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)]
+    private delegate void MovePlayerDelegate(IntPtr thisPtr, uint motion, int enabled, float speed, int applyHold, int run);
 
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)]
     private delegate void StopCompletelyDelegate(IntPtr thisPtr);
@@ -283,6 +292,42 @@ internal static class CommandInterpreterHooks
         {
             return false;
         }
+    }
+
+    private static MovePlayerDelegate? _movePlayer;
+    private static IntPtr _setAutoRunPtr;
+
+    /// <summary>v102: starts (or stops) a movement motion at <paramref name="speed"/> (1.0 = what SetMotion does; 0..1 = a
+    /// fraction, 1.0 a full turn / a full walk) through AC's own MovePlayer, then tells the server. <paramref name="hold"/>
+    /// 0 leaves AC's own walk/run choice, 1 walks, 2 runs. Calling it again while held changes the speed. Marshals onto
+    /// AC's main thread like SetMotion.</summary>
+    public static bool SetMotionSpeed(uint motion, bool enabled, float speed, int hold)
+    {
+        if (AcMainThreadQueue.MustQueue(teardown: !enabled))
+            return AcMainThreadQueue.EnqueueSetMotionSpeed(motion, enabled, speed, hold);
+        return RunSetMotionSpeed(motion, enabled, speed, hold, out _);
+    }
+
+    /// <summary>The call itself, on the AC main thread (the queue's drain, and the /rc movespeed probe).</summary>
+    internal static bool RunSetMotionSpeed(uint motion, bool enabled, float speed, int hold, out string note)
+    {
+        note = "";
+        if (!TryBindDelegates()) { note = _statusMessage; return false; }
+        try
+        {
+            if (_movePlayer == null)
+            {
+                IntPtr p = AddOffset(_setAutoRunPtr, MovePlayerOffsetFromSetAutoRun);
+                if (!SmartBoxLocator.IsPointerInModule(p)) { note = "MovePlayer pointer outside the module"; return false; }
+                for (int i = 0; i < MovePlayerPrologue.Length; i++)
+                    if (Marshal.ReadByte(p, i) != MovePlayerPrologue[i]) { note = "MovePlayer prologue differs"; return false; }
+                _movePlayer = Marshal.GetDelegateForFunctionPointer<MovePlayerDelegate>(p);
+            }
+            _movePlayer(_boundCmdInterp, motion, enabled ? 1 : 0, speed, hold != 0 ? 1 : 0, hold == 2 ? 1 : 0);
+            _sendMovementEvent?.Invoke(_boundCmdInterp);
+            return true;
+        }
+        catch (Exception ex) { note = ex.GetType().Name + ": " + ex.Message; return false; }
     }
 
     public static bool StopCompletely()
@@ -531,6 +576,7 @@ internal static class CommandInterpreterHooks
         IntPtr commenceJumpPtr = Marshal.ReadIntPtr(vtable, VtblCommenceJumpIndex * IntPtr.Size);
         IntPtr doJumpPtr = Marshal.ReadIntPtr(vtable, VtblDoJumpIndex * IntPtr.Size);
         IntPtr setAutoRunPtr = Marshal.ReadIntPtr(vtable, VtblSetAutoRunIndex * IntPtr.Size);
+        _setAutoRunPtr = setAutoRunPtr;
         EnsureAbsoluteResolved();
         IntPtr setMotionPtr = _setMotionAbs != IntPtr.Zero ? _setMotionAbs : ResolveSetMotionPointer(commenceJumpPtr, doJumpPtr);
         IntPtr stopCompletelyPtr = _stopCompletelyAbs != IntPtr.Zero ? _stopCompletelyAbs : AddOffset(setAutoRunPtr, StopCompletelyOffsetFromSetAutoRun);
@@ -614,6 +660,7 @@ internal static class CommandInterpreterHooks
         _takeControlFromServer = null;
         _clearAllCommands = null;
         _sendMovementEvent = null;
+        _movePlayer = null;
         IsInitialized = false;
         _statusMessage = "Not probed yet.";
     }

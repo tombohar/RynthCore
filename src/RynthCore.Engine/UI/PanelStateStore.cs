@@ -7,7 +7,7 @@
 //
 //  File format:
 //    bar=<left>,<top>[,<docked|floating>,<floatingLeft>,<floatingTop>]
-//    barlayout=<rows>,<maxIconsPerRow>        (BarLayout; only when not 1,0)
+//    barlayout=<rows>,<maxIconsPerRow>[,v]    (BarLayout; only when not 1,0 or vertical; v = vertical bar)
 //    panel.<title>=<open|closed>,<left>,<top>,<width>,<height>
 //                  [,<docked|floating>,<screenLeft>,<screenTop>]
 //    value.<key>=<text>                       (SetValue: a window's own choice
@@ -61,6 +61,7 @@ internal static class PanelStateStore
     private static bool _barFloating;
     private static (double Left, double Top)? _barFloatingPosition;
     private static int _barRows = BarLayout.DefaultRows, _barMaxPerRow = BarLayout.NoLimit;
+    private static bool _barVertical;
     private static bool _loaded;
     private static string? _path;   // the file in use (SwitchTo); null = the PC-wide default
 
@@ -119,6 +120,7 @@ internal static class PanelStateStore
             _barFloatingPosition = null;
             _barRows = BarLayout.DefaultRows;
             _barMaxPerRow = BarLayout.NoLimit;
+            _barVertical = false;
             _path = path;
             _loaded = false;
             _readOnlyLogged = false;
@@ -165,16 +167,28 @@ internal static class PanelStateStore
         get { lock (Sync) { Load(); return (_barRows, _barMaxPerRow); } }
     }
 
+    /// <summary>The toolbar stacks its icons top to bottom (BarLayout; false = rows, the default).</summary>
+    public static bool BarVertical
+    {
+        get { lock (Sync) { Load(); return _barVertical; } }
+    }
+
     public static void SetBarRows(int rows, int maxPerRow)
+    {
+        lock (Sync) { Load(); SetBarLayout(rows, maxPerRow, _barVertical); }
+    }
+
+    public static void SetBarLayout(int rows, int maxPerRow, bool vertical)
     {
         lock (Sync)
         {
             Load();
             rows = BarLayout.ClampRows(rows);
             maxPerRow = BarLayout.ClampMaxPerRow(maxPerRow);
-            if (rows == _barRows && maxPerRow == _barMaxPerRow) return;
+            if (rows == _barRows && maxPerRow == _barMaxPerRow && vertical == _barVertical) return;
             _barRows = rows;
             _barMaxPerRow = maxPerRow;
+            _barVertical = vertical;
             Save();
         }
     }
@@ -363,7 +377,7 @@ internal static class PanelStateStore
                 else if (string.Equals(key, "barlayout", StringComparison.OrdinalIgnoreCase))
                 {
                     // An unreadable row leaves the defaults (TryParse sets them).
-                    BarLayout.TryParse(value, out _barRows, out _barMaxPerRow);
+                    BarLayout.TryParse(value, out _barRows, out _barMaxPerRow, out _barVertical);
                 }
                 else if (key.StartsWith("value.", StringComparison.OrdinalIgnoreCase))
                 {
@@ -461,8 +475,8 @@ internal static class PanelStateStore
         }
 
         // Only when changed: a file that never had the row reads back the same.
-        if (_barRows != BarLayout.DefaultRows || _barMaxPerRow != BarLayout.NoLimit)
-            sw.AppendLine("barlayout=" + BarLayout.Format(_barRows, _barMaxPerRow));
+        if (_barRows != BarLayout.DefaultRows || _barMaxPerRow != BarLayout.NoLimit || _barVertical)
+            sw.AppendLine("barlayout=" + BarLayout.Format(_barRows, _barMaxPerRow, _barVertical));
 
         foreach (var kv in Panels)
         {

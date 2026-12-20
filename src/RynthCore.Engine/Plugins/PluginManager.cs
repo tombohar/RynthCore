@@ -312,6 +312,21 @@ internal static partial class PluginManager
     private static WebPanelGetStateCallbackDelegate? _webPanelGetStateCallback;           // v94
 #endif
     private static CameraActionCallbackDelegate? _cameraActionCallback;                   // v99
+    private static SetMotionSpeedCallbackDelegate? _setMotionSpeedCallback;               // v102
+
+    /// <summary>v102 SetMotionSpeed: 1 queued or done, 0 not available, -1 a bad motion or speed. Never throws.</summary>
+    private static int SetMotionSpeed(uint motion, int enabled, float speed, int hold)
+    {
+        try
+        {
+            if (motion is not (0x6500000Du or 0x6500000Eu or 0x45000005u or 0x45000006u or 0x6500000Fu or 0x65000010u)) return -1;
+            if (float.IsNaN(speed) || speed < 0f || speed > 1.5f || hold is < 0 or > 2) return -1;
+            // (no HasSetMotion check: the delegates bind on first use, on the main thread, inside the queued call)
+            bool ok = Compatibility.CommandInterpreterHooks.SetMotionSpeed(motion, enabled != 0, speed, hold);
+            return ok ? 1 : 0;
+        }
+        catch { return 0; }
+    }
 
     /// <summary>v99 CameraAction: 1 queued, 0 not available, -1 a bad action. Never throws.</summary>
     private static int CameraAction(int action, int pressed)
@@ -326,6 +341,7 @@ internal static partial class PluginManager
 
     private static GetPlayerPickCallbackDelegate? _getPlayerPickCallback;                 // v100
     private static GetCreatureAttributesCallbackDelegate? _getCreatureAttributesCallback; // v100
+    private static GetClientDataFolderCallbackDelegate? _getClientDataFolderCallback; // v103
 
     /// <summary>v100 GetPlayerPick: the pick's sequence number (0 none yet), its object and kind. Never throws.</summary>
     private static unsafe int GetPlayerPick(uint* objectId, uint* kind)
@@ -338,6 +354,32 @@ internal static partial class PluginManager
             return seq;
         }
         catch { return 0; }
+    }
+
+    /// <summary>v103 GetClientDataFolder: acclient.exe's folder, where its .dat files are. Never throws.</summary>
+    private static unsafe int GetClientDataFolder(byte* buffer, int length)
+    {
+        try
+        {
+            string? exe = Environment.ProcessPath;
+            string? folder = string.IsNullOrEmpty(exe) ? null : Path.GetDirectoryName(exe);
+            return WriteFolderUtf8(folder, buffer, length);
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>A path as UTF-8 into a plugin's buffer, cut to fit and NUL-terminated; the bytes it needs, 0 for none.</summary>
+    internal static unsafe int WriteFolderUtf8(string? text, byte* buffer, int length)
+    {
+        if (string.IsNullOrEmpty(text)) return 0;
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(text);
+        if (buffer != null && length > 0)
+        {
+            int n = Math.Min(bytes.Length, length - 1);
+            new ReadOnlySpan<byte>(bytes, 0, n).CopyTo(new Span<byte>(buffer, n));
+            buffer[n] = 0;
+        }
+        return bytes.Length;
     }
 
     /// <summary>v100 GetCreatureAttributes: 1 with the six attributes and enchantment bits, 0 none. Never throws.</summary>
@@ -3519,9 +3561,13 @@ internal static partial class PluginManager
         {
             _getPlayerPickCallback ??= GetPlayerPick;
             _getCreatureAttributesCallback ??= GetCreatureAttributes;
+            _getClientDataFolderCallback ??= GetClientDataFolder;
         }
         _api.GetPlayerPickFn = Marshal.GetFunctionPointerForDelegate(_getPlayerPickCallback);
         _api.GetCreatureAttributesFn = Marshal.GetFunctionPointerForDelegate(_getCreatureAttributesCallback);
+        _setMotionSpeedCallback ??= SetMotionSpeed;
+        _api.SetMotionSpeedFn = Marshal.GetFunctionPointerForDelegate(_setMotionSpeedCallback);
+        _api.GetClientDataFolderFn = Marshal.GetFunctionPointerForDelegate(_getClientDataFolderCallback);
         RouteApiThroughLoader();
     }
 

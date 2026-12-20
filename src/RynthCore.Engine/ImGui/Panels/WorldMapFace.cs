@@ -7,6 +7,7 @@
 //    Rotate   turns the map so the way you face is up
 //    - + Fit  zoom out / in / the whole world
 //    Show     which kinds of place, and the labels / route / path / grid / characters / buildings layers
+//    Edit route  plan RynthAi's nav route on the map (WorldMapView.AiRoute.cs)
 //    Find     a place by name (the Atlas's surface places, towns and dungeons first): Enter or a click
 //             centres on it, zooms in and rings it
 //  and, over the map's top-left, what is under the cursor: its coordinates, the place's name, and how
@@ -61,6 +62,15 @@ internal static class WorldMapFeeds
         subscribed = false;
     }
 
+    /// <summary>RynthAi's nav route (WorldMapView.AiRoute.cs) is polled only while Edit route is on.</summary>
+    public static void SyncRoute(bool editing, ref bool subscribed)
+    {
+        if (editing == subscribed) return;
+        subscribed = editing;
+        if (editing) { UiSources.Nav.Subscribe(); UiSources.Nav.RequestRefresh(); }
+        else UiSources.Nav.Unsubscribe();
+    }
+
     /// <summary>The Mobs layer's feed (MobLocationSource) is polled only while the layer is on.</summary>
     public static void SyncMobs(ref bool subscribed)
     {
@@ -92,7 +102,7 @@ internal sealed class WorldMapFace : IImGuiPanel
     }
 
     private readonly WorldMapView _view = new(mini: false);
-    private bool _charsSub, _mobsSub;
+    private bool _charsSub, _mobsSub, _routeSub;
     private readonly byte[] _find = new byte[64];
     private string _findText = "";
     private List<NavPlace> _found = new();
@@ -111,6 +121,8 @@ internal sealed class WorldMapFace : IImGuiPanel
         WorldMapFeeds.Unsubscribe();
         WorldMapFeeds.ReleaseCharacters(ref _charsSub);
         WorldMapFeeds.ReleaseMobs(ref _mobsSub);
+        _view.EditAiRoute = false;   // a reopened map is for looking again
+        WorldMapFeeds.SyncRoute(false, ref _routeSub);
         _findOpen = false;
     }
 
@@ -118,6 +130,7 @@ internal sealed class WorldMapFace : IImGuiPanel
     {
         WorldMapFeeds.SyncCharacters(ref _charsSub);
         WorldMapFeeds.SyncMobs(ref _mobsSub);
+        WorldMapFeeds.SyncRoute(_view.EditAiRoute, ref _routeSub);
         float w = Begin(out Vector2 origin, out Vector2 size);
         ImGuiNET.ImGui.PushFont(ImGuiFonts.Get(UiFont.Ui11));
         try
@@ -191,7 +204,6 @@ internal sealed class WorldMapFace : IImGuiPanel
         if (Button("##wm_show", "Show", new Vector2(x, y), new Vector2(46, h), Text, BtnFill)) ImGuiNET.ImGui.OpenPopup("##wm_show_pop");
         var showMenuAt = new Vector2(x, y + h + 2);
         x += 50;
-
         // While RynthNav walks a trip: Pause (the route stays drawn; drive by hand) / Resume, and Stop.
         if (st?.Goto == true)
         {
@@ -206,6 +218,18 @@ internal sealed class WorldMapFace : IImGuiPanel
             SafeImGui.SetItemTooltip("Stop walking (ends the trip)");
             x += 28;
         }
+
+        // Edit route: click the map to add RynthAi nav points, drag one to move it, right-click one to delete it.
+        // After Pause / Stop, which must stay on the first row; a narrow window puts it (and Find) on a second.
+        if (x + 72 > pos.X + width) { x = pos.X; y += h + 4; }
+        bool editing = _view.EditAiRoute;
+        if (Button("##wm_editroute", "Edit route", new Vector2(x, y), new Vector2(72, h), editing ? Amber : Text, editing ? Selected : BtnFill,
+                border: editing ? Amber : 0))
+            _view.EditAiRoute = !editing;
+        SafeImGui.SetItemTooltip(editing
+            ? "Editing RynthAi's nav route: click to add a point at the end, drag a point to move it, right-click a point to delete it.\nDrag empty map to pan. Click here to stop."
+            : "Plan RynthAi's nav route on the map: click to add points, drag them, right-click to delete.\nIt is the route RynthAi walks.");
+        x += 76;
 
         ImGuiNET.ImGui.SetNextWindowPos(showMenuAt);
         if (ImGuiNET.ImGui.BeginPopup("##wm_show_pop"))

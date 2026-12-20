@@ -45,6 +45,8 @@
     <Compile Include="..\..\src\RynthCore.Engine\UI\Data\ChatOwnColors.cs" Link="Engine\ChatOwnColors.cs" />
     <!-- 2026-12-11: compact combat lines (a display transform of the game's damage lines). -->
     <Compile Include="..\..\src\RynthCore.Engine\UI\Data\ChatCompact.cs" Link="Engine\ChatCompact.cs" />
+    <!-- 2026-12-17: a click on a name in chat starts a /tell to it. -->
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\ChatTellTarget.cs" Link="Engine\ChatTellTarget.cs" />
     <!-- 2026-12-11: repeated lines fold into one with a count. -->
     <Compile Include="..\..\src\RynthCore.Engine\UI\Data\ChatRepeats.cs" Link="Engine\ChatRepeats.cs" />
   </ItemGroup>

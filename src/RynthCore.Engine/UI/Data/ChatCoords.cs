@@ -48,9 +48,15 @@ internal static class ChatCoords
         Collect(NsFirst, text, nsFirst: true, found);
         Collect(EwFirst, text, nsFirst: false, found);
         found.Sort((a, b) => a.Start.CompareTo(b.Start));
-        for (int i = found.Count - 1; i > 0; i--)
-            if (found[i].Start < found[i - 1].Start + found[i - 1].Length) found.RemoveAt(i);
-        return found;
+        // Forward: a pair is kept when it starts after the last kept one ends. The old backward pass
+        // compared each pair with the one before it even when that one was being dropped, so in
+        // "33.4S, 73.3E  34.1S, 74.9E" the EW-first match straddling the two ("73.3E  34.1S") took
+        // the second pair down with it and only the first was a link (R-20261214-223000-ddcf).
+        var kept = new List<ChatCoord>(found.Count);
+        int end = -1;
+        foreach (ChatCoord c in found)
+            if (c.Start >= end) { kept.Add(c); end = c.Start + c.Length; }
+        return kept;
     }
 
     /// <summary>Cheap pre-check before the coordinate regex: a digit followed (soon) by a compass letter.

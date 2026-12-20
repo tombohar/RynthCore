@@ -19,6 +19,7 @@ internal static class DeviceVTableIndex
     public const int Release                = 2;
     public const int GetCreationParameters  = 9;
     public const int CreateAdditionalSwapChain = 13;
+    public const int GetSwapChain           = 14;
     public const int Reset                  = 16;
     public const int GetBackBuffer          = 18;
     public const int CreateTexture          = 23;

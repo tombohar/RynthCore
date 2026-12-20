@@ -1857,7 +1857,7 @@ internal sealed class NavFace : IImGuiPanel
         float vw = Gui.CalcTextSize("Anywhere").X + 12, bw = _btnH + 2;
         float right = p.X + w;
         int delta = 0;
-        if (Button(id + "_m", "−", new Vector2(right - bw * 2 - vw - 6, p.Y), new Vector2(bw, _btnH), Text, BtnFill)) delta = -1;
+        if (Button(id + "_m", "-", new Vector2(right - bw * 2 - vw - 6, p.Y), new Vector2(bw, _btnH), Text, BtnFill)) delta = -1;
         float tw = Gui.CalcTextSize(value).X;
         dl.AddText(new Vector2(right - bw - 3 - vw + (vw - tw) * 0.5f, p.Y + (_btnH - _fh) * 0.5f), Teal, value);
         if (Button(id + "_p", "+", new Vector2(right - bw, p.Y), new Vector2(bw, _btnH), Text, BtnFill)) delta = +1;
@@ -1924,7 +1924,7 @@ internal sealed class NavFace : IImGuiPanel
         float bw = _btnH + 2, boxW = Gui.CalcTextSize("00.00").X + 12;
         float right = p.X + w;
         float value = _settings.FollowNavMin;
-        if (Button("##reach_minus", "−", new Vector2(right - bw * 2 - boxW - 6 - Gui.CalcTextSize(" yd").X, p.Y), new Vector2(bw, _btnH), Text, BtnFill))
+        if (Button("##reach_minus", "-", new Vector2(right - bw * 2 - boxW - 6 - Gui.CalcTextSize(" yd").X, p.Y), new Vector2(bw, _btnH), Text, BtnFill))
             SaveReach(value - 0.1f);
         float boxX = right - bw - 3 - boxW - Gui.CalcTextSize(" yd").X;
         bool enter = TextBox("##reach", _reach, new Vector2(boxX, p.Y), boxW, "", out bool active,

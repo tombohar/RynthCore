@@ -54,6 +54,12 @@ internal partial class MainWindow : Window
     // clients for sessions, account keys and auto-launch; acclient-only steps skip them.
     private readonly HashSet<int> _launchedHeadlessPids = [];
     private readonly HashSet<int> _headlessClientPids = [];
+    // Project Mattekar front doors (Mattekar.exe, InjectionMode.Mattekar): those this launcher started, and those the
+    // last FindClientProcesses found with a launch record of ours (an earlier launcher started them). Clients like
+    // rynth-headless: they count for sessions, account keys and auto-launch; acclient-only steps, the stuck-client
+    // reaper included, never see them (AcClientsOnly).
+    private readonly HashSet<int> _launchedMattekarPids = [];
+    private readonly HashSet<int> _mattekarClientPids = [];
     private readonly Dictionary<string, DateTime> _headlessRefusalNoticeTimesUtc = new(StringComparer.OrdinalIgnoreCase);
     // Per-PID metadata for crash detection: which account this client belongs
     // to and when we launched it. Used by the auto-relaunch circuit breaker
@@ -261,6 +267,12 @@ internal partial class MainWindow : Window
 
         SelectAllTargetsButton.Click += (_, _) => SetAllLaunchTargets(true);
         ClearTargetsButton.Click += (_, _) => SetAllLaunchTargets(false);
+        ShowAllTargetsButton.Click += (_, _) =>
+        {
+            _settings.LaunchTargetsShowAll = !_settings.LaunchTargetsShowAll;
+            ApplyLaunchTargetsShowAll();
+            SaveSettings();
+        };
         MarkSelectedTargetButton.Click += (_, _) => AddPrimaryAccountToLaunchTargets();
         LaunchPrimaryButton.Click += async (_, _) => await LaunchPrimaryAsync();
         LaunchCheckedTargetsButton.Click += async (_, _) => await LaunchCheckedTargetsAsync();
@@ -1063,6 +1075,22 @@ internal partial class MainWindow : Window
         return sb.ToString();
     }
 
+    /// <summary>The Launch Targets box's height when Show all is off (about ten rows).</summary>
+    private const double LaunchTargetsBoxHeight = 240;
+
+    /// <summary>
+    /// Show all: the box grows to fit every target and the Launcher tab's own scroll takes over;
+    /// off, it is the short box that scrolls inside (a 2026-12-18 ask: 15+ targets meant scrolling
+    /// all the time). The button says what a click does, with the count when targets are hidden.
+    /// </summary>
+    private void ApplyLaunchTargetsShowAll()
+    {
+        bool all = _settings.LaunchTargetsShowAll;
+        LaunchTargetsScroll.MaxHeight = all ? double.PositiveInfinity : LaunchTargetsBoxHeight;
+        int count = LaunchTargetsPanel.Children.Count;
+        ShowAllTargetsButton.Content = all ? "Show less" : count > 0 ? $"Show all ({count})" : "Show all";
+    }
+
     private void RefreshLaunchTargets()
     {
         KeepLauncherScroll();
@@ -1190,6 +1218,7 @@ internal partial class MainWindow : Window
         if (characterNamesChanged)
             SaveSettings();
 
+        ApplyLaunchTargetsShowAll();
         UpdateLaunchTargetStatuses();
     }
 
@@ -1268,7 +1297,23 @@ internal partial class MainWindow : Window
         dropdown.Items.Add(rynthItem);
         dropdown.Items.Add(decalItem);
         dropdown.Items.Add(bridgeItem);
+        var mattekarItem = new ComboBoxItem { Content = "Project Mattekar (experimental)", Tag = InjectionMode.Mattekar };
+        global::Avalonia.Controls.ToolTip.SetTip(mattekarItem,
+            "EXPERIMENTAL. Starts Project Mattekar instead of acclient.exe, logged in to this account, and straight into " +
+            "the account's character when one is set (otherwise it stops at character select). Rynth runs in it through " +
+            "RynthHost, which the launcher starts first: turn on \"Load RynthCore plugins\" in Mattekar's lobby once. " +
+            "No Decal and no RynthCore engine in it, and the Extra Launch Arguments aren't passed. " +
+            "Needs Project Mattekar installed for this Windows user.");
+
         dropdown.Items.Add(headlessItem);
+        dropdown.Items.Add(mattekarItem);
+        var plainItem = new ComboBoxItem { Content = "None (plain client)", Tag = InjectionMode.PlainClient };
+        global::Avalonia.Controls.ToolTip.SetTip(plainItem,
+            "Starts the base AC client with nothing injected: no RynthCore and no Decal. It uses the same AC client path " +
+            "and login arguments as RynthCore mode, and starts the same whether or not Auto-inject after launch is on. " +
+            "RynthCore plugins, hotkeys and panels won't be there. " +
+            "It shows as running in the launcher, so the account can't be launched twice.");
+        dropdown.Items.Add(plainItem);
 
         // If the account is set to a Decal mode but Decal isn't installed, fall back to
         // RynthCore in the UI so the user can't accidentally launch into a
@@ -1282,6 +1327,8 @@ internal partial class MainWindow : Window
             InjectionMode.Decal => decalItem,
             InjectionMode.DecalBridge => bridgeItem,
             InjectionMode.Headless => headlessItem,
+            InjectionMode.Mattekar => mattekarItem,
+            InjectionMode.PlainClient => plainItem,
             _ => rynthItem,
         };
 
@@ -1300,6 +1347,12 @@ internal partial class MainWindow : Window
                     : mode == InjectionMode.Headless
                     ? $"{account.DisplayName}: injection method set to Headless (experimental): launches start rynth-headless.exe " +
                       "with the plugins under Runtime > Headless client (none listed = the RynthAi that comes with RynthCore). ACE servers only, no game window."
+                    : mode == InjectionMode.Mattekar
+                    ? $"{account.DisplayName}: injection method set to Project Mattekar (experimental): launches start Mattekar logged in to this account" +
+                      (string.IsNullOrWhiteSpace(account.CharacterName) ? " (no character set: it stops at character select)." : $", entering {account.CharacterName}.") +
+                      (MattekarLaunch.FindFrontDoor() == null ? " " + MattekarLaunch.NotInstalledMessage : string.Empty)
+                    : mode == InjectionMode.PlainClient
+                    ? $"{account.DisplayName}: injection method set to None (plain client): launches start acclient.exe with nothing injected (no RynthCore, no Decal)."
                     : $"{account.DisplayName}: injection method set to {mode}.");
                 if (mode == InjectionMode.DecalBridge)
                     _ = EnableDecalBridgeAsync();
@@ -1848,8 +1901,10 @@ internal partial class MainWindow : Window
         // the client checks below (client and engine paths, Extra Launch Arguments, the engine
         // plugin, Decal, the Decal bridge) are about the other accounts only. When they fail in
         // a batch with Headless accounts, the Headless accounts still launch.
+        // Project Mattekar accounts (LaunchOneMattekarAsync) are spared the same way.
         List<LaunchAccountProfile> headlessAccounts = accountsToLaunch.Where(a => a.InjectionMode == InjectionMode.Headless).ToList();
-        List<LaunchAccountProfile> clientAccounts = accountsToLaunch.Where(a => a.InjectionMode != InjectionMode.Headless).ToList();
+        List<LaunchAccountProfile> mattekarAccounts = accountsToLaunch.Where(a => a.InjectionMode == InjectionMode.Mattekar).ToList();
+        List<LaunchAccountProfile> clientAccounts = accountsToLaunch.Where(a => RunsAcClient(a.InjectionMode)).ToList();
 
         string acPath = AcClientPathTextBox.Text?.Trim() ?? string.Empty;
         string enginePath = string.Empty;
@@ -1865,7 +1920,8 @@ internal partial class MainWindow : Window
             if (string.IsNullOrWhiteSpace(acPath) || !File.Exists(acPath))
                 clientBlock = "AC client path is missing or invalid.";
 
-            if (clientBlock == null)
+            // A plain client needs no engine, so only the other modes ask for its path.
+            if (clientBlock == null && clientAccounts.Any(a => a.InjectionMode != InjectionMode.PlainClient))
             {
                 enginePath = EnginePathTextBox.Text?.Trim() ?? string.Empty;
                 if (string.IsNullOrWhiteSpace(enginePath))
@@ -1925,8 +1981,8 @@ internal partial class MainWindow : Window
             {
                 if (logClientBlock)
                 {
-                    AppendActivity(headlessAccounts.Count > 0
-                        ? $"Launch blocked for the accounts that aren't Headless: {clientBlock} The Headless accounts launch anyway."
+                    AppendActivity(headlessAccounts.Count + mattekarAccounts.Count > 0
+                        ? $"Launch blocked for the acclient accounts: {clientBlock} The Headless and Mattekar accounts launch anyway."
                         : $"Launch blocked: {clientBlock}");
                 }
                 clientAccounts.Clear();
@@ -1963,10 +2019,29 @@ internal partial class MainWindow : Window
             });
         }
 
-        if (clientAccounts.Count + headlessAccounts.Count == 0)
+        // Project Mattekar must be installed, and each account's login complete (MattekarLaunch.Problem).
+        string mattekarFrontDoor = string.Empty;
+        if (mattekarAccounts.Count > 0)
+        {
+            mattekarFrontDoor = MattekarLaunch.FindFrontDoor() ?? string.Empty;
+            mattekarAccounts.RemoveAll(account =>
+            {
+                LaunchServerProfile? server = ResolveServerForAccount(account);
+                string? problem = mattekarFrontDoor.Length == 0 ? MattekarLaunch.NotInstalledMessage
+                    : server == null ? AccountServerRules.NoServerMessage(account, _settings.ServerProfiles.Count > 0)
+                    : AcLaunchArgumentBuilder.NeedsPassword(account) ? null   // the First Login dialog below asks for it
+                    : MattekarLaunch.Problem(server, account);
+                if (problem == null)
+                    return false;
+                NoteModeRefusal(account, isAutomaticLaunch, problem, "Mattekar");
+                return true;
+            });
+        }
+
+        if (clientAccounts.Count + headlessAccounts.Count + mattekarAccounts.Count == 0)
             return;
-        if (clientAccounts.Count + headlessAccounts.Count < accountsToLaunch.Count)
-            accountsToLaunch = accountsToLaunch.Where(a => clientAccounts.Contains(a) || headlessAccounts.Contains(a)).ToList();
+        if (clientAccounts.Count + headlessAccounts.Count + mattekarAccounts.Count < accountsToLaunch.Count)
+            accountsToLaunch = accountsToLaunch.Where(a => clientAccounts.Contains(a) || headlessAccounts.Contains(a) || mattekarAccounts.Contains(a)).ToList();
 
         // No usable password: the client would refuse to start ("You can only run the game from
         // the launcher program") and exit within seconds. A manual launch asks for it (and the
@@ -2002,8 +2077,8 @@ internal partial class MainWindow : Window
         {
             SetOperationState(true);
             // acclient's own settings (multiple clients, intro videos, the opt-in DXVK d3d9.dll);
-            // nothing a Headless launch reads.
-            if (accountsToLaunch.Any(a => a.InjectionMode != InjectionMode.Headless))
+            // nothing a Headless or Mattekar launch reads.
+            if (accountsToLaunch.Any(a => RunsAcClient(a.InjectionMode)))
                 _launchSettings.Apply(acPath, _settings.AllowMultipleClients, _settings.SkipIntroVideos,
                     _settings.EnableDxvk, AppendActivity);
             AppendActivity($"Preparing {launchLabel}.");
@@ -2045,6 +2120,11 @@ internal partial class MainWindow : Window
                     }
                     launchSummary = _launchArgumentBuilder.Describe(ResolveServerForAccount(account)!, account) + " (headless)";
                 }
+                else if (account.InjectionMode == InjectionMode.Mattekar)
+                {
+                    // Its arguments carry the password: built at launch (LaunchOneMattekarAsync), not here.
+                    launchSummary = _launchArgumentBuilder.Describe(ResolveServerForAccount(account)!, account) + " (Mattekar)";
+                }
                 else if (!TryGetLaunchArgumentsForAccount(
                     account,
                     extraArguments,
@@ -2068,8 +2148,8 @@ internal partial class MainWindow : Window
                 LaunchContextRecord launchContext = BuildLaunchContext(account, contextServer);
                 // Best-effort legacy write — last writer wins. The PID-specific
                 // writes inside the launch task are the authoritative path.
-                // (Not for Headless: only an engine inside acclient reads it.)
-                if (!headless)
+                // (Not for Headless, Mattekar or a plain client: only an engine inside acclient reads it.)
+                if (RunsAcClient(account.InjectionMode) && account.InjectionMode != InjectionMode.PlainClient)
                     LaunchContextStore.WriteLegacy(launchContext);
 
                 if (!string.IsNullOrWhiteSpace(accountKey))
@@ -2095,6 +2175,16 @@ internal partial class MainWindow : Window
                     // rynth-headless.exe whether or not auto-inject is on (there is nothing to inject).
                     launchTask = LaunchOneHeadlessAsync(p.Account, ResolveServerForAccount(p.Account), headlessExePath,
                         HeadlessLaunch.AcFolderFor(acPath), headlessPlugins, p.Summary, p.Context);
+                }
+                else if (p.Account.InjectionMode == InjectionMode.Mattekar)
+                {
+                    // Mattekar's front door whether or not auto-inject is on (nothing is injected).
+                    launchTask = LaunchOneMattekarAsync(p.Account, ResolveServerForAccount(p.Account), mattekarFrontDoor, p.Summary, p.Context);
+                }
+                else if (p.Account.InjectionMode == InjectionMode.PlainClient)
+                {
+                    // acclient.exe with nothing injected, whatever the auto-inject checkbox says.
+                    launchTask = LaunchOneNoInjectAsync(p.Account, acPath, p.Args, p.Summary, p.Context);
                 }
                 else if (!shouldInject)
                 {
@@ -2477,6 +2567,135 @@ internal partial class MainWindow : Window
         LauncherDiag.Info($"LaunchOneHeadless EXIT account='{launchContext.AccountName}' pid={trackedPid} config='{configPath}'");
     }
 
+    // ── Project Mattekar accounts (InjectionMode.Mattekar) ─────────────────
+    // Mattekar's front door with the account's login arguments (MattekarLaunch). No acclient,
+    // so none of its steps apply, and nothing is injected: Rynth reaches it through RynthHost.
+    // Mattekar writes no session record; the pending one written here stands for it.
+
+    /// <summary>
+    /// Starts Project Mattekar for <paramref name="account"/>: RynthHost first (--ensure, when it is installed
+    /// beside the launcher), then Mattekar's front door with the account's login and character (-user). Writes
+    /// the launch context and a pending session record for the pid and tracks it like the other launch paths
+    /// (exit watch, quick-exit crash accounting).
+    /// </summary>
+    private async Task LaunchOneMattekarAsync(
+        LaunchAccountProfile account,
+        LaunchServerProfile? server,
+        string frontDoor,
+        string launchSummary,
+        LaunchContextRecord launchContext)
+    {
+        string accountKey = BuildAccountKey(launchContext.AccountName, launchContext.ServerName);
+        LauncherDiag.Info($"LaunchOneMattekar ENTRY account='{launchContext.AccountName}' exe='{frontDoor}' character='{launchContext.TargetCharacter}'");
+        if (server == null)
+        {
+            AppendActivity($"Launch blocked for {account.DisplayName}: {AccountServerRules.NoServerMessage(account, _settings.ServerProfiles.Count > 0)}");
+            return;
+        }
+        if (!account.TryGetPasswordForLaunch(out string password, out string passwordProblem) || password.Length == 0)
+        {
+            AppendActivity($"Launch blocked for {account.DisplayName} (Mattekar): " +
+                (passwordProblem.Length > 0 ? passwordProblem : AcLaunchArgumentBuilder.MissingPasswordMessage(account.AccountName)));
+            return;
+        }
+
+        string character = launchContext.TargetCharacter?.Trim() ?? string.Empty;
+        List<string> arguments = MattekarLaunch.Arguments(server, account, password, character);
+        password = string.Empty;
+        string? rynthHost = MattekarLaunch.RynthHostPath(AppContext.BaseDirectory, File.Exists);
+        string? hostProblem = null;
+        int? pid = null;
+        Exception? launchEx = null;
+        await Task.Run(() =>
+        {
+            // RynthHost shared by every Mattekar client; --ensure starts it only when it isn't running.
+            if (rynthHost != null)
+            {
+                try
+                {
+                    var host = new ProcessStartInfo(rynthHost)
+                    {
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        WorkingDirectory = Path.GetDirectoryName(rynthHost) ?? string.Empty
+                    };
+                    host.ArgumentList.Add("--ensure");
+                    using Process? started = Process.Start(host);
+                }
+                catch (Exception ex)
+                {
+                    hostProblem = ex.Message;
+                }
+            }
+
+            try
+            {
+                var psi = new ProcessStartInfo(frontDoor)
+                {
+                    UseShellExecute = false,
+                    WorkingDirectory = Path.GetDirectoryName(frontDoor) ?? string.Empty
+                };
+                foreach (string arg in arguments)
+                    psi.ArgumentList.Add(arg);
+                using Process? proc = Process.Start(psi);
+                if (proc != null)
+                {
+                    LaunchContextStore.WriteForProcess(proc.Id, launchContext);
+                    WritePendingSessionState(proc.Id, launchContext);
+                    pid = proc.Id;
+                }
+            }
+            catch (Exception ex)
+            {
+                launchEx = ex;
+            }
+        });
+        arguments.Clear();
+
+        if (rynthHost == null)
+            AppendActivity($"{account.DisplayName} (Mattekar): RynthHost isn't installed beside the launcher, so Rynth won't run in it. Reinstall RynthCore to get it.");
+        else if (hostProblem != null)
+            AppendActivity($"{account.DisplayName} (Mattekar): RynthHost didn't start ({hostProblem}); Rynth won't run in this client.");
+
+        if (launchEx != null || pid is not int trackedPid)
+        {
+            RecordCrash(accountKey);
+            string why = launchEx?.Message ?? "the process did not start";
+            AppendActivity($"Mattekar launch failed for {launchSummary}: {why}");
+            LauncherDiag.Info($"LaunchOneMattekar failed account='{launchContext.AccountName}': {why}");
+            return;
+        }
+
+        _launchedSessionPids.Add(trackedPid);
+        _launchedMattekarPids.Add(trackedPid);
+        _launchedPidInfo[trackedPid] = (accountKey, DateTime.UtcNow);
+        RegisterPidExitWatch(trackedPid);
+        AppendActivity($"Mattekar launch complete for {launchSummary} (PID {trackedPid}): " +
+            (character.Length > 0 ? $"it enters {character} by itself." : "no character set, so it stops at character select."));
+        LauncherDiag.Info($"LaunchOneMattekar EXIT account='{launchContext.AccountName}' pid={trackedPid}");
+    }
+
+    /// <summary>
+    /// Logs why <paramref name="account"/> can't launch in <paramref name="mode"/> (Headless, Mattekar);
+    /// automatic launches at most every few minutes.
+    /// </summary>
+    private void NoteModeRefusal(LaunchAccountProfile account, bool isAutomaticLaunch, string problem, string mode)
+    {
+        DateTime nowUtc = DateTime.UtcNow;
+        string key = mode + ":" + account.Id;
+        if (isAutomaticLaunch &&
+            _headlessRefusalNoticeTimesUtc.TryGetValue(key, out DateTime lastUtc) &&
+            nowUtc - lastUtc < AutoLaunchNeedsPasswordLogCooldown)
+        {
+            return;
+        }
+        _headlessRefusalNoticeTimesUtc[key] = nowUtc;
+        AppendActivity($"{(isAutomaticLaunch ? "Auto launch skipped" : "Launch blocked")} for {account.DisplayName} ({mode}): {problem}");
+    }
+
+    /// <summary>The account's mode starts acclient.exe (RynthCore, Decal, Decal + RynthCore, a plain client), not another client.</summary>
+    private static bool RunsAcClient(InjectionMode mode) => mode is not (InjectionMode.Headless or InjectionMode.Mattekar);
+
     /// <summary>Why <paramref name="account"/> can't run headless now (null = it can).</summary>
     private string? HeadlessLaunchProblem(LaunchAccountProfile account)
     {
@@ -2540,11 +2759,37 @@ internal partial class MainWindow : Window
         {
             try { _headlessClientPids.Add(p.Id); } catch { }
         }
-        return headless.Length == 0 ? acClients : [.. acClients, .. headless];
+
+        // Mattekar front doors this launcher started, or an earlier one did (its launch record is there); not
+        // one the player opened themselves, which has none.
+        var mattekar = new List<Process>();
+        _mattekarClientPids.Clear();
+        Process[] frontDoors;
+        try { frontDoors = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(MattekarLaunch.FrontDoorName)); }
+        catch { frontDoors = []; }
+        foreach (Process p in frontDoors)
+        {
+            bool ours = false;
+            try { ours = _launchedMattekarPids.Contains(p.Id) || LaunchContextStore.TryReadForProcess(p.Id) != null; } catch { }
+            if (ours)
+            {
+                mattekar.Add(p);
+                try { _mattekarClientPids.Add(p.Id); } catch { }
+            }
+            else
+                p.Dispose();
+        }
+        return headless.Length == 0 && mattekar.Count == 0 ? acClients : [.. acClients, .. headless, .. mattekar];
     }
 
     /// <summary>True for a rynth-headless process (seen in the last enumeration, or launched as one here).</summary>
     private bool IsHeadlessPid(int pid) => _headlessClientPids.Contains(pid) || _launchedHeadlessPids.Contains(pid);
+
+    /// <summary>True for a Project Mattekar client of ours (seen in the last enumeration, or launched as one here).</summary>
+    private bool IsMattekarPid(int pid) => _mattekarClientPids.Contains(pid) || _launchedMattekarPids.Contains(pid);
+
+    /// <summary>A client that isn't acclient.exe (rynth-headless, Mattekar): none of acclient's steps apply.</summary>
+    private bool IsOtherClientPid(int pid) => IsHeadlessPid(pid) || IsMattekarPid(pid);
 
     /// <summary>
     /// A rynth-headless.exe (from the last FindClientProcesses) already running this account's launch
@@ -2667,9 +2912,9 @@ internal partial class MainWindow : Window
     }
 
     private Process[] AcClientsOnly(Process[] targets) =>
-        _headlessClientPids.Count == 0 && _launchedHeadlessPids.Count == 0
+        _headlessClientPids.Count == 0 && _launchedHeadlessPids.Count == 0 && _mattekarClientPids.Count == 0 && _launchedMattekarPids.Count == 0
             ? targets
-            : targets.Where(p => { try { return !IsHeadlessPid(p.Id); } catch { return false; } }).ToArray();
+            : targets.Where(p => { try { return !IsOtherClientPid(p.Id); } catch { return false; } }).ToArray();
 
     /// <summary>
     /// Ends a client the launcher has decided to take down. acclient: killed at once. rynth-headless:
@@ -2679,6 +2924,12 @@ internal partial class MainWindow : Window
     /// </summary>
     private void EndClientProcess(Process process, int pid)
     {
+        // Mattekar: its front door, with the host and the game it started.
+        if (IsMattekarPid(pid))
+        {
+            process.Kill(entireProcessTree: true);
+            return;
+        }
         if (!IsHeadlessPid(pid))
         {
             process.Kill();
@@ -3317,7 +3568,7 @@ internal partial class MainWindow : Window
     {
         if (c == null) return new();
         var pending = c.PluginsToUpdate.Select(p => p.Entry.Name).Distinct()
-                       .Concat(c.Companions.Select(x => $"{x.Entry.Name} (new: {x.Reason})")).ToList();
+                       .Concat(c.Companions.Select(x => x.Replaces != null ? $"{x.Entry.Name} ({x.Reason})" : $"{x.Entry.Name} (new: {x.Reason})")).ToList();
         if (c.NavDataUpdateAvailable)
             pending.Add($"RynthNav map ({DownloadProgress.FormatMb(c.NavData!.Entry.Size)} download)");
         return pending;
@@ -3538,6 +3789,14 @@ internal partial class MainWindow : Window
                     bool added = false;
                     foreach (var c in await _updater.InstallCompanionsAsync(_updateCheck!, progress, ct))
                     {
+                        if (c.Replaces != null)
+                        {
+                            // A renamed plugin (EhRadar -> RynthRadar): the new one in the old one's place.
+                            added |= PluginListEdits.Replace(_pluginDllPaths, _settings.DisabledPluginDllPaths, c.Replaces, c.Path);
+                            _pluginsUpdatedThisSession.Add($"{c.Entry.Name} (renamed)");
+                            AppendActivity($"Plugin renamed: {Path.GetFileNameWithoutExtension(c.Replaces).Replace("RynthCore.Plugin.", "")} is {c.Entry.Name} now ({c.Path}); the old one is off the list. It loads the next time AC starts.");
+                            continue;
+                        }
                         added |= PluginListEdits.Add(_pluginDllPaths, c.Path);
                         _pluginsUpdatedThisSession.Add($"{c.Entry.Name} (new)");
                         AppendActivity($"Plugin added: {c.Entry.Name} ({c.Reason}), {c.Path}. It loads the next time AC starts.");
@@ -3957,6 +4216,7 @@ internal partial class MainWindow : Window
         DetectQuickExits(activePids);
         // After DetectQuickExits (which asks whether an exited pid was headless): a recycled pid starts fresh.
         _launchedHeadlessPids.RemoveWhere(pid => !activePids.Contains(pid));
+        _launchedMattekarPids.RemoveWhere(pid => !activePids.Contains(pid));
 
         // Audit trail for vanished PIDs: log each removal so a "did the
         // launcher kill this client?" question has a concrete answer. The
@@ -4002,18 +4262,29 @@ internal partial class MainWindow : Window
             }
         }
 
-        int headlessCount = targets.Length - acTargets.Length;
+        int mattekarCount = targets.Count(p => { try { return IsMattekarPid(p.Id); } catch { return false; } });
+        int headlessCount = targets.Length - acTargets.Length - mattekarCount;
+        var otherClients = new List<string>(2);
+        if (headlessCount > 0) otherClients.Add($"{headlessCount} headless");
+        if (mattekarCount > 0) otherClients.Add($"{mattekarCount} Mattekar");
         AcStatusText.Text = (targets.Length switch
         {
             0 => "No running AC clients detected.",
             1 => "1 AC client is running.",
             _ => $"{targets.Length} AC clients are running."
-        }) + (headlessCount > 0 ? $" ({headlessCount} headless)" : string.Empty);
+        }) + (otherClients.Count > 0 ? $" ({string.Join(", ", otherClients)})" : string.Empty);
 
         _sessionItems.Clear();
         bool? engineRemembersWindow = null;   // engine.json, read once per refresh and only with a window to place
         foreach (Process process in targets.OrderBy(p => p.Id))
         {
+            // Mattekar: its own window and renderer. Listed, but none of acclient's window steps apply.
+            if (IsMattekarPid(process.Id))
+            {
+                _sessionItems.Add($"PID {process.Id}  |  {DescribeSessionOrigin(process, activeContexts, activeSessions)}  |  Mattekar");
+                continue;
+            }
+
             // Headless: no window, no D3D device. Listed, but none of the window steps apply.
             if (IsHeadlessPid(process.Id))
             {
@@ -4697,6 +4968,19 @@ internal partial class MainWindow : Window
     {
         try
         {
+            // Mattekar: its front door with the account's login, the character as -user (MattekarLaunch).
+            if (account.InjectionMode == InjectionMode.Mattekar)
+            {
+                if (AcLaunchArgumentBuilder.NeedsPassword(account))
+                    return AcLaunchArgumentBuilder.MissingPasswordMessage(account.AccountName);
+                if (MattekarLaunch.Problem(server, account) is string mattekarProblem)
+                    return mattekarProblem;
+                string frontDoor = MattekarLaunch.FindFrontDoor() ?? MattekarLaunch.FrontDoorName;
+                // The saved character (the launch may pick a better-known one, ResolveTargetCharacterForLaunch; that saves, so not here).
+                string previewCharacter = account.CharacterName == LaunchAccountProfile.NoneOption ? string.Empty : account.CharacterName;
+                return $"{frontDoor} {MattekarLaunch.Masked(server, account, previewCharacter)}";
+            }
+
             // Headless: no acclient command line; rynth-headless gets a run config (no password in it).
             if (account.InjectionMode == InjectionMode.Headless)
             {
@@ -4736,7 +5020,7 @@ internal partial class MainWindow : Window
         // Headless clients never have a window: they count while they run.
         foreach (Process p in targets)
         {
-            if (!_everLoggedInPids.Contains(p.Id) || IsHeadlessPid(p.Id))
+            if (!_everLoggedInPids.Contains(p.Id) || IsOtherClientPid(p.Id))
                 continue;
             try
             {
@@ -4937,9 +5221,9 @@ internal partial class MainWindow : Window
                 LauncherDiag.Info($"DetectQuickExits: PID {entry.Key} ({entry.Value.AccountKey}) uptime={uptime.TotalSeconds:F1}s -> RecordCrash. crashHist now {hist}.");
                 RecoverFailedPrefsSwap(entry.Key, entry.Value.AccountKey, uptime);
             }
-            else if (!string.IsNullOrEmpty(entry.Value.AccountKey) && _launchedHeadlessPids.Contains(entry.Key))
+            else if (!string.IsNullOrEmpty(entry.Value.AccountKey) && (_launchedHeadlessPids.Contains(entry.Key) || _launchedMattekarPids.Contains(entry.Key)))
             {
-                // Headless: no acclient ran, so the live UserPreferences.ini isn't this account's.
+                // Headless or Mattekar: no acclient ran, so the live UserPreferences.ini isn't this account's.
                 LauncherDiag.Info($"DetectQuickExits: PID {entry.Key} ({entry.Value.AccountKey}) uptime={uptime.TotalSeconds:F1}s -> normal close (headless, no prefs snapshot).");
             }
             else if (!string.IsNullOrEmpty(entry.Value.AccountKey))

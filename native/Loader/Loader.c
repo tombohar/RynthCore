@@ -185,13 +185,32 @@ static int IsManagedPe(const char* path)
     return nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_COM_DESCRIPTOR].VirtualAddress != 0;
 }
 
+// A pid that is not a client's at all: Idle (0) and System (4). A client's staged copy is never
+// named for one, so a file that is wears someone else's name; sweeping it would only ever be a
+// guess (after a reboot NTFS name tunneling can leave such a file older than System's start,
+// which the "newer process reuses the id" check below would read as stale).
+static int IsSystemPid(DWORD pid)
+{
+    return pid <= 4;
+}
+
+// What a failed OpenProcess says about the owner. Only "no such process"
+// (ERROR_INVALID_PARAMETER) proves the client is gone; access denied or anything else we don't
+// know means it may be running, and the file is left (a stray copy costs disk, a deleted live
+// engine costs a client).
+static int OpenFailureKeepsFile(DWORD error)
+{
+    return error != ERROR_INVALID_PARAMETER;
+}
+
 // 1 = the process with this id is running and started before `staged` (the time its file
-// was created), so the file may be that client's live engine; 0 = gone, or a newer
-// process that only reuses the id.
+// was created), so the file may be that client's live engine - or we can't tell, and the file
+// is kept; 0 = gone, or a newer process that only reuses the id.
 static int ProcessOwnsStagedFile(DWORD pid, const FILETIME* staged)
 {
+    if (IsSystemPid(pid)) return 1;
     HANDLE h = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!h) return GetLastError() == ERROR_ACCESS_DENIED;   // running, can't look: leave it
+    if (!h) return OpenFailureKeepsFile(GetLastError());
     int owns = WaitForSingleObject(h, 0) != WAIT_OBJECT_0;
     FILETIME created, exited, kernel, user;
     if (owns && GetProcessTimes(h, &created, &exited, &kernel, &user) && CompareFileTime(&created, staged) > 0)

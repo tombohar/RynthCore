@@ -104,5 +104,21 @@ internal static class PluginContractVersion
     /// <summary>The API version whose GetPlayerPick reports the Appraise hotkey (kind 3).</summary>
     public const uint AppraiseHotkey = 101;
 
-    public const uint Current = 101;
+    // v102: SetMotionSpeed(motion, enabled, speed, hold): a movement motion at a fraction of full speed through AC's own
+    //       MovePlayer (turn, walk, run, sidestep), changeable while held - the phone's analog stick (RynthRemote 0.12).
+    //       Its table slot follows v100's two (GetPlayerPickFn, GetCreatureAttributesFn), the same shape as the release line.
+    /// <summary>The API version with SetMotionSpeed.</summary>
+    public const uint MotionSpeed = 102;
+
+    // v103: GetClientDataFolder(buffer, length) -> bytes: the folder holding the client's .dat files (client_portal.dat,
+    //      client_cell_1.dat), UTF-8. The engine answers acclient.exe's own folder; rynth-host the folder its link client
+    //      named in HELLO's datDir (else --ac-folder, else the default install). For plugins that read the dats
+    //      themselves (RynthVision's terrain, RynthAi's line of sight and spell components), which used to take the
+    //      running program's folder: right in acclient.exe, wrong in rynth-host (2026-12-14). The SDK's
+    //      HasClientDataFolder / GetClientDataFolder. Its slot follows SetMotionSpeedFn (v102). It was 102 on the
+    //      rynth-host branch until it met the PC line, where SetMotionSpeed had taken 102 (2026-12-14).
+    /// <summary>The API version with GetClientDataFolder.</summary>
+    public const uint ClientDataFolder = 103;
+
+    public const uint Current = 103;
 }

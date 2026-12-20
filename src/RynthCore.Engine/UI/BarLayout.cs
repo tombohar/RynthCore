@@ -5,6 +5,11 @@
 //  2-30). Icons per row = ceil(icons / rows), capped at the limit, so the cap
 //  can add rows beyond the chosen count. Rows fill left to right, top to bottom.
 //
+//  Vertical layout (a 2026-12-16 #rynthsuite Discord ask): the same two numbers read as
+//  columns and icons per column, and the icons stack top to bottom, a new column starting
+//  at the top beside the last. Horizontal stays the default; the barlayout= row gets a
+//  third field ("v") only while the bar is vertical, so older files read as horizontal.
+//
 //  Pure (no ImGui, no files): the clamps, the per-row count, the menu's steps
 //  and the barlayout= row of panel_state.txt (PanelStateStore) that keeps them.
 //  A file without that row, or with a row this can't read, gives the defaults.
@@ -87,23 +92,53 @@ internal static class BarLayout
         return max == NoLimit ? "No limit" : max.ToString(CultureInfo.InvariantCulture);
     }
 
-    /// <summary>The value of panel_state.txt's barlayout= row: "&lt;rows&gt;,&lt;maxPerRow&gt;".</summary>
-    public static string Format(int rows, int maxPerRow) =>
-        FormattableString.Invariant($"{ClampRows(rows)},{ClampMaxPerRow(maxPerRow)}");
+    /// <summary>
+    /// Where icon number <paramref name="index"/> (0-based, in fill order) goes, counted in icons: a
+    /// horizontal bar fills a row left to right, then the next row; a vertical bar fills a column top to
+    /// bottom, then the next column. <c>Across</c> runs along the x axis, <c>Down</c> along y.
+    /// </summary>
+    public static (int Across, int Down) Cell(int index, int perRow, bool vertical)
+    {
+        perRow = Math.Max(1, perRow);
+        index = Math.Max(0, index);
+        int line = index / perRow, place = index % perRow;
+        return vertical ? (line, place) : (place, line);
+    }
+
+    /// <summary>The label of the first number: Rows, or Columns on a vertical bar.</summary>
+    public static string LinesLabel(bool vertical) => vertical ? "Columns" : "Rows";
+
+    /// <summary>The label of the limit: Icons per row, or per column on a vertical bar.</summary>
+    public static string PerLineLabel(bool vertical) => vertical ? "Icons per column" : "Icons per row";
+
+    /// <summary>The value of panel_state.txt's barlayout= row: "&lt;rows&gt;,&lt;maxPerRow&gt;", plus ",v" when vertical.</summary>
+    public static string Format(int rows, int maxPerRow, bool vertical = false) =>
+        FormattableString.Invariant($"{ClampRows(rows)},{ClampMaxPerRow(maxPerRow)}") + (vertical ? ",v" : "");
 
     /// <summary>Reads a barlayout= value, clamped. False (and the defaults) when it isn't two integers.</summary>
-    public static bool TryParse(string? value, out int rows, out int maxPerRow)
+    public static bool TryParse(string? value, out int rows, out int maxPerRow) =>
+        TryParse(value, out rows, out maxPerRow, out _);
+
+    /// <summary>
+    /// Reads a barlayout= value: two integers and an optional third field, "v" (vertical). False (and the
+    /// defaults, horizontal) when the first two aren't integers or a third field is anything but "v".
+    /// </summary>
+    public static bool TryParse(string? value, out int rows, out int maxPerRow, out bool vertical)
     {
         rows = DefaultRows;
         maxPerRow = NoLimit;
+        vertical = false;
         if (string.IsNullOrWhiteSpace(value)) return false;
         string[] parts = value.Split(',');
-        if (parts.Length != 2
+        if (parts.Length < 2 || parts.Length > 3
             || !int.TryParse(parts[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int r)
             || !int.TryParse(parts[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int m))
             return false;
+        bool v = parts.Length == 3 && string.Equals(parts[2].Trim(), "v", StringComparison.OrdinalIgnoreCase);
+        if (parts.Length == 3 && !v) return false;
         rows = ClampRows(r);
         maxPerRow = ClampMaxPerRow(m);
+        vertical = v;
         return true;
     }
 }

@@ -5,7 +5,8 @@
     src\RynthCore.Engine\UI\Data\ChatInputLine.cs - the caret, the selected range and their
     edits: Shift / Ctrl with the caret keys, typing, Backspace, Delete, paste, copy and cut over
     a range, Ctrl+A (reports R-20261127-191107-edb8, R-20261208-173730-db55);
-    src\RynthCore.Engine\UI\Data\ChatInputPaste.cs - clipboard text made into one input line.
+    src\RynthCore.Engine\UI\Data\ChatInputPaste.cs - clipboard text made into one input line;
+    src\RynthCore.Engine\UI\Data\ChatClickOff.cs - which clicks off the chat end typing.
     Nothing native: no AC, no engine state.
     Run: dotnet run -c Release   (exit 0 = pass, 1 = fail)
   -->
@@ -21,6 +22,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\RynthCore.Engine\UI\Data\ChatInputPaste.cs" Link="Engine\ChatInputPaste.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\UI\Data\ChatInputLine.cs" Link="Engine\ChatInputLine.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\ChatClickOff.cs" Link="Engine\ChatClickOff.cs" />
   </ItemGroup>
 
 </Project>

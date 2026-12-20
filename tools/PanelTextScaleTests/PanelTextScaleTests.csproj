@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\RynthCore.Engine\UI\PanelTextScale.cs" Link="Engine\PanelTextScale.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\InterfaceTextSize.cs" Link="Engine\InterfaceTextSize.cs" />
   </ItemGroup>
 
 </Project>

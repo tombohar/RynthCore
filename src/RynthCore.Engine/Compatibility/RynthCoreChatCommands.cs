@@ -894,6 +894,23 @@ internal static class RynthCoreChatCommands
             return;
         }
 
+        // /rc ui barlayout [horizontal|vertical|status]: the bar's rows or its vertical stack. Alone it reports.
+        if (parts[0].Equals("barlayout", StringComparison.OrdinalIgnoreCase))
+        {
+            if (parts.Length >= 2 && !parts[1].Equals("status", StringComparison.OrdinalIgnoreCase))
+            {
+                if (parts[1].Equals("vertical", StringComparison.OrdinalIgnoreCase)) ImGuiBackend.ImGuiBar.SetVertical(true);
+                else if (parts[1].Equals("horizontal", StringComparison.OrdinalIgnoreCase)) ImGuiBackend.ImGuiBar.SetVertical(false);
+                else
+                {
+                    Fail("Usage: /rc ui barlayout [horizontal|vertical|status]");
+                    return;
+                }
+            }
+            Reply(ImGuiBackend.ImGuiBar.DescribeRowLayout());
+            return;
+        }
+
         // /rc ui barrows [1-6|+|-|status]: the bar's rows. Alone it reports the rows and the limit.
         if (parts[0].Equals("barrows", StringComparison.OrdinalIgnoreCase))
         {
@@ -987,7 +1004,7 @@ internal static class RynthCoreChatCommands
             return;
         }
 
-        Fail("Usage: /rc ui list  |  /rc ui open|close|popout|redock|snap <Panel>  |  /rc ui retailvitals [on|off]  |  /rc ui retailtoolbar [on|off]  |  /rc ui lootwindow [on|off]  |  /rc ui retailloot [on|off]  |  /rc ui barsize [0-10|+|-|status]  |  /rc ui barrows [1-6|+|-]  |  /rc ui baricons [2-30|none|+|-]");
+        Fail("Usage: /rc ui list  |  /rc ui open|close|popout|redock|snap <Panel>  |  /rc ui retailvitals [on|off]  |  /rc ui retailtoolbar [on|off]  |  /rc ui lootwindow [on|off]  |  /rc ui retailloot [on|off]  |  /rc ui barsize [0-10|+|-|status]  |  /rc ui barlayout [horizontal|vertical|status]  |  /rc ui barrows [1-6|+|-]  |  /rc ui baricons [2-30|none|+|-]");
     }
 
     /// <summary>

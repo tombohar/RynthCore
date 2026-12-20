@@ -61,7 +61,7 @@ internal sealed class ChatFiltersFace : IImGuiPanel
 
     // Test box: re-evaluated when the text, its source or the rules change.
     private readonly byte[] _test = new byte[512];
-    private int _testSource = 1;   // index into ChatModel.Conditions (not 0, "any")
+    private int _testSource;   // index into ChatModel.Conditions; 0 = "Any line", so a rule made from the test line isn't tied to one tab
     private string _testSeen = "";
     private int _testSourceSeen = -1;
     private long _testVersion = -1;
@@ -565,9 +565,9 @@ internal sealed class ChatFiltersFace : IImGuiPanel
         var sp = new Vector2(p.X + w - srcW, p.Y);
         if (Button("##testsrc", srcLabel, sp, new Vector2(srcW, 22), Text, BtnFill, leftAlign: true))
         {
-            var labels = new string[ChatModel.Conditions.Length - 1];
-            for (int k = 1; k < ChatModel.Conditions.Length; k++) labels[k - 1] = ChatModel.Conditions[k].Label;
-            _picker.Open(sp + new Vector2(0, 24), labels, _testSource - 1, k => _testSource = k + 1, 260);
+            var labels = new string[ChatModel.Conditions.Length];
+            for (int k = 0; k < ChatModel.Conditions.Length; k++) labels[k] = ChatModel.Conditions[k].Label;
+            _picker.Open(sp + new Vector2(0, 24), labels, _testSource, k => _testSource = k, 260);
         }
         ImGuiNET.ImGui.SetItemTooltip("Where the test line came from (for rules with a When)");
         NextLine(p, 26);

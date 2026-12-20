@@ -137,6 +137,15 @@ internal static partial class Program
             Check(!AppSettingsStore.Load().EnableDxvk, "a settings file without the key loads as off");
         });
 
+        Scenario("launch targets: Show all is remembered", root, () =>
+        {
+            Check(!new AppSettings().LaunchTargetsShowAll, "LaunchTargetsShowAll is off by default (the short box)");
+            AppSettingsStore.Save(new AppSettings { LaunchTargetsShowAll = true });
+            Check(AppSettingsStore.Load().LaunchTargetsShowAll, "LaunchTargetsShowAll round-trips through appsettings.json");
+            File.WriteAllText(Main_, """{ "AcClientPath": "C:\\x\\acclient.exe" }""");
+            Check(!AppSettingsStore.Load().LaunchTargetsShowAll, "a settings file without the key loads as the short box");
+        });
+
         Scenario("dxvk fetch: a good archive is accepted", root, () =>
         {
             byte[] archive = GoodArchive();

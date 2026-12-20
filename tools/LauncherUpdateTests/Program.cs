@@ -61,6 +61,7 @@ internal static partial class Program
             await Run(nameof(TooNewPluginWithoutCoreApiSaysTheApi), TooNewPluginWithoutCoreApiSaysTheApi);
             await Run(nameof(TooNewUpdateIsHeldBack), TooNewUpdateIsHeldBack);
             await Run(nameof(TooNewCompanionWaits), TooNewCompanionWaits);
+            await Run(nameof(RenamedPluginTakesOldPlace), RenamedPluginTakesOldPlace);
             await Run(nameof(MinEngineApiAtOrBelowInstalledIsFine), MinEngineApiAtOrBelowInstalledIsFine);
             await RollbackTests();
         }
@@ -457,6 +458,44 @@ internal static partial class Program
         f.Upd.InstalledEngineApi = Installed + 1;
         var after = await f.Upd.CheckAsync(new[] { f.RynthAiPath, chat, nav });
         Check(after.Plugins.Single(p => p.Entry.Name == "RynthChat").State == RynthUpdater.PluginState.NeedsUpdate, "updated once RynthCore catches up");
+    }
+
+    /// <summary>EhRadar became RynthRadar (2026-12-19): the new one is installed and listed in the old one's place.</summary>
+    private static async Task RenamedPluginTakesOldPlace()
+    {
+        var f = Setup("renamed", extraPlugins: new[] { "RynthRadar" });
+        string eh = Path.Combine(f.Suite, "EhRadar", "RynthCore.Plugin.EhRadar.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(eh)!);
+        File.WriteAllBytes(eh, new byte[] { 1, 2, 3 });
+        var c = await f.Upd.CheckAsync(new[] { f.RynthAiPath, eh });
+        var rr = c.Companions.SingleOrDefault(x => x.Entry.Name == "RynthRadar");
+        Check(rr != null && rr.Replaces == eh && rr.Path == Path.Combine(f.Suite, "RynthRadar", FileOf("RynthRadar")),
+            "a listed EhRadar brings RynthRadar, beside it, to replace it: " + rr?.Path);
+        Check(!c.Available.Any(a => a.Entry.Name == "RynthRadar"), "and it isn't offered separately as well");
+        Check(c.Companions.Single(x => x.Entry.Name == "RynthLua").Replaces == null, "a split (RynthLua) replaces nothing");
+        var done = await f.Upd.InstallCompanionsAsync(c);
+        Check(done.Any(d => d.Entry.Name == "RynthRadar") && File.Exists(rr!.Path), "RynthRadar installed");
+
+        var paths = new List<string> { f.RynthAiPath, eh };
+        var disabled = new List<string> { eh };
+        Check(PluginListEdits.Replace(paths, disabled, eh, rr!.Path), "the list changes");
+        Check(paths.SequenceEqual(new[] { f.RynthAiPath, rr.Path }), "RynthRadar in the list, EhRadar out: " + string.Join(";", paths));
+        Check(disabled.SequenceEqual(new[] { rr.Path }), "unticked as EhRadar was");
+        Check(File.Exists(eh), "the old file is left on disk");
+        var again = await f.Upd.CheckAsync(paths);
+        Check(!again.Companions.Any(x => x.Entry.Name == "RynthRadar"), "done once");
+
+        // Both listed (the player added RynthRadar by hand): nothing to download, EhRadar still comes out.
+        var g = Setup("renamed-both", extraPlugins: new[] { "RynthRadar" });
+        string eh2 = Path.Combine(g.Suite, "EhRadar", "RynthCore.Plugin.EhRadar.dll"), rr2 = Path.Combine(g.Suite, "Mine", FileOf("RynthRadar"));
+        foreach (string file in new[] { eh2, rr2 }) { Directory.CreateDirectory(Path.GetDirectoryName(file)!); File.WriteAllBytes(file, new byte[] { 4 }); }
+        var both = await g.Upd.CheckAsync(new[] { g.RynthAiPath, eh2, rr2 });
+        var x2 = both.Companions.SingleOrDefault(x => x.Entry.Name == "RynthRadar");
+        Check(x2 != null && x2.Path == rr2 && x2.Replaces == eh2, "both listed: the player's RynthRadar stays, EhRadar is taken out");
+        var p2 = new List<string> { g.RynthAiPath, eh2, rr2 };
+        PluginListEdits.Replace(p2, new List<string>(), eh2, rr2);
+        Check(p2.SequenceEqual(new[] { g.RynthAiPath, rr2 }), "one radar left");
+        Check(!(await g.Upd.CheckAsync(new[] { g.RynthAiPath })).Companions.Any(x => x.Entry.Name == "RynthRadar"), "no EhRadar: no RynthRadar forced on anyone");
     }
 
     private static async Task TooNewCompanionWaits()

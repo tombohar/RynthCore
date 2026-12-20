@@ -72,6 +72,37 @@ namespace SettingsSaveTests
             JsonObject? sent4 = Sent(two);
             Check(sent4 != null && sent4.Count == 2 && sent4.ContainsKey("RestamTo") && sent4.ContainsKey("StartMacroOnLogin"), "two edits: those two");
 
+            // A toggle clicked before RynthAi's first snapshot reached the face's copy (2026-12-17).
+            MethodInfo applyEdit = commands.GetMethod("ApplyEdit", All)!;
+            var p = System.Linq.Expressions.Expression.Parameter(settingsType);
+            Delegate lootingOff = System.Linq.Expressions.Expression.Lambda(typeof(Action<>).MakeGenericType(settingsType),
+                System.Linq.Expressions.Expression.Assign(System.Linq.Expressions.Expression.Property(p, "EnableLooting"),
+                    System.Linq.Expressions.Expression.Constant(false)), p).Compile();
+            (bool Save, object Data) Apply(object data, object? snap)
+            {
+                var args = new[] { data, snap, lootingOff };
+                bool save = (bool)applyEdit.Invoke(null, args)!;
+                return (save, args[0]!);
+            }
+            bool Looting(object s) => (bool)settingsType.GetProperty("EnableLooting", All)!.GetValue(s)!;
+
+            object empty = Activator.CreateInstance(settingsType, nonPublic: true)!;
+            Set(empty, "EnableLooting", true);
+            var early = Apply(empty, null);
+            Check(!early.Save && ReferenceEquals(early.Data, empty) && Looting(empty),
+                "no snapshot yet: the edit ran on a throw-away copy, the face's copy is unchanged, nothing saved");
+
+            var first = Apply(empty, snapshot);
+            JsonObject? sent5 = Sent(first.Data);
+            Check(first.Save && !ReferenceEquals(first.Data, empty) && !Looting(first.Data) && Looting(snapshot),
+                "snapshot there but not taken yet: the copy is filled from it, then edited");
+            Check(sent5 != null && sent5.Count == 1 && sent5.ContainsKey("EnableLooting"),
+                "...and only the clicked field is sent (got " + sent5?.ToJsonString() + ")");
+
+            object held = Clone(snapshot);
+            var later = Apply(held, snapshot);
+            Check(later.Save && ReferenceEquals(later.Data, held) && !Looting(held), "a filled copy is edited in place");
+
             // Raycasting is on unless RynthAi says otherwise.
             object fresh = Activator.CreateInstance(settingsType, nonPublic: true)!;
             Check((bool)settingsType.GetProperty("EnableRaycasting", All)!.GetValue(fresh)! == true, "the engine's raycasting default is on");

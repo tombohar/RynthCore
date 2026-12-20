@@ -19,8 +19,27 @@ internal static class Program
         PolicyAlone();
         WindowModel();
         ItemSpells();
+        WeaponSpecials();
         Console.WriteLine($"{_checks} check(s), {_failed} failed.");
         return _failed == 0 ? 0 : 1;
+    }
+
+    // ── Salvage material, weapon imbues and slayer (the item tooltip) ──
+
+    private static void WeaponSpecials()
+    {
+        Check(WeaponSpecialsText.MaterialLine("Steel", "Salvage") == "Material: Steel", "salvage says its material");
+        Check(WeaponSpecialsText.MaterialLine("Steel", "Salvaged Steel") == null && WeaponSpecialsText.MaterialLine("", "Salvage") == null,
+            "no line when the name already says it, or there is no material");
+
+        const string desc = "Property Details:\n- Armor Rending: 12.5% Ignored\n- Fire Damage: +3% Dmg\n- Fire Rending: +176% Dmg\n- Crippling Blow: 2.5x Crit Dmg";
+        Check(WeaponSpecialsText.ImbueLine(0x0004 | 0x0200, desc) == "Imbues: Armor Rending 12.5%, Fire Rending +176%",
+            "imbue strengths from the description; a plain damage line isn't the rending");
+        Check(WeaponSpecialsText.ImbueLine(0x0002, desc) == "Imbues: Crippling Blow 2.5x", "crit damage as a multiplier");
+        Check(WeaponSpecialsText.ImbueLine(0x0001 | 0x0400, "") == "Imbues: Critical Strike, Melee Defense imbue", "no description: the names alone");
+        Check(WeaponSpecialsText.ImbueLine(0, desc) == null, "no imbue: no line");
+        Check(WeaponSpecialsText.SlayerLine("Undead", 0) == "Slayer: Undead", "slayer without a bonus");
+        Check(WeaponSpecialsText.SlayerLine("Undead", 1.5) == "Slayer: Undead (1.5x damage)", "slayer with the server's bonus");
     }
 
     // ── An item's spells vs the buffs cast on it (#rynth-issues 2026-12-01) ──

@@ -1227,18 +1227,28 @@ internal static partial class InventoryModel
     private static InventoryTooltip BuildTooltip(uint id, bool appraised, bool identifying)
     {
         _items.TryGetValue(id, out InventoryItem? item);
-        return BuildItemTooltip(id, item?.SpellId ?? 0, appraised, identifying);
+        return BuildItemTooltip(id, item, appraised, identifying);
     }
 
     /// <summary>
-    /// An item's extra tooltip lines (mana and spells from its appraisal, the spell it casts), for the
-    /// Inventory and the loot window. AC's main thread (it shares the spell buffer).
+    /// An item's extra tooltip lines (salvage's material; a weapon's imbues and slayer, mana and
+    /// spells from its appraisal; the spell it casts), for the Inventory and the loot window. AC's
+    /// main thread (it shares the spell buffer).
     /// </summary>
-    internal static InventoryTooltip BuildItemTooltip(uint id, uint itemSpellId, bool appraised, bool identifying)
+    internal static InventoryTooltip BuildItemTooltip(uint id, InventoryItem? item, bool appraised, bool identifying)
     {
         var lines = new List<string>(8);
+        uint itemSpellId = item?.SpellId ?? 0;
+        // Salvage bags share one client name; the material is in the object's description.
+        if (item is { Category: InventoryCategory.Salvage }
+            && UI.Data.WeaponSpecialsText.MaterialLine(InventoryAttributeFilter.MaterialName(item.MaterialType), item.Name) is { } material)
+            lines.Add(material);
+        int beforeSpells = lines.Count;
         if (appraised)
         {
+            if (item != null && (item.Type & UI.Data.WeaponSpecialsText.WeaponTypeMask) != 0)
+                AddWeaponSpecials(id, lines);
+            beforeSpells = lines.Count;
             bool hasCur = ClientObjectHooks.TryGetObjectIntProperty(id, StypeItemCurMana, out int cur);
             bool hasMax = ClientObjectHooks.TryGetObjectIntProperty(id, StypeItemMaxMana, out int max);
             if (hasMax && max > 0)
@@ -1252,7 +1262,8 @@ internal static partial class InventoryModel
                 lines.AddRange(RynthCore.Engine.UI.Data.ItemSpellText.Lines(_spellBuf, Math.Min(n, _spellBuf.Length), SpellName));
             }
         }
-        if (itemSpellId != 0 && (lines.Count == 0 || !appraised))
+        // "Casts X" stands in for an item whose appraisal gave no mana or spell lines.
+        if (itemSpellId != 0 && (!appraised || lines.Count == beforeSpells))
         {
             if (!PortalSpellTable.Ready) PortalSpellTable.EnsureLoadQueued();
             lines.Add("Casts " + SpellName(itemSpellId));
@@ -1261,6 +1272,10 @@ internal static partial class InventoryModel
         else if (!appraised) lines.Add("Not identified yet.");
         return new InventoryTooltip { Id = id, Lines = lines.ToArray(), Identifying = identifying };
     }
+
+    /// <summary>"Imbues: ..." and "Slayer: ..." for an identified weapon (InventoryModel.WeaponSpecials.cs,
+    /// in acclient only: RynthCore.HostUi doesn't compile it, and the call drops out there).</summary>
+    static partial void AddWeaponSpecials(uint id, List<string> lines);
 
     private static string SpellName(uint spellId)
     {

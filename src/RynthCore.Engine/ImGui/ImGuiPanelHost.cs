@@ -672,6 +672,13 @@ internal static class ImGuiPanelHost
     /// </summary>
     public static string? HoveredTitle { get; private set; }
 
+    /// <summary>
+    /// The last DrawAll: the panel under the cursor (HoveredTitle's) shows RynthChat's input line
+    /// (IImGuiPanel.ShowsChatTyping); its popups count as part of it. A click anywhere else ends
+    /// chat typing (EngineFrameController). AC thread.
+    /// </summary>
+    public static bool HoveredShowsChat { get; private set; }
+
     // ── Frame (AC thread) ──────────────────────────────────────────────
 
     /// <summary>
@@ -688,6 +695,7 @@ internal static class ImGuiPanelHost
         WheelWanted = false;
         UnderUiHovered = false;
         HoveredTitle = null;
+        HoveredShowsChat = false;
         float placeScale = PlacementScale();
         ApplyFaceChanges(placeScale);   // plugin windows taking over (or giving back) engine panels
         ApplyLayoutSwitch(placeScale);  // another character's panel layout (UI/PanelLayout)
@@ -952,7 +960,8 @@ internal static class ImGuiPanelHost
     {
         // Saved positions are in Avalonia logical units. Without the Avalonia overlay
         // (off, or the CoreCLR engine) the ImGui DPI scale is the same conversion.
-        float s = AvaloniaOverlay.IsRunning ? AvaloniaOverlay.InputScale : EngineFrameController.FontScale;
+        // The DPI scale, not the font scale: the interface text size grows what a window draws, not where it sits.
+        float s = AvaloniaOverlay.IsRunning ? AvaloniaOverlay.InputScale : EngineFrameController.DpiScale;
         return s > 0f ? s : 1f;
     }
 
@@ -1387,7 +1396,10 @@ internal static class ImGuiPanelHost
         // Which panel is under the cursor (ItemDragBridge names it when it keeps a drop from AC).
         if (!clickThrough && HoveredTitle == null
             && ImGuiNET.ImGui.IsWindowHovered(ImGuiHoveredFlags.ChildWindows | ImGuiHoveredFlags.AllowWhenBlockedByActiveItem))
+        {
             HoveredTitle = underUi ? entry.Title + " (under AC's UI)" : entry.Title;
+            try { HoveredShowsChat = entry.Instance?.ShowsChatTyping ?? false; } catch { HoveredShowsChat = false; }
+        }
         if (underUi)
         {
             UnderUiLayer.AddWindowList(ImGuiNET.ImGui.GetWindowDrawList());

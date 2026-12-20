@@ -20,7 +20,11 @@
 // Bump the trailing number whenever the layout table or config changes.
 RYNTH_EXPORT const char* RynthImGui_BuildTag(void)
 {
+#ifdef RYNTH_TEXTEDIT
     return "rynth-cimgui 1.91.6dock ImTextureID=void* soft-assert layout-1 textedit-264bee4";
+#else
+    return "rynth-cimgui 1.91.6dock ImTextureID=void* soft-assert layout-1 no-textedit";
+#endif
 }
 
 // ---- Layout table ------------------------------------------------------------

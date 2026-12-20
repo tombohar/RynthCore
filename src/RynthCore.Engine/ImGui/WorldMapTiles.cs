@@ -117,6 +117,7 @@ internal static class WorldMapTiles
         public int LastUsed;
         public bool Pending;
         public int Failures, RetryAt;     // a tile that didn't load is asked for again at frame RetryAt, three times at most
+        public long ReadyMs;              // when its texture was made, for the fade-in
     }
 
     private static readonly Dictionary<int, Tile> Tiles = new(MaxTexturesDxt + 8);
@@ -177,6 +178,20 @@ internal static class WorldMapTiles
         t.LastUsed = _frame;
         texture = t.Ptr;
         return true;
+    }
+
+    /// <summary>How long a tile takes to fade in after it arrives, over the coarser one already under it.</summary>
+    public const int FadeInMs = 180;
+
+    /// <summary>A loaded tile's opacity: from 0 as it arrives to 1 after <see cref="FadeInMs"/>. AC's render thread.</summary>
+    public static float FadeOf(int level, int col, int row)
+    {
+        Header? h = _header;
+        if (h == null || (uint)level >= (uint)h.Levels.Length) return 1f;
+        Level l = h.Levels[level];
+        if ((uint)col >= (uint)l.Cols || (uint)row >= (uint)l.Rows) return 1f;
+        if (!Tiles.TryGetValue(l.First + row * l.Cols + col, out Tile? t) || t.Ptr == IntPtr.Zero) return 1f;
+        return Math.Clamp((Environment.TickCount64 - t.ReadyMs) / (float)FadeInMs, 0f, 1f);
     }
 
     private static void Enqueue(Header h, int index)
@@ -270,7 +285,7 @@ internal static class WorldMapTiles
                 try { ptr = _header?.Dxt == true ? DX9Backend.CreateTextureDxt1(device, TileSize, TileSize, r.Rgba) : DX9Backend.CreateTextureRgba(device, TileSize, TileSize, r.Rgba); } catch { }
                 made++;
             }
-            if (ptr != IntPtr.Zero) { t.Ptr = ptr; LiveTextures++; }
+            if (ptr != IntPtr.Zero) { t.Ptr = ptr; t.ReadyMs = Environment.TickCount64; LiveTextures++; }
             else { t.Failures++; t.RetryAt = _frame + 300; }  // an empty slot: retried in ~5 s, dropped when it ages out
         }
         if (Tiles.Count > MaxTextures) Evict();

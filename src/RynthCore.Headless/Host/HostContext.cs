@@ -27,7 +27,7 @@ public sealed partial class HostContext
     /// <summary>The context of the plugin call in progress (or the last one created).</summary>
     public static HostContext? Current => _current ?? _fallback;
 
-    public ClientSession Session { get; }
+    public GameSession Session { get; }
     public WorldState World => Session.World;
     public GeometryWalk? Geometry { get; }
     public SpellTable? Spells { get; }
@@ -35,10 +35,25 @@ public sealed partial class HostContext
     public string AccountName { get; }
     public Action<string> LogSink { get; set; } = _ => { };
 
+    /// <summary>
+    /// Opens, closes or toggles a plugin window by its title (SetPanelOpen: mode 1, 0, 2, -1 to ask); returns 1 open / 0 closed
+    /// afterwards, -1 for no such window. Set by the panels (Adapter/RemoteUi) when a client has them; null otherwise.
+    /// </summary>
+    public Func<string, int, int>? PanelOpen { get; set; }
+
+    /// <summary>
+    /// The engine's own /rc commands a client's panels can answer (opening a panel); returns the reply for chat
+    /// ("" for none), or null when it isn't one of them. Set by the panels (Adapter/RemoteUi); null otherwise.
+    /// </summary>
+    public Func<string, string?>? EngineCommand { get; set; }
+
     /// <summary>Milliseconds on the session's clock (same clock the session uses).</summary>
     public long NowMs => Environment.TickCount64;
 
-    public HostContext(ClientSession session, string accountName, GeometryWalk? geometry, SpellTable? spells)
+    /// <summary>The client's AC folder (its dats: icons), when this host can read it.</summary>
+    public string? DatFolder { get; init; }
+
+    public HostContext(GameSession session, string accountName, GeometryWalk? geometry, SpellTable? spells)
     {
         Session = session;
         AccountName = accountName;
@@ -74,7 +89,14 @@ public sealed partial class HostContext
         InitObjects();
         InitPlayer();
         InitActions();
+        InitTrade();
+        InitVendor();
+        InitSalvagePanel();
     }
+
+    partial void InitTrade();         // HostContext.Trade.cs
+    partial void InitVendor();        // HostContext.Vendor.cs
+    partial void InitSalvagePanel();  // HostContext.Salvage.cs
 
     // ── strings handed to plugins ───────────────────────────────────────────
 

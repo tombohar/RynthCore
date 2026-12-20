@@ -49,15 +49,67 @@ internal static unsafe class DeviceResetHook
     private static volatile bool _exclusiveRefused;
     // AC's last good Reset left the device in exclusive full screen (not the borderless fallback).
     private static volatile bool _exclusiveNow;
+    // The device's own swap chain read exclusive full screen at the last ObserveDevice.
+    private static volatile bool _exclusiveRead;
+    private static long _nextObserveMs;
+    private static int _observeLogs;
 
     /// <summary>
-    /// True while AC's device is in exclusive full screen, as its last successful Reset left it (the
-    /// world-entry Reset, and again after each alt-tab back). False for windowed or borderless, and before
-    /// the first Reset this hook saw. Any thread. The web panel reads it: a window over an exclusive full
-    /// screen game takes the foreground, and Windows minimises the game (report R-20261205-041513-c60e).
+    /// True while AC's device is in exclusive full screen: as its last successful Reset left it (the
+    /// world-entry Reset, and again after each alt-tab back), or as the device itself reads
+    /// (ObserveDevice), which covers a Reset this hook never saw. False for windowed or borderless. Any
+    /// thread. The web panel reads it: a window over an exclusive full screen game takes the foreground,
+    /// and Windows minimises the game (report R-20261205-041513-c60e). With Decal the Reset slot is
+    /// Inject.dll's and is never hooked, so before the device read this stayed false and the panel still
+    /// dropped Decal players to the desktop (report R-20261218-015750-f3db).
     /// </summary>
-    public static bool ExclusiveFullscreen => _exclusiveNow;
+    public static bool ExclusiveFullscreen => _exclusiveNow || _exclusiveRead;
     private static int _borderlessResets;
+
+    /// <summary>
+    /// Reads whether the device is in exclusive full screen from its implicit swap chain's present
+    /// parameters (Windowed == 0). AC's main thread only (EndScene), at most twice a second. Never throws.
+    /// </summary>
+    public static void ObserveDevice(IntPtr device)
+    {
+        if (device == IntPtr.Zero) return;
+        long now = Environment.TickCount64;
+        if (now < _nextObserveMs) return;
+        _nextObserveMs = now + 500;
+
+        IntPtr swapChain = IntPtr.Zero;
+        try
+        {
+            IntPtr deviceVt = Marshal.ReadIntPtr(device);
+            var getSwapChain = (delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)
+                Marshal.ReadIntPtr(deviceVt, DeviceVTableIndex.GetSwapChain * IntPtr.Size);
+            if (getSwapChain(device, 0, &swapChain) < 0 || swapChain == IntPtr.Zero) return;
+
+            IntPtr chainVt = Marshal.ReadIntPtr(swapChain);
+            // IDirect3DSwapChain9::GetPresentParameters, slot 9 (after GetDevice).
+            var getPresent = (delegate* unmanaged[Stdcall]<IntPtr, int*, int>)Marshal.ReadIntPtr(chainVt, 9 * IntPtr.Size);
+            int* pp = stackalloc int[FullscreenFallbackPolicy.ParamCount];
+            if (getPresent(swapChain, pp) < 0) return;
+
+            bool exclusive = FullscreenFallbackPolicy.AsksExclusive(new ReadOnlySpan<int>(pp, FullscreenFallbackPolicy.ParamCount));
+            if (exclusive != _exclusiveRead && Interlocked.Increment(ref _observeLogs) <= 20)
+                RynthLog.D3D9($"DeviceResetHook: the device reads {(exclusive ? "exclusive full screen" : "windowed")} (Reset hook {(_installed ? "in" : "not in")}).");
+            _exclusiveRead = exclusive;
+        }
+        catch { }
+        finally
+        {
+            if (swapChain != IntPtr.Zero)
+            {
+                try
+                {
+                    var release = (delegate* unmanaged[Stdcall]<IntPtr, uint>)Marshal.ReadIntPtr(Marshal.ReadIntPtr(swapChain), 2 * IntPtr.Size);
+                    release(swapChain);
+                }
+                catch { }
+            }
+        }
+    }
 
     /// <summary>
     /// Looks for AC's device from InitWorker on (it exists from the login screens) and installs the

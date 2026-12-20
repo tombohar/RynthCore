@@ -1081,8 +1081,11 @@ internal static class InventorySettingsStore
     /// <summary>The attribute filter's rules (InventoryAttributeFilter.Serialize); "" = none.</summary>
     public static string AttrFilter { get; private set; } = string.Empty;
 
-    private static string FilePath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RynthCore", "inventory_settings.txt");
+    /// <summary>Another folder for inventory_settings.txt (rynth-host keeps its own copy); null in the engine.</summary>
+    internal static string? FolderOverride;
+
+    private static string FilePath => Path.Combine(FolderOverride ?? Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RynthCore"), "inventory_settings.txt");
 
     public static void Load()
     {

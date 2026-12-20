@@ -308,7 +308,7 @@ if ($SkipTests) {
 # engine checks at load and what the launcher's EngineBlocker holds updates by. This used to force
 # -p:RynthPluginMinEngineApi=88 on every plugin, a constant that offered plugins calling v89 SDK
 # members to API-88 cores (structural audit 2026-10-21, F5 / #7).
-$suitePlugins = "RynthChat", "RynthTracker", "RynthNav", "RynthVision", "RynthLua", "RynthOracle", "RynthInventory", "RynthSort", "RynthNet", "RynthDefective"
+$suitePlugins = "RynthChat", "RynthTracker", "RynthNav", "RynthVision", "RynthLua", "RynthOracle", "RynthInventory", "RynthSort", "RynthNet", "RynthDefective", "RynthRadar"
 # Server plugins (the RynthServers repository since 2026-10-21; ServerPack is SilentKelpie's): one per
 # game server, each loaded by the engine only for its own server. They go in the feed only, so the
 # launcher offers each one on its Server plugins tab for the player to install; not in
@@ -356,7 +356,7 @@ if (-not $NativeAotPlugins) {
 }
 
 Step "Building the installer ($Version)"
-$installerArgs = @{ Version = $Version; RynthSuiteRoot = $RynthSuiteRoot; NavDataDir = $NavDataDir }
+$installerArgs = @{ Version = $Version; RynthSuiteRoot = $RynthSuiteRoot; RynthServersRoot = $RynthServersRoot; NavDataDir = $NavDataDir }
 if (-not $NativeAotPlugins) {
     $installerArgs.PluginSharedDir = $sharedDir
     $installerArgs.RynthAiDll = "$rel\build\RynthAi\RynthCore.Plugin.RynthAi.dll"
@@ -380,6 +380,16 @@ foreach ($f in "Headless\rynth-headless.dll", "Headless\plugins\RynthAi\RynthCor
     if ($fv -ne $Version) { throw "The installer's $f is version $fv, not $Version (stale build?) - not publishing." }
 }
 Write-Host "  headless client in the installer: rynth-headless and the x64 RynthAi, both $Version"
+# RynthHost too (experimental, docs/HOST.md): rynth-host with its own x64 runtime and the suite's x64 plugins,
+# for other game clients (Mattekar). Like the headless client's, its plugins come with the core installer only.
+foreach ($f in "RynthHost\rynth-host.exe", "RynthHost\plugins\RynthAi\RynthCore.Plugin.RynthAi.dll", "RynthHost\plugins\RynthNav\RynthCore.Plugin.RynthNav.dll") {
+    if (-not (Test-Path (Join-Path $ScriptDir "staging\app\$f"))) { throw "The installer was built without $f - not publishing." }
+}
+foreach ($f in "RynthHost\rynth-host.dll", "RynthHost\plugins\RynthNav\RynthCore.Plugin.RynthNav.dll") {
+    $fv = (Get-Item (Join-Path $ScriptDir "staging\app\$f")).VersionInfo.FileVersion
+    if ($fv -ne $Version) { throw "The installer's $f is version $fv, not $Version (stale build?) - not publishing." }
+}
+Write-Host "  RynthHost in the installer: rynth-host and its plugins, $Version"
 Copy-Item (Join-Path $ScriptDir "Output\RynthCore-Setup.exe") "$rel\RynthCore-Setup.exe"
 # The Route Editor (beta) as one file: a website download, not part of the launchers' feed.
 $routeEditor = Join-Path $ScriptDir "Output\RynthRouteEditor-beta.exe"
@@ -423,6 +433,7 @@ Extract this zip into C:\Games - it creates:
   C:\Games\RynthSuite\RynthNav\      RynthNav plugin
   C:\Games\RynthSuite\RynthTracker\  RynthTracker plugin
   C:\Games\RynthSuite\RynthVision\   RynthVision plugin
+  C:\Games\RynthSuite\RynthRadar\    RynthRadar plugin (a round radar that is also the map; was EhRadar)
   C:\Games\RynthSuite\RynthLua\      RynthLua plugin (Lua scripting; was part of RynthAi)
   C:\Games\RynthSuite\RynthOracle\   RynthOracle plugin (quests, character, titles; based on Oracle of Dereth by Advis Eveldan)
   C:\Games\RynthSuite\RynthInventory\ RynthInventory plugin (search every character's items)
@@ -568,6 +579,7 @@ $pluginDescriptions = @{
     RynthThreads   = "DreamWeave only: records Fragment Press results and works out what each component brings."
     RynthNet       = "Links your characters on this PC: broadcast commands (/ub bc), shared vitals and the Characters panel."
     RynthDefective = "A shortcut bar with AC's own keys, buttons for AC's panels and the Selection, in place of the retail toolbar."
+    RynthRadar     = "A round radar that is also the map: monsters, players, doors and portals, dungeon floors, day/night and a gold arrow to coordinates you post."
 }
 # Plugin manifests (embedded in each DLL by the SDK's build targets): each plugin's minEngineApi
 # goes into its feed entry, and the core entry says its engine's API ("engineApi"), so launchers

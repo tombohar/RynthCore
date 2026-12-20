@@ -236,6 +236,35 @@ internal static unsafe class ImGuiPopOuts
             RynthLog.UI($"ImGuiPopOuts: {title}: no game window to create the pop-out from.");
     }
 
+    /// <summary>
+    /// The UI scale changed (the interface text size, UI/InterfaceTextSize): every pop-out's own context gets
+    /// the base style at the new scale (each was made at the scale of its day), and its native drag band
+    /// (the title bar's height and the buttons' width, in px) grows or shrinks with it. The window's own size
+    /// is the player's. Call with the main context current. AC thread.
+    /// </summary>
+    public static void OnUiScaleChanged(float oldScale, float newScale)
+    {
+        if (oldScale <= 0f || newScale <= 0f || oldScale == newScale || Pops.Count == 0) return;
+        IntPtr main = ImGuiNET.ImGui.GetCurrentContext();
+        float ratio = newScale / oldScale;
+        foreach (PopOut pop in Pops.Values)
+        {
+            pop.CaptionHeight = (int)MathF.Round(pop.CaptionHeight * ratio);
+            pop.CaptionRightInset = (int)MathF.Round(pop.CaptionRightInset * ratio);
+            if (pop.Window != null)
+            {
+                pop.Window.CaptionHeight = pop.CaptionHeight;
+                pop.Window.CaptionRightInset = pop.CaptionRightInset;
+            }
+            pop.HotFrames = Math.Max(pop.HotFrames, HotFramesAfterInput);   // redraw at the new size
+            if (pop.Context == IntPtr.Zero) continue;
+            ImGuiNET.ImGui.SetCurrentContext(pop.Context);
+            try { RynthTheme.Apply(ImGuiNET.ImGui.GetStyle(), newScale); }
+            finally { ImGuiNET.ImGui.SetCurrentContext(main); }
+            pop.ThemeApplied = 0;   // Apply reset the colours too: RefreshStyle re-reads the theme
+        }
+    }
+
     private static void CreateWindow(PopOut pop)
     {
         if (!Pops.TryGetValue(pop.Title, out PopOut? live) || live != pop || pop.Window != null) return;

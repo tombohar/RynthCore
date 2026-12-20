@@ -148,6 +148,7 @@ namespace EngineSettingsTests
                     case "uicost-on": EngineSettings.UiCostLog = true; break;
                     case "uicost-off": EngineSettings.UiCostLog = false; break;
                     case "uicost-ms": EngineSettings.UiCostThresholdMs = int.Parse(args[1]); break;
+                    case "textsize": EngineSettings.InterfaceTextSize = int.Parse(args[1]); break;
                     case "autoid":
                         if (!RynthCore.Engine.Compatibility.AutoIdPolicy.TryParseMode(args[1], out var aim)) throw new ArgumentException(args[1]);
                         EngineSettings.AutoIdMode = aim;
@@ -431,6 +432,8 @@ namespace EngineSettingsTests
                 (new[] { "hold-minutes", "90" },         "HoldReloadInWorldMaxMinutes", "90"),
                 (new[] { "uicost-off" },                 "UiCostLog",                   "false"),
                 (new[] { "uicost-ms", "120" },           "UiCostThresholdMs",           "120"),
+                (new[] { "textsize", "150" },            "InterfaceTextSize",           "150"),
+                (new[] { "textsize", "80" },             "InterfaceTextSize",           "75"),    // between steps: the nearest one
                 (new[] { "ilt-add", "Frosthaven" },      "IltServerNames",              null),
                 (new[] { "autoid", "all" },              "AutoIdMode",                  "\"All\""),
                 (new[] { "tgate-off" },                  "TransitionGate",              "false"),

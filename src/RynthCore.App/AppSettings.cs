@@ -30,6 +30,10 @@ internal sealed class AppSettings
     public bool AutoInjectAfterLaunch { get; set; } = true;
     public bool WatchForAcStart { get; set; }
     public bool InjectAllRunningClients { get; set; }
+
+    /// The launcher's Launch Targets box shows every target instead of scrolling inside a short box
+    /// ("Show all"; a 2026-12-18 ask from a player with 15+ targets across many servers). Off by default.
+    public bool LaunchTargetsShowAll { get; set; }
     public string LoggingLevel { get; set; } = "Info";
     public int LaunchStaggerMs { get; set; } = 250;
     public int CrashRelaunchLimitInWindow { get; set; } = 3;

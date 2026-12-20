@@ -321,7 +321,7 @@ internal static partial class Program
         var enqueue = new Regex(@"AcMainThreadQueue\.(Enqueue\w+)\(");
         var gate = new Regex(@"AcMainThreadQueue\.MustQueue\(teardown: (true|false|!enabled)\)");
         string[] teardownTrue = { "EnqueueStopCompletely", "EnqueueStopMovement", "EnqueueCancelAttack", "EnqueueCloseContainer" };
-        string[] toggles = { "EnqueueSetAutoRun", "EnqueueSetMotion" };
+        string[] toggles = { "EnqueueSetAutoRun", "EnqueueSetMotion", "EnqueueSetMotionSpeed" };
         int sites = 0, bad = 0;
         foreach (string f in files)
         {
@@ -347,7 +347,7 @@ internal static partial class Program
             }
         }
         // 45 in PR #8, + SalvageDirect (v82, ClientHelperHooks) + RemoveClientObject (v83, DeleteObjectHooks).
-        Check(sites == 47, $"47 gated mutator call sites found (got {sites})");
+        Check(sites == 48, $"48 gated mutator call sites found (got {sites})");
         Check(bad == 0, $"every one opens with AcMainThreadQueue.MustQueue(teardown: ...) and the right teardown value ({bad} wrong)");
     }
 

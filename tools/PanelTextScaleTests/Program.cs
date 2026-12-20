@@ -36,6 +36,8 @@ namespace PanelTextScaleTests
             ("ChromeClamps", null, ChromeClamps),
             ("RoundTripWrite", null, RoundTripWrite),
             ("RoundTripRead", null, RoundTripRead),
+            ("InterfaceTextSizeSteps", null, InterfaceTextSizeSteps),
+            ("InterfaceTextSizeStacks", null, InterfaceTextSizeStacks),
         };
 
         private static int Main(string[] args)
@@ -100,6 +102,47 @@ namespace PanelTextScaleTests
 
         // Sizing one window with per-panel off rewrites every other row to the All
         // Panels size; the toolbar's row is not a panel and must keep its own.
+        // The global interface text size (UI/InterfaceTextSize): 75-200%, 100% = today's look.
+        private static void InterfaceTextSizeSteps()
+        {
+            Eq(InterfaceTextSize.DefaultPercent, 100, "the default is 100%");
+            Eq(InterfaceTextSize.Percents[0], 75, "the smallest is 75%");
+            Eq(InterfaceTextSize.Percents[^1], 200, "the biggest is 200%");
+            Eq(InterfaceTextSize.Names.Length, InterfaceTextSize.Percents.Length, "a label for every step");
+            Eq(InterfaceTextSize.Names[InterfaceTextSize.ToIndex(100)], "100%", "the default step is labelled 100%");
+            for (int i = 1; i < InterfaceTextSize.Percents.Length; i++)
+                Check(InterfaceTextSize.Percents[i] > InterfaceTextSize.Percents[i - 1], "the steps rise");
+            foreach (int p in InterfaceTextSize.Percents)
+            {
+                Eq(InterfaceTextSize.Clamp(p), p, $"{p}% is a step");
+                Eq(InterfaceTextSize.FromIndex(InterfaceTextSize.ToIndex(p)), p, $"{p}% round-trips through the picker");
+            }
+            Eq(InterfaceTextSize.Clamp(80), 75, "80 snaps to 75");
+            Eq(InterfaceTextSize.Clamp(104), 100, "104 snaps to 100");
+            Eq(InterfaceTextSize.Clamp(1000), 200, "far above clamps to 200");
+            Eq(InterfaceTextSize.Clamp(10), 75, "far below clamps to 75");
+            Eq(InterfaceTextSize.Clamp(0), 100, "0 (nothing saved) is the default");
+            Eq(InterfaceTextSize.Clamp(-5), 100, "a negative is the default");
+            Eq(InterfaceTextSize.FromIndex(-3), 75, "a picker index below 0 is the smallest");
+            Eq(InterfaceTextSize.FromIndex(99), 200, "a picker index past the end is the biggest");
+        }
+
+        // The UI scale is the DPI scale times the percentage, so the default changes nothing and the
+        // per-panel steps (PanelTextScale) multiply on top of whatever it is.
+        private static void InterfaceTextSizeStacks()
+        {
+            Check(InterfaceTextSize.Effective(1f, 100) == 1f, "100% at 100% DPI is the old scale, exactly");
+            Check(InterfaceTextSize.Effective(1.5f, 100) == 1.5f, "100% leaves a 150% DPI scale as it was");
+            Check(Math.Abs(InterfaceTextSize.Effective(1f, 150) - 1.5f) < 1e-6f, "150% at 100% DPI is 1.5");
+            Check(Math.Abs(InterfaceTextSize.Effective(1.25f, 200) - 2.5f) < 1e-6f, "200% on a 125% DPI screen is 2.5");
+            Check(Math.Abs(InterfaceTextSize.Effective(2f, 75) - 1.5f) < 1e-6f, "75% on a 200% DPI screen is 1.5");
+            Check(InterfaceTextSize.Effective(0f, 100) == 1f, "no DPI scale reads as 1");
+            // A panel's own step multiplies the result (what the font bake and the draw scale do with it).
+            float panel = PanelTextScale.Factor(5);   // 150%
+            Check(Math.Abs(InterfaceTextSize.Effective(1f, 150) * panel - 2.25f) < 1e-5f, "interface 150% x a 150% panel = 2.25");
+            Check(Math.Abs(InterfaceTextSize.Effective(1f, 100) * PanelTextScale.Factor(0) - 1f) < 1e-6f, "both at normal: 1");
+        }
+
         private static void ChromeSurvivesSetForWindow()
         {
             PanelTextScale.SetForWindow("Radar", 4);

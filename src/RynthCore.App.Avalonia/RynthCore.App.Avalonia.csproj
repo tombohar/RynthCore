@@ -72,6 +72,9 @@
     <Compile Include="..\RynthCore.App\AppSettingsStore.cs" Link="Shared\AppSettingsStore.cs" />
     <Compile Include="..\RynthCore.App\DecalAccountModes.cs" Link="Shared\DecalAccountModes.cs" />
     <Compile Include="..\RynthCore.App\HeadlessAccountModes.cs" Link="Shared\HeadlessAccountModes.cs" />
+    <Compile Include="..\RynthCore.App\MattekarAccountModes.cs" Link="Shared\MattekarAccountModes.cs" />
+    <Compile Include="..\RynthCore.App\PlainClientAccountModes.cs" Link="Shared\PlainClientAccountModes.cs" />
+    <Compile Include="..\RynthCore.App\MattekarLaunch.cs" Link="Shared\MattekarLaunch.cs" />
     <Compile Include="..\RynthCore.App\HeadlessLaunch.cs" Link="Shared\HeadlessLaunch.cs" />
     <Compile Include="..\RynthCore.App\HeadlessMonitor.cs" Link="Shared\HeadlessMonitor.cs" />
     <Compile Include="..\RynthCore.App\PluginDefinition.cs" Link="Shared\PluginDefinition.cs" />

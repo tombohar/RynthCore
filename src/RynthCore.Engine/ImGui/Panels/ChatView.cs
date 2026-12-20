@@ -661,7 +661,8 @@ internal sealed class ChatView
         if (!overJump)   // over the jump button: the click is the button's
         {
             HoverLink(basePos, tsW, n, out ChatCoord? hoveredLink);
-            HandleSelection(font, basePos, tsW, textW, wrapW, scrollY, viewH, n, hoveredLink);
+            string? hoveredTell = hoveredLink == null ? HoverTell(font, basePos, tsW, textW, n) : null;
+            HandleSelection(font, basePos, tsW, textW, wrapW, scrollY, viewH, n, hoveredLink, hoveredTell);
             HandleLineMenu(basePos, wrapW, n);
         }
 
@@ -988,8 +989,35 @@ internal sealed class ChatView
         }
     }
 
+    /// <summary>
+    /// The name under the mouse that a click starts a /tell to (ChatTellTarget), with the hand cursor
+    /// and a tooltip; null when the mouse isn't on the name itself, or RynthChat isn't taking typing.
+    /// </summary>
+    private string? HoverTell(ImFontPtr font, Vector2 basePos, float tsW, float textW, int n)
+    {
+        if (n == 0 || _selDragging || !Compatibility.ChatHooks.RynthChatOwnsChat || !ImGuiNET.ImGui.IsWindowHovered()) return null;
+        Vector2 mouse = ImGuiNET.ImGui.GetMousePos();
+        float contentY = mouse.Y - basePos.Y;
+        if (contentY < 0 || contentY >= _tops[n]) return null;
+        int i = FirstAtOrBelow(contentY, n);
+        ChatLine line = _vis[i];
+        string text = Shown(line);
+        if (!ChatTellTarget.TryFind(text, line.Sender, out string name, out int start, out int length)) return null;
+        LineRows rows = RowsOf(font, i, textW);
+        int r = (int)((contentY - _tops[i]) / font.FontSize);
+        if (r < 0 || r >= rows.Starts.Count) return null;
+        // The part of the name on this row (a long one can wrap).
+        int from = Math.Max(start, rows.Starts[r]), to = Math.Min(start + length, rows.Ends[r]);
+        if (from >= to) return null;
+        float x = mouse.X - (basePos.X + 3 + tsW);
+        if (x < XOf(font, text, rows.Starts[r], from) || x >= XOf(font, text, rows.Starts[r], to)) return null;
+        ImGuiNET.ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        SafeImGui.SetTooltip("Click to tell " + name);
+        return name;
+    }
+
     private void HandleSelection(ImFontPtr font, Vector2 basePos, float tsW, float textW, float wrapW, float scrollY, float viewH, int n,
-        ChatCoord? hoveredLink = null)
+        ChatCoord? hoveredLink = null, string? hoveredTell = null)
     {
         if (n == 0) { ClearSelection(); return; }
         Vector2 mouse = ImGuiNET.ImGui.GetMousePos();
@@ -1008,6 +1036,7 @@ internal sealed class ChatView
             _selMoved = false;
             _selDown = mouse;
             _downLink = hoveredLink;   // a click (no drag) on it acts on release
+            _downTell = hoveredTell;
             return;
         }
 
@@ -1023,12 +1052,14 @@ internal sealed class ChatView
         if (ImGuiNET.ImGui.IsMouseDown(ImGuiMouseButton.Left)) return;
         _selDragging = false;
         // A drag copies what it went across; a plain click just clears, or follows a
-        // coordinate link it was pressed on.
+        // coordinate link or a name it was pressed on.
         if (!_selMoved || !HasSelection)
         {
             ChatCoord? link = _selMoved ? null : _downLink;
+            string? tell = _selMoved ? null : _downTell;
             ClearSelection();
             if (link is { } c) ClickLink(c);
+            else if (tell != null) ChatModel.StartTell(tell);
             return;
         }
         _selectionOwner = this;
@@ -1297,11 +1328,15 @@ internal sealed class ChatView
         _selAnchorChar = _selEndChar = 0;
         _selDragging = _selMoved = false;
         _downLink = null;
+        _downTell = null;
         if (_selectionOwner == this) _selectionOwner = null;
     }
 
     /// <summary>The coordinate link the left button went down on (acted on if it comes up without a drag).</summary>
     private ChatCoord? _downLink;
+
+    /// <summary>The name the left button went down on (the same rule).</summary>
+    private string? _downTell;
 
     // ── Rules from a line ────────────────────────────────────────────────
 
