@@ -6,7 +6,9 @@
 //  Pause step at 0, 0) are left out.
 //
 //  While it is on (the toolbar button; World Map only) the map stops following you:
-//    - click empty map (no drag): a point at the end of the route;
+//    - click empty map (no drag): a point after the selected one, else at the end of the route;
+//    - click a point (no drag): select it, a second click lets go. The Nav panel shows and sets the same
+//      selection (RynthAi keeps it); a step picked there is brought to the middle of the map;
 //    - drag a point: move it (one move on release; Esc or right-click cancels);
 //    - right-click a point: delete it ("Undo delete" on the map puts it back);
 //    - drag empty map: pans as always; the wheel zooms.
@@ -44,6 +46,8 @@ internal sealed partial class WorldMapView
     private NavPayload? _aiSentFrom;       // the route an edit was sent from: its point numbers are stale until the next one
     private long _aiSentUntil;
     private (Vector2 Min, Vector2 Max)? _aiUndoRect;
+    private long _aiPickSeen = -1;         // the Nav panel's last pick (-1: none looked at since Edit route came on)
+    private int _aiSelectedSeen = -1;
 
     /// <summary>Edit route mode (the toolbar button): the map holds still while it is on.</summary>
     public bool EditAiRoute
@@ -53,7 +57,7 @@ internal sealed partial class WorldMapView
         {
             if (_editAiRoute == value) return;
             _editAiRoute = value;
-            _aiDrag = -1; _aiDragMoved = false; _aiPress = false; _aiPendingIdx = -1; _aiSentFrom = null; _aiUndoRect = null;
+            _aiDrag = -1; _aiDragMoved = false; _aiPress = false; _aiPendingIdx = -1; _aiSentFrom = null; _aiUndoRect = null; _aiPickSeen = -1;
             _aiPts.Clear();
             if (value) Follow = false;
         }
@@ -80,6 +84,7 @@ internal sealed partial class WorldMapView
         NavPayload? nav = AiNav;
         if (!AiRouteStale) _aiPendingIdx = -1;
         if (nav == null || nav.Points.Count == 0) return;
+        ShowNavPick(nav);
 
         var pos = new Vector2[nav.Points.Count];
         var have = new bool[nav.Points.Count];
@@ -121,6 +126,7 @@ internal sealed partial class WorldMapView
             if (!have[i]) continue;
             bool active = i == nav.ActiveNavIndex;
             uint fill = i == _aiDrag ? AiDragCol : active ? AiActiveCol : AiRouteCol;
+            if (i == nav.EditSelectedIndex) dl.AddCircle(pos[i], r + 5f, AiDragCol, 20, 2f);
             dl.AddCircleFilled(pos[i], r + 2f, AiRouteHalo, 16);
             dl.AddCircleFilled(pos[i], active ? r + 1f : r, fill, 16);
             string label = i.ToString(CultureInfo.InvariantCulture);
@@ -130,7 +136,23 @@ internal sealed partial class WorldMapView
         }
     }
 
-    /// <summary>Over the map while editing: why it can't be edited, or the Undo button after a delete.</summary>
+    /// <summary>
+    /// A step picked in the Nav panel comes to the middle of the map. One selected on the map, or the step an add
+    /// selects, doesn't: the map would move away under the next click.
+    /// </summary>
+    private void ShowNavPick(NavPayload nav)
+    {
+        int at = nav.EditSelectedIndex;
+        bool picked = _aiPickSeen >= 0 && nav.EditPick != _aiPickSeen && at != _aiSelectedSeen;
+        _aiPickSeen = nav.EditPick;
+        _aiSelectedSeen = at;
+        if (!picked || at < 0 || at >= nav.Points.Count || !OnMap(nav.Points[at])) return;
+        Follow = false;
+        _ccx = CellOf(nav.Points[at].EW);
+        _ccy = CellOf(nav.Points[at].NS);
+    }
+
+    /// <summary>Over the map while editing: why it can't be edited, where new points go, and Undo after a delete.</summary>
     private void DrawAiRouteBar(ImDrawListPtr dl, Vector2 canvasMin, Vector2 canvasMax)
     {
         _aiUndoRect = null;
@@ -138,6 +160,9 @@ internal sealed partial class WorldMapView
         var at = new Vector2((canvasMin.X + canvasMax.X) * 0.5f, canvasMax.Y - 46);
         if (nav == null) { DrawCentred(dl, at, "Waiting for the route from RynthAi..."); return; }
         if (nav.MapEdit < 1) { DrawCentred(dl, at, "Editing the route here needs a newer RynthAi."); return; }
+        if (nav.EditSelectedIndex >= 0 && nav.EditAddMode != 0)
+            DrawCentred(dl, at - new Vector2(0, 28), "New points go " + (nav.EditAddMode == 1 ? "before " : "after ")
+                + nav.EditSelectedIndex.ToString(CultureInfo.InvariantCulture) + ". Click it to let go: they go at the end.");
         if (nav.UndoCount <= 0) return;
 
         string text = nav.UndoCount == 1 ? "Undo delete" : "Undo delete (" + nav.UndoCount.ToString(CultureInfo.InvariantCulture) + " points)";
@@ -195,6 +220,8 @@ internal sealed partial class WorldMapView
                 _aiPendingIdx = _aiDrag; _aiPendingAt = mouse;
                 SendAiEdit(nav, new NavCmd { Cmd = "movePointTo", Index = _aiDrag, NS = DegreesOf(cy), EW = DegreesOf(cx), Z = nav.Points[_aiDrag].Z });
             }
+            else if (!_aiDragMoved && hovered && _aiDrag < nav.Points.Count)
+                NavCommands.Send(new NavCmd { Cmd = "selectEditPoint", Index = _aiDrag == nav.EditSelectedIndex ? -1 : _aiDrag, AddMode = 2 });
             _aiDrag = -1; _aiDragMoved = false;
             return true;
         }
@@ -225,7 +252,7 @@ internal sealed partial class WorldMapView
                 _aiPress = false;
                 if (!_aiPressMoved && hovered)
                 {
-                    AddAiPoint(nav, mouse);   // appends, so a route still on its way doesn't matter
+                    AddAiPoint(nav, mouse);   // RynthAi knows where it goes, so a route still on its way doesn't matter
                     _pressing = false;   // no context menu for this click
                     return true;
                 }
@@ -246,7 +273,7 @@ internal sealed partial class WorldMapView
             double d = (p.NS - ns) * (p.NS - ns) + (p.EW - ew) * (p.EW - ew);
             if (d < best) { best = d; z = p.Z; }
         }
-        SendAiEdit(nav, new NavCmd { Cmd = "addPointAt", NS = ns, EW = ew, Z = z, AddMode = 0, InsertAt = -1 });
+        SendAiEdit(nav, new NavCmd { Cmd = "addPointAt", NS = ns, EW = ew, Z = z, UseEditSelection = true });   // no selection, or an older RynthAi: at the end
     }
 
     private void DeleteAiPoint(int index)

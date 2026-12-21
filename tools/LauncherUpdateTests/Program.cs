@@ -35,6 +35,7 @@ internal static partial class Program
         _ = Task.Run(() => Serve(http));
         try
         {
+            await Run(nameof(SignatureTests), () => { SignatureTests.Run(Check); return Task.CompletedTask; });
             await Run(nameof(AvailableIsFeedMinusInstalled), AvailableIsFeedMinusInstalled);
             await Run(nameof(PluginNamesAndServerSplit), () => { PluginNamesAndServerSplit(); return Task.CompletedTask; });
             await Run(nameof(OnlyRynthLuaIsAutomatic), OnlyRynthLuaIsAutomatic);

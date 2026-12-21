@@ -18,7 +18,7 @@
 //  Current is the snapper of the client whose frame is drawing (set in BeginFrame,
 //  cleared in EndFrame); the panel host, the plugin windows, the bar and the plugins'
 //  PanelDragWithLastItem use it. Links last as long as the client's connection; nothing
-//  is saved (rynth-host keeps no window places yet).
+//  is saved but where each window sits (RemoteWindows, window-places.txt).
 //
 //  rynth-host's plugin thread only.
 // ============================================================================

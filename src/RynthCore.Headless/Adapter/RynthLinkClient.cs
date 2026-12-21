@@ -31,7 +31,10 @@ public static class Frames
     // client to Rynth
     public const byte Hello = 0x01, ServerMessage = 0x02, Pose = 0x03, ServerTime = 0x04, Command = 0x05,
         OwnAction = 0x06, Selection = 0x07, UiView = 0x08, UiInput = 0x09,
-        ReplayBegin = 0x0A, ReplayEnd = 0x0B, ActionResult = 0x0C, Camera = 0x0D;
+        ReplayBegin = 0x0A, ReplayEnd = 0x0B, ActionResult = 0x0C, Camera = 0x0D,
+        // Mattekar's coordinate_click (not in the 12-13 spec): a click on coordinates in its chat, f64 north (south < 0)
+        // then f64 east (west < 0), little-endian. Seen 2026-12-18: 43.0N 66.9W = 0x0F, 43.0, -66.9.
+        CoordinateClick = 0x0F;
 
     // Rynth to client
     public const byte HelloAck = 0x81, SendAction = 0x82, Print = 0x83, SendActionTracked = 0x84,
@@ -420,6 +423,15 @@ public sealed class LinkClient : IDisposable
             BinaryPrimitives.WriteSingleLittleEndian(b.Slice(4 + 4 * i), values[i]);
         b[Frames.PoseLength - 1] = onGround ? (byte)1 : (byte)0;
         _link.Send(Frames.Pose, b);
+    }
+
+    /// <summary>The player clicked coordinates in the client's chat: north (south below 0) and east (west below 0).</summary>
+    public void CoordinateClick(double north, double east)
+    {
+        Span<byte> b = stackalloc byte[16];
+        BinaryPrimitives.WriteDoubleLittleEndian(b, north);
+        BinaryPrimitives.WriteDoubleLittleEndian(b[8..], east);
+        _link.Send(Frames.CoordinateClick, b);
     }
 
     public void ServerTime(double time)

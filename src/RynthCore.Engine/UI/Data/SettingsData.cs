@@ -133,6 +133,15 @@ internal sealed class RynthAiSettings
     public int HealOthersAt { get; set; } = 50;
     public int RestamOthersAt { get; set; } = 10;
     public int InfuseOthersAt { get; set; } = 10;
+    // Heal Others (2026-12-14): the switch, the range and Infuse's own-mana floor. Null = a RynthAi without
+    // Heal Others: its rows stay hidden and nothing is sent back.
+    public bool? HealOthersOn { get; set; }
+    public int? HealOthersRange { get; set; }
+    public int? InfuseOthersMinOwnMana { get; set; }
+    // Top off others (2026-12-18): null = a RynthAi without them, rows hidden.
+    public int? HealOthersTo { get; set; }
+    public int? RestamOthersTo { get; set; }
+    public int? InfuseOthersTo { get; set; }
     // Kits, potions and safety stops
     public bool UsePotions { get; set; } = true;
     public bool UseBuffItems { get; set; } = true;

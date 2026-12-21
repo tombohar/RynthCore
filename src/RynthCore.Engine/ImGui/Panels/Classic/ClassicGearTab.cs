@@ -48,7 +48,8 @@ internal sealed class ClassicGearTab : IClassicTab
     private void TakeSnapshot()
     {
         var snap = UiSources.Items.Current;
-        if (snap == null || snap.Version == _seenVersion || snap.Version <= _savedAtVersion) return;
+        if (snap == null) { _seenVersion = -1; return; }   // RynthAi gone or reloaded: this face's list is no longer its list
+        if (snap.Version == _seenVersion || snap.Version <= _savedAtVersion) return;
         _seenVersion = snap.Version;
         _data = snap.Value.ParseCopy();
         _missing.Clear();
@@ -57,6 +58,7 @@ internal sealed class ClassicGearTab : IClassicTab
 
     private void Save()
     {
+        if (_seenVersion < 0) return;   // no list from RynthAi yet (or RynthAi reloaded): saving would send an empty or old one
         _savedAtVersion = UiSources.Items.Current?.Version ?? _savedAtVersion;
         ItemsCommands.SetJson(ItemsCommands.Serialize(_data));
     }

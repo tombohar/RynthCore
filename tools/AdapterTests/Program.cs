@@ -36,6 +36,7 @@ internal static class Program
         Directory.CreateDirectory(Dir);
         Environment.SetEnvironmentVariable("RYNTHSUITE_DIR", Dir);
         Environment.SetEnvironmentVariable("RYNTHCORE_DIR", Dir);
+        WindowPlaces.PlacesFile = Path.Combine(Dir, "window-places.txt");   // not this PC's own
         try
         {
             Run("framing", Framing);
@@ -46,6 +47,7 @@ internal static class Program
             Run("the player's plugin switch", PluginSwitch);
             Run("server plugins by world name, and the switch file", ServerPluginsAndSwitchFile);
             Run("windows snap together (HostSnap)", WindowsSnap);
+            Run("windows keep their place (WindowPlaces)", WindowsKeepTheirPlace);
             Run("the host's Items, Monsters, Skills, Inventory, Item Count, Item Tool and Spell Bar windows", HostWindows);
             if (File.Exists(CapturePath))
             {
@@ -499,6 +501,71 @@ internal static class Program
         }
     }
 
+    /// <summary>Each window's corner and gap: over a smaller screen and back, while it takes its size, and between starts.</summary>
+    private static void WindowsKeepTheirPlace()
+    {
+        Vector2 big = new(1920, 1080), small = new(640, 480), size = new(300, 200);
+        T.Eq(WindowPlaces.Of(new(1560, 30), size, big), "tr,60,30", "top right: the gap to that corner");
+        T.Check(WindowPlaces.At("tr,60,30", size, new(1280, 720), out Vector2 there) && there == new Vector2(920, 30), "the same gap on another screen");
+        T.Check(!WindowPlaces.At("tl,900,30", size, small, out _), "a spot off the screen doesn't fit");
+        T.Check(!WindowPlaces.At("nonsense", size, big, out _) && !WindowPlaces.At("tl,a,b", size, big, out _), "a line that isn't a place is none");
+
+        File.Delete(WindowPlaces.PlacesFile);
+        var places = new WindowPlaces();
+        long now = 10_000;
+        // One frame of window "w": where it is told to go, else where it was (kept inside the screen, as ImGui does).
+        Vector2 Frame(WindowPlaces p, string key, Vector2 screen, Vector2 pos, Vector2 s, bool down = false)
+        {
+            now += 50;
+            p.BeginFrame(screen);
+            if (p.Put(key, s, down, now, out Vector2 at)) pos = at;
+            pos = Vector2.Clamp(pos, Vector2.Zero, Vector2.Max(Vector2.Zero, screen - s));
+            p.Note(key, pos, s, down, now);
+            p.SaveIfDue(now);
+            return pos;
+        }
+        Vector2 Frames(WindowPlaces p, string key, Vector2 screen, Vector2 pos, Vector2 s, int n)
+        {
+            for (int i = 0; i < n; i++) pos = Frame(p, key, screen, pos, s);
+            return pos;
+        }
+
+        Vector2 w = Frames(places, "w", big, new(100, 100), size, 100);
+        T.Eq(w, new Vector2(100, 100), "a window with no place stays where it opened");
+        w = Frame(places, "w", big, new(900, 700), size, down: true);   // dragged there
+        w = Frames(places, "w", big, w, size, 100);
+        w = Frames(places, "w", small, w, size, 40);
+        T.Check(w.X <= 340 && w.Y <= 280, "a small screen squeezes it in");
+        w = Frames(places, "w", big, w, size, 5);
+        T.Eq(w, new Vector2(900, 700), "and it is back where it was when the screen grows");
+
+        // Moved by the player on a screen too small for its place: that is its place now.
+        w = Frames(places, "w", small, w, size, 40);
+        w = Frame(places, "w", small, new(20, 30), size, down: true);
+        w = Frames(places, "w", small, w, size, 100);
+        T.Eq(File.ReadAllLines(WindowPlaces.PlacesFile).Single(l => l.StartsWith("w=")), "w=tl,20,30", "dragged while squeezed: saved");
+
+        // Opens small and grows to its content: the gap to the right and the bottom is kept, start after start.
+        Vector2 opens = new(200, 50), full = new(400, 300), last = default;
+        File.WriteAllText(WindowPlaces.PlacesFile, "grows=br,40,60\n");
+        for (int start = 0; start < 3; start++)
+        {
+            var again = new WindowPlaces();
+            last = Frame(again, "grows", big, new(0, 0), opens);
+            last = Frames(again, "grows", big, last, full, 120);
+        }
+        T.Eq(last, big - full - new Vector2(40, 60), "it sits at the same gap after three starts");
+        T.Eq(File.ReadAllText(WindowPlaces.PlacesFile).Trim(), "grows=br,40,60", "and its place hasn't drifted");
+
+        // Two clients: each saves what it moved and keeps the other's.
+        var one = new WindowPlaces();
+        var two = new WindowPlaces();
+        Frames(one, "a", big, new(10, 10), size, 120);
+        Frames(two, "b", big, new(20, 20), size, 120);
+        T.Eq(string.Join(" ", File.ReadAllLines(WindowPlaces.PlacesFile)), "a=tl,10,10 b=tl,20,20 grows=br,40,60", "two clients share the file");
+        File.Delete(WindowPlaces.PlacesFile);
+    }
+
     /// <summary>A server plugin starts on its own world ('*' patterns, no case); the switch file keeps "+" names apart.</summary>
     private static void ServerPluginsAndSwitchFile()
     {
@@ -765,6 +832,16 @@ internal static class Program
             T.Check(Math.Abs(session.ServerTimeNow - 5000) < 5, $"server time ({session.ServerTimeNow:F1})");
 
             Say(link, client, "/ra ping", $"pong {Me:X8}", Tick);
+
+            // Coordinates clicked in the client's chat point the radar's arrow; nothing goes to the server.
+            int sentBefore = client.Actions.Count;
+            link.CoordinateClick(43.0, -66.9);
+            T.Check(Until(() => client.Printed.Contains("arrow 43.0N 66.9W"), Tick), "a coordinate click reaches the plugins as /radar arrow");
+            link.CoordinateClick(double.NaN, 5);
+            link.CoordinateClick(5, 1000);
+            for (int i = 0; i < 20; i++) Tick();
+            T.Eq(client.Printed.Count(x => x.StartsWith("arrow ")), 1, "one that isn't on the map is left out");
+            T.Eq(client.Actions.Count, sentBefore, "and the server hears nothing");
 
             // The player reads these on screen, so none of a list may be dropped.
             Say(link, client, "/ra list", "list three", Tick);

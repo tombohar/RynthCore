@@ -227,7 +227,7 @@ internal sealed class WorldMapFace : IImGuiPanel
                 border: editing ? Amber : 0))
             _view.EditAiRoute = !editing;
         SafeImGui.SetItemTooltip(editing
-            ? "Editing RynthAi's nav route: click to add a point at the end, drag a point to move it, right-click a point to delete it.\nDrag empty map to pan. Click here to stop."
+            ? "Editing RynthAi's nav route: click to add a point (after the selected one, else at the end), click a point to select it, drag it to move it, right-click a point to delete it.\nDrag empty map to pan. Click here to stop."
             : "Plan RynthAi's nav route on the map: click to add points, drag them, right-click to delete.\nIt is the route RynthAi walks.");
         x += 76;
 

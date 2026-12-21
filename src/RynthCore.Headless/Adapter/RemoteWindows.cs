@@ -11,8 +11,8 @@
 //  title bar or background; "fitHeight" follows the height the plugin asks for; "edgeToEdge" has no
 //  padding; a window that failed is asked again every 5 s; a window that belongs to one game server
 //  ("server") shows only for a client whose world name is one the manifests list for that server (the
-//  engine also goes by the connect host, which this host doesn't know). What it leaves out: pop-outs,
-//  saved places and sizes, text-size steps.
+//  engine also goes by the connect host, which this host doesn't know). Where each window sits is kept
+//  (WindowPlaces). What it leaves out: pop-outs, saved sizes, text-size steps.
 //  An engine face can stand in for a window of the same title (HostDashboard.StandsIn: the engine's
 //  RynthAi face, which draws the Classic look, while the dashboard's look is Classic): the window isn't
 //  drawn, its bar button opens and closes the face, and whichever was open hands its open state to the
@@ -54,6 +54,7 @@ internal sealed class RemoteWindows
     // _asFace: the windows an engine face stands in for now (HostDashboard.StandsIn).
     private readonly HashSet<string> _open = new(), _seen = new(), _asFace = new();
     private readonly Dictionary<string, Shown> _state = new();
+    private readonly WindowPlaces _places = new();
     private long _nextManifestMs;
     private bool _barFolded;   // the bar's fold caret, for this run
 
@@ -97,6 +98,7 @@ internal sealed class RemoteWindows
     /// <summary>One frame: the plugins' manifests now and then, the button bar, and every window that is open.</summary>
     public void Draw(Vector2 display, float scale, long nowMs)
     {
+        _places.BeginFrame(display);
         if (nowMs >= _nextManifestMs)
         {
             _nextManifestMs = nowMs + ManifestEveryMs;
@@ -107,6 +109,7 @@ internal sealed class RemoteWindows
         foreach (Hosted h in _windows.ToList())
             if (Listed(h) && _open.Contains(h.Key) && !_asFace.Contains(h.Key))
                 DrawWindow(h, display, scale, nowMs);
+        _places.SaveIfDue(nowMs);
     }
 
     /// <summary>
@@ -231,11 +234,15 @@ internal sealed class RemoteWindows
         bool fit = d.FitHeight && st.WantHeight > 0f;
         if (fit) height = st.WantHeight + st.Extra;
 
-        // Where it first appears: its corner when it names one, else cascaded from the top left.
+        // Where it first appears: where it was last time (window-places.txt), else its corner when it names one, else
+        // cascaded from the top left. Put back where it was whenever the screen changes size, if it fits there.
         Vector2 size = new(width, height);
         RynthCore.HostUi.HostSnap? snap = RynthCore.HostUi.HostSnap.Current;
-        // Snapped to another window: where that one is now; else where it first appears.
-        if (snap != null && st.LastSize.X > 0 && snap.TryFollow(d.Title, st.LastSize, out Vector2 follow)
+        bool mouseDown = ImGui.IsMouseDown(ImGuiMouseButton.Left);
+        if (_places.Put(h.Key, size, mouseDown, nowMs, out Vector2 at))
+            ImGui.SetNextWindowPos(at, ImGuiCond.Always);
+        else if (snap != null && st.LastSize.X > 0   // snapped to another window: where that one is now
+            && snap.TryFollow(d.Title, st.LastSize, out Vector2 follow)
             && Vector2.DistanceSquared(follow, st.LastPos) > 0.25f)
             ImGui.SetNextWindowPos(follow, ImGuiCond.Always);
         else
@@ -261,6 +268,7 @@ internal sealed class RemoteWindows
         if (!padded) ImGui.PopStyleVar();
         try
         {
+            _places.Note(h.Key, ImGui.GetWindowPos(), ImGui.GetWindowSize(), mouseDown, nowMs);
             if (visible && !d.Frameless) TitleTextSize(d.Title, scale);
             if (visible && !d.Frameless) TitleDrag(d.Title, st, display, snap);
             if (visible) Body(h, st, nowMs);

@@ -90,6 +90,7 @@ public static unsafe class TestPlugin
     public static void OnChatBarEnter(IntPtr text, int* eat)
     {
         string[] words = (Marshal.PtrToStringUni(text) ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (_ready && words is ["/radar", "arrow", ..]) { _host.WriteToChat("arrow " + string.Join(' ', words.Skip(2)), 0); *eat = 1; return; }
         if (!_ready || words.Length < 2 || words[0] != "/ra") return;
         *eat = 1;
         uint Hex(int i) => i < words.Length ? uint.Parse(words[i], NumberStyles.HexNumber, CultureInfo.InvariantCulture) : 0;

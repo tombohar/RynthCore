@@ -895,8 +895,34 @@ internal static class SettingsSchema
                 "Use a healing kit only when its chance to work is at least this %,\nworked out like the server does: Healing skill + the kit's bonus vs. what's missing.\nBelow it, the spell is cast instead. 0 = always use kits. Starts at 70."),
             Int("Stamina Kit Min Success %", s => s.StaminaKitMinSuccessPct, (s, v) => s.StaminaKitMinSuccessPct = v, 0, 100, 1,
                 "The same for stamina kits: use one only when its chance to work is at least this %\n(Healing skill + the kit's bonus vs. the stamina missing). Below it Revitalize Self\nor a stamina potion goes instead. 0 = always use stamina kits. Starts at 70."),
-            // The three Helper sliders (Heal / Re-stam / Infuse Others) are left out until RynthAi acts on them; their
-            // fields stay in the payload (HealOthersAt, RestamOthersAt, InfuseOthersAt).
+            // Heal Others (2026-12-14): RynthAi acts on the three Helper lines once the switch is on. Shown only
+            // for a RynthAi that sends the switch (an older one only stored the lines).
+            Spacer(),
+            Section("Heal Others - fellowship members (%)", when: s => s.HealOthersOn.HasValue),
+            Bool("Heal Others", s => s.HealOthersOn ?? false, (s, v) => s.HealOthersOn = v,
+                "Heal, re-stam and infuse fellowship members with Heal Other, Revitalize Other and\nInfuse Mana Other when they drop under the lines below. Your own vitals come first.\nAlso /ra healothers [on|off|status]. Starts off.",
+                when: s => s.HealOthersOn.HasValue),
+            Int("Heal Others At", s => s.HealOthersAt, (s, v) => s.HealOthersAt = v, 0, 100, 1,
+                "A member's health under this %: Heal Other. 0 = never.", when: s => s.HealOthersOn.HasValue),
+            Int("Re-stam Others At", s => s.RestamOthersAt, (s, v) => s.RestamOthersAt = v, 0, 100, 1,
+                "A member's stamina under this %: Revitalize Other. 0 = never.", when: s => s.HealOthersOn.HasValue),
+            Int("Infuse Others At", s => s.InfuseOthersAt, (s, v) => s.InfuseOthersAt = v, 0, 100, 1,
+                "A member's mana under this %: Infuse Mana Other. 0 = never.", when: s => s.HealOthersOn.HasValue),
+            Int("Infuse Only Over Own Mana", s => s.InfuseOthersMinOwnMana ?? 50, (s, v) => s.InfuseOthersMinOwnMana = v, 0, 100, 1,
+                "Infuse Mana Other gives away a quarter of your mana: only while yours is over this %. Starts at 50.",
+                when: s => s.InfuseOthersMinOwnMana.HasValue),
+            Int("Heal Others Range (m)", s => s.HealOthersRange ?? 30, (s, v) => s.HealOthersRange = v, 1, 200, 1,
+                "A member further than this, or out of sight, is left alone. Starts at 30.",
+                when: s => s.HealOthersRange.HasValue),
+            Int("Heal Others Top Off To", s => s.HealOthersTo ?? 0, (s, v) => s.HealOthersTo = v, 0, 100, 1,
+                "Once a member dipped under Heal Others At, keep healing until their health reaches this %.\n0, or not above Heal Others At = off (one heal per dip).",
+                when: s => s.HealOthersTo.HasValue),
+            Int("Re-stam Others Top Off To", s => s.RestamOthersTo ?? 0, (s, v) => s.RestamOthersTo = v, 0, 100, 1,
+                "The same for Revitalize Other: until their stamina reaches this %. 0 = off.",
+                when: s => s.RestamOthersTo.HasValue),
+            Int("Infuse Others Top Off To", s => s.InfuseOthersTo ?? 0, (s, v) => s.InfuseOthersTo = v, 0, 100, 1,
+                "The same for Infuse Mana Other: until their mana reaches this %. 0 = off.",
+                when: s => s.InfuseOthersTo.HasValue),
         }),
 
         // Melee Combat until 2026-11-11 (it held the missile settings too): every weapon setting, targeting and pets.

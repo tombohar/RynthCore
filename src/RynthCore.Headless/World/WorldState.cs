@@ -114,12 +114,15 @@ public sealed class WorldState
                 o ??= new WorldObject(d.Id);
                 o.Apply(d, now);
                 _objects[d.Id] = o;
+                _aside.Remove(d.Id);
                 if (d.Id == Player.Id) break;
                 if (isNew) ObjectCreated?.Invoke(o); else ObjectUpdated?.Invoke(o);
                 break;
 
             case Opcode.ObjectDelete:
-                if (WorldMessages.TryU32(b, out uint del) && _objects.Remove(del))
+                if (!WorldMessages.TryU32(b, out uint del)) break;
+                _aside.Remove(del);
+                if (_objects.Remove(del))
                 {
                     Player.RemoveFromPack(del);
                     Player.Equipped.Remove(del);
@@ -136,7 +139,7 @@ public sealed class WorldState
                 break;
 
             case WorldOpcode.UpdatePosition:
-                if (WorldMessages.TryUpdatePosition(b, out PositionUpdate pu) && _objects.TryGetValue(pu.Id, out WorldObject? po))
+                if (WorldMessages.TryUpdatePosition(b, out PositionUpdate pu) && (Get(pu.Id) ?? BringBack(pu.Id, pu.Position)) is { } po)
                 {
                     // Our own position: the server echoes what we reported (already behind us
                     // while we walk). Take it only when it is a teleport or a correction (the
@@ -155,11 +158,12 @@ public sealed class WorldState
                     po.ForcePositionSeq = pu.ForcePositionSeq;
                     po.UpdatedMs = now;
                     if (!mine) ObjectMoved?.Invoke(pu.Id);
+                    else if (_arriving && correction) Arrived(now);
                 }
                 break;
 
             case WorldOpcode.UpdateMotion:
-                if (WorldMessages.TryUpdateMotion(b, out MotionUpdate mu) && _objects.TryGetValue(mu.Id, out WorldObject? mo))
+                if (WorldMessages.TryUpdateMotion(b, out MotionUpdate mu) && (Get(mu.Id) ?? BringBack(mu.Id, null)) is { } mo)
                 {
                     mo.Stance = mu.Stance;
                     mo.ServerControlSeq = mu.ServerControlSeq;
@@ -192,8 +196,9 @@ public sealed class WorldState
 
             case WorldOpcode.PickupEvent:
                 // The object left the 3D world (picked up by someone).
-                if (WorldMessages.TryU32(b, out uint picked) && _objects.TryGetValue(picked, out WorldObject? pk))
-                    pk.Position = null;
+                if (!WorldMessages.TryU32(b, out uint picked)) break;
+                _aside.Remove(picked);
+                if (_objects.TryGetValue(picked, out WorldObject? pk)) pk.Position = null;
                 break;
 
             case WorldOpcode.ParentEvent:
@@ -548,12 +553,69 @@ public sealed class WorldState
         uint me = Player.Id;
         if (me == 0) return;
         var keep = new HashSet<uint>(Inventory().Select(o => o.Id)) { me };
+        long now = _now();
+        _near.Clear();
         foreach (uint id in _objects.Keys.Where(id => !keep.Contains(id)).ToList())
         {
+            if (_objects[id].Described)
+            {
+                _aside[id] = (_objects[id], now);
+                if (IsHere(_objects[id].Position)) _near.Add(id);
+            }
             _objects.Remove(id);
             ObjectDeleted?.Invoke(id);
         }
+        if (_aside.Count > AsideMax)
+            foreach (uint id in _aside.OrderBy(a => a.Value.At).Take(_aside.Count - AsideMax).Select(a => a.Key).ToList()) _aside.Remove(id);
+        _arriving = true;
         OpenContainer = 0;
+    }
+
+    /// <summary>
+    /// What a teleport dropped. The server counts an object as known to the client for 25 s after it left
+    /// sight and sends no CreateObject when the client sees it again in that time, only its moves. So a fellow who went
+    /// through the same portal stayed without a name or a position for good (2026-12-17: follow the leader said "out of
+    /// range"). Such an object comes back from here, name and all, when the server mentions it where the player is now.
+    /// What was left behind stays gone (no ghosts), though the server still reports its moves for those 25 s.
+    /// A short teleport (a death with the lifestone nearby) never takes its surroundings out of the server's sight: they
+    /// are back at once (<see cref="_near"/>). 2026-12-20: monsters standing still by the lifestone were unknown for the
+    /// next ten minutes, also while they attacked. No time limit: the server only reports what it counts as known.
+    /// </summary>
+    private readonly Dictionary<uint, (WorldObject Object, long At)> _aside = new();
+    private readonly HashSet<uint> _near = new();   // of those, around the player when the teleport came
+    private const long StillKnownMs = 25_000;
+    private const int AsideMax = 5_000;
+    private bool _arriving;   // teleported, the new position not heard yet
+
+    /// <summary>An object a teleport dropped, back if it is where the player is; null = not one, or left behind.</summary>
+    private WorldObject? BringBack(uint id, WorldPosition? at)
+    {
+        if (!_aside.TryGetValue(id, out var a)) return null;
+        if (at != null) { a.Object.Position = at; a.Object.UpdatedMs = _now(); }
+        if (_arriving || !IsHere(a.Object.Position)) return null;
+        _aside.Remove(id);
+        _objects[id] = a.Object;
+        ObjectCreated?.Invoke(a.Object);
+        return a.Object;
+    }
+
+    /// <summary>The player's new position is in: what was in sight and still is comes back, and whoever went ahead (their last move was to here, just now).</summary>
+    private void Arrived(long now)
+    {
+        _arriving = false;
+        foreach (uint id in _aside.Where(a => _near.Contains(a.Key) || now - a.Value.Object.UpdatedMs <= StillKnownMs).Select(a => a.Key).ToList())
+            BringBack(id, null);
+        _near.Clear();
+    }
+
+    /// <summary>In the player's landblock, or the next one outdoors (two dungeons side by side on the map are not near).</summary>
+    private bool IsHere(WorldPosition? at)
+    {
+        if (at is not { } p || PlayerObject?.Position is not { } me) return false;
+        if (p.Landblock == me.Landblock) return true;
+        if ((p.Cell & 0xFFFF) >= 0x100 && (me.Cell & 0xFFFF) >= 0x100) return false;
+        return Math.Abs((int)(p.Cell >> 24) - (int)(me.Cell >> 24)) <= 1
+            && Math.Abs((int)((p.Cell >> 16) & 0xFF) - (int)((me.Cell >> 16) & 0xFF)) <= 1;
     }
 
     /// <summary>

@@ -401,15 +401,51 @@ internal sealed class AdapterConnection : IDisposable
             case Frames.UiInput:
                 _ui?.Input(body);
                 break;
+            case Frames.CoordinateClick when body.Length >= 16:
+                ClickCoordinates(BitConverter.ToDouble(body, 0), BitConverter.ToDouble(body, 8));
+                break;
             case Frames.Camera:
                 if (!Context.SetCamera(body)) Log("a CAMERA that can't be used (malformed, or a size out of range)");
                 break;
             default:
                 if (type == Frames.Pose && Session.State != SessionState.InWorld && _lostSince < 0) _lostSince = _server.NowMs;
                 if (_replaying) _replayFrames++;
+                if (type is not (Frames.ServerMessage or Frames.Pose or Frames.ServerTime or Frames.OwnAction or Frames.ActionResult))
+                    LogUnknownFrame(type, body);
                 Session.Receive(type, body);
                 break;
         }
+    }
+
+    /// <summary>
+    /// Coordinates clicked in the client's chat (capability coordinate_click): the plugins get them as
+    /// "/radar arrow 43.0N 66.9W", which points the radar's gold arrow there (2026-12-18).
+    /// A plugin that doesn't know the line ignores it; nothing goes to the server.
+    /// </summary>
+    private void ClickCoordinates(double north, double east)
+    {
+        if (double.IsNaN(north) || double.IsNaN(east) || Math.Abs(north) > 102 || Math.Abs(east) > 102) return;
+        string text = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"{Math.Abs(north):0.0#}{(north < 0 ? 'S' : 'N')} {Math.Abs(east):0.0#}{(east < 0 ? 'W' : 'E')}");
+        Log($"coordinates clicked: {text}");
+        if (!_replaying) _bridge?.Tick();
+        if (Session?.State == SessionState.InWorld) _plugins?.ChatBarEnter("/radar arrow " + text);
+    }
+
+    private readonly Dictionary<byte, int> _unknownFrames = new();
+
+    /// <summary>
+    /// A frame type this host doesn't handle, logged (the first 20 of each type): its length and first 16 bytes, no text,
+    /// as the log is what a player sends with a report. The client may send something the spec doesn't list yet
+    /// (2026-12-18: Mattekar's coordinate_click, a click on coordinates in its chat, vanished without a trace).
+    /// </summary>
+    private void LogUnknownFrame(byte type, byte[] body)
+    {
+        _unknownFrames.TryGetValue(type, out int seen);
+        if (seen >= 20) return;
+        _unknownFrames[type] = seen + 1;
+        int n = Math.Min(body.Length, 16);
+        Log($"unknown frame 0x{type:X2} ({body.Length} bytes): {BitConverter.ToString(body, 0, n).Replace("-", " ")}{(body.Length > n ? " ..." : "")}");
     }
 
     /// <summary>

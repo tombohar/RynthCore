@@ -410,7 +410,7 @@ namespace SettingsLayoutTests
             {
                 "Misc//Auto Cram",                                              // the same switch as Inventory > Packs > Enable Autocram
                 "Display/Text Size (in-game panels)/Damage",                    // the Damage panel's row, labelled Monsters since 2026-12-04
-                "Recharge/Helper Settings (%) — NOT WIRED YET/Heal Others",    // inert sliders: hidden until they do something
+                "Recharge/Helper Settings (%) — NOT WIRED YET/Heal Others",    // the old sliders: Heal Others section since 2026-12-14
                 "Recharge/Helper Settings (%) — NOT WIRED YET/Re-stam Others",
                 "Recharge/Helper Settings (%) — NOT WIRED YET/Infuse Others",
             };
@@ -424,6 +424,8 @@ namespace SettingsLayoutTests
                     if (key == "Misc//Auto Cram") Check(now != null && RowOf(now) is { } r && Label(r) == "Enable Autocram", $"{key} -> Enable Autocram (got {now})");
                     else if (key == "Display/Text Size (in-game panels)/Damage")
                         Check(now == "Interface/Text Size (in-game panels)/Monsters", $"{key} -> the Monsters (Damage panel) text size row (got {now})");
+                    else if (key.EndsWith("/Heal Others", StringComparison.Ordinal))
+                        Check(now == "Recharge/Heal Others - fellowship members (%)/Heal Others", $"{key} -> the Heal Others switch (got {now})");
                     else Check(now == null, $"{key}: its row is gone, so the pin leads nowhere (got {now})");
                     continue;
                 }
@@ -502,7 +504,9 @@ namespace SettingsLayoutTests
             })
                 Check(Where(label) == key, $"{label} is at {key} (got {Where(label) ?? "nothing"})");
             Check(Where("Auto Cram") == null, "the duplicate Auto Cram row is gone (Inventory > Packs > Enable Autocram stays)");
-            Check(Where("Heal Others") == null, "the inert Helper sliders are hidden");
+            foreach (string label in new[] { "Heal Others", "Heal Others At", "Re-stam Others At", "Infuse Others At", "Infuse Only Over Own Mana", "Heal Others Range (m)",
+                                             "Heal Others Top Off To", "Re-stam Others Top Off To", "Infuse Others Top Off To" })
+                Check(Where(label) == "Recharge/Heal Others - fellowship members (%)/" + label, $"{label} is in the Heal Others section (got {Where(label) ?? "nothing"})");
         }
 
         // The Settings dropdown search (SettingsRows.ComboMatch / FirstComboMatch).
