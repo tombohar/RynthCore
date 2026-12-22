@@ -181,6 +181,8 @@ internal static class HostIcons
     {
         string? path = HostBridge.PortalDat();
         if (path == null) return null;
+        // The engine's spell table (spell names in the Inventory's tooltips) looks beside the program, where this isn't.
+        Engine.ImGuiBackend.Hud.PortalSpellTable.DatPath = path;
         if (_dat != null && string.Equals(path, _datPath, StringComparison.OrdinalIgnoreCase)) return _dat;
         long now = Environment.TickCount64;
         if (string.Equals(path, _datPath, StringComparison.OrdinalIgnoreCase) && _datTriedAt >= 0 && now - _datTriedAt < 60_000) return null;

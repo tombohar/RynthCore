@@ -91,6 +91,24 @@ internal static class PortalSpellTable
     private static bool _queued;
     private static volatile string _status = "not loaded";
 
+    private static string? _datPath;
+
+    /// <summary>
+    /// A portal dat somewhere other than beside the program: RynthHost isn't in the client's folder, so it hands over the
+    /// one it reads icons from (HostIcons), and the Inventory's tooltips name spells instead of "spell 79". A new path
+    /// after a failed read lets the next EnsureLoadQueued try again.
+    /// </summary>
+    public static string? DatPath
+    {
+        get => _datPath;
+        set
+        {
+            if (string.Equals(value, _datPath, StringComparison.OrdinalIgnoreCase)) return;
+            _datPath = value;
+            if (_table == null) lock (Sync) _queued = false;
+        }
+    }
+
     /// <summary>True once the table is readable.</summary>
     public static bool Ready => _table != null;
 
@@ -207,6 +225,8 @@ internal static class PortalSpellTable
 
     private static string? FindPortalDat()
     {
+        string? given = _datPath;
+        if (!string.IsNullOrEmpty(given) && File.Exists(given)) return given;
         var dirs = new List<string>(2);
         try
         {
