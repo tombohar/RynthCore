@@ -1507,8 +1507,12 @@ internal sealed partial class InventoryFace : IImGuiPanel
         return null;
     }
 
+    // The menus (right-click, more, split, batch, vendor) are their own ImGui windows: the panel's Text size
+    // (Settings > Interface) reaches them only through the font pushed here, so on a 4K screen they stayed at the
+    // base size while the rest of the panel grew (a request from a 4K player, 2026-12-22).
     private static void PushMenuStyle()
     {
+        ImGuiNET.ImGui.PushFont(ImGuiFonts.Get(UiFont.Ui11));
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.PopupBg, ShellBg);
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Border, Teal);
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, Text);
@@ -1523,5 +1527,6 @@ internal sealed partial class InventoryFace : IImGuiPanel
     {
         ImGuiNET.ImGui.PopStyleVar();
         ImGuiNET.ImGui.PopStyleColor(7);
+        ImGuiNET.ImGui.PopFont();
     }
 }
