@@ -686,11 +686,11 @@ internal sealed partial class InventoryFace : IImGuiPanel
         var sz = new Vector2(w, PackRowH);
         if (ImGuiNET.ImGui.InvisibleButton(id, sz)) _pack = packId;
         bool hot = ImGuiNET.ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
-        if (!wide && hot && _dragItem == null && ImGuiNET.ImGui.BeginTooltip())
+        if (!wide && hot && _dragItem == null && BeginScaledTooltip())
         {
             ImGuiNET.ImGui.TextUnformatted(name);
             ImGuiNET.ImGui.TextUnformatted(fill);
-            ImGuiNET.ImGui.EndTooltip();
+            EndScaledTooltip();
         }
         bool on = _pack == packId;
         bool dropHot = (_dragItem != null && drop != DropKind.None || LootDropTargets.Dragging != 0 && drop == DropKind.Pack) && hot;
@@ -1269,7 +1269,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
             if (_hoverLabel == null) return;
             ImGuiNET.ImGui.PushStyleColor(ImGuiCol.PopupBg, ShellBg);
             ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Border, Teal);
-            if (ImGuiNET.ImGui.BeginTooltip())
+            if (BeginScaledTooltip())
             {
                 ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, Amber);
                 ImGuiNET.ImGui.TextUnformatted(_hoverLabel);
@@ -1280,7 +1280,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
                     ImGuiNET.ImGui.TextUnformatted(_hoverLabel2);
                     ImGuiNET.ImGui.PopStyleColor();
                 }
-                ImGuiNET.ImGui.EndTooltip();
+                EndScaledTooltip();
             }
             ImGuiNET.ImGui.PopStyleColor(2);
             return;
@@ -1293,7 +1293,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
         InventoryTooltip? extra = InventoryModel.Tooltip;
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.PopupBg, ShellBg);
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Border, Teal);
-        if (ImGuiNET.ImGui.BeginTooltip())
+        if (BeginScaledTooltip())
         {
             ImGuiNET.ImGui.PushTextWrapPos(ImGuiNET.ImGui.GetFontSize() * 24);
             ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, Amber);
@@ -1309,7 +1309,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
                 ImGuiNET.ImGui.PopStyleColor();
             }
             ImGuiNET.ImGui.PopTextWrapPos();
-            ImGuiNET.ImGui.EndTooltip();
+            EndScaledTooltip();
         }
         ImGuiNET.ImGui.PopStyleColor(2);
     }
@@ -1540,4 +1540,20 @@ internal sealed partial class InventoryFace : IImGuiPanel
     // ...and the panel's own size (the - / + in the Classic title bar): SetWindowFontScale reaches only the window it is
     // called in, so each menu and submenu calls this once it is open.
     private static void ScaleMenu() => ImGuiNET.ImGui.SetWindowFontScale(InventorySettingsStore.SizeFactor);
+
+    // The hover tooltips (an item, a pack, an empty slot) are their own windows as well: the Text size font from before
+    // they open, the panel's own size once they are.
+    private static bool BeginScaledTooltip()
+    {
+        ImGuiNET.ImGui.PushFont(ImGuiFonts.Get(UiFont.Ui11));
+        if (!ImGuiNET.ImGui.BeginTooltip()) { ImGuiNET.ImGui.PopFont(); return false; }
+        ScaleMenu();
+        return true;
+    }
+
+    private static void EndScaledTooltip()
+    {
+        ImGuiNET.ImGui.EndTooltip();
+        ImGuiNET.ImGui.PopFont();
+    }
 }
