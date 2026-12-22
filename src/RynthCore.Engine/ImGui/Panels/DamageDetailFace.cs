@@ -116,7 +116,7 @@ internal sealed class DamageDetailFace : IImGuiPanel
         // ── Header ───────────────────────────────────────────────────────
         string name = d != null && d.Name.Length > 0 ? d.Name : _selectedName;
         ImGuiNET.ImGui.PushFont(ImGuiFonts.Get(UiFont.UiBold11));
-        SafeImGui.TextColored(Vec(Teal), isDefault ? "DEFAULT" : name);
+        SafeImGui.TextColored(Vec(Teal), isDefault ? "DEFAULT" : DamageCommands.LabelOf(name));
         ImGuiNET.ImGui.PopFont();
         if (isDefault)
         {
@@ -193,6 +193,8 @@ internal sealed class DamageDetailFace : IImGuiPanel
         ImGuiNET.ImGui.PushTextWrapPos(0);
         SafeImGui.TextColored(Vec(Dim), rule == null
             ? (_rules == null || _renaming == name ? "Loading…" : "There is no rule with this name (deleted?).")
+            : DamageCommands.IsExprKey(name)
+            ? "A rule with no name: used for every monster its match expression is true for, when no name rule covers it."
             : "A name rule: used for every monster whose name contains \"" + name + "\""
               + (string.IsNullOrWhiteSpace(rule.MatchExpression) ? "" : " and its match expression is true")
               + ", unless a rule higher in the Name rules list matches it first.");
@@ -205,7 +207,7 @@ internal sealed class DamageDetailFace : IImGuiPanel
             _confirmRemove = true;
         ImGuiNET.ImGui.SetItemTooltip("Delete this rule. Monsters it covered go back to Default (or another rule that matches).");
         if (!_confirmRemove) return;
-        SafeImGui.TextColored(Vec(Gold), "Delete the rule " + name + "?");
+        SafeImGui.TextColored(Vec(Gold), "Delete the rule " + DamageCommands.LabelOf(name) + "?");
         ImGuiNET.ImGui.SameLine();
         if (ImGuiNET.ImGui.SmallButton("Delete##yes"))
         {
@@ -373,7 +375,7 @@ internal sealed class DamageDetailFace : IImGuiPanel
             _bufFor = name;
             _prioSeen = int.MinValue;
             _exprSeen = null;
-            WriteUtf8(_renameBuf, name);
+            WriteUtf8(_renameBuf, DamageCommands.IsExprKey(name) ? "" : name);
         }
 
         // Priority
@@ -459,12 +461,26 @@ internal sealed class DamageDetailFace : IImGuiPanel
             if (exprEnter || ImGuiNET.ImGui.IsItemDeactivatedAfterEdit())
             {
                 string typed = Utf8(_exprBuf).Trim();
-                if (typed != expr) DamageCommands.EditRule(name, r => r.MatchExpression = typed);
+                if (DamageCommands.IsExprKey(name))
+                {
+                    // A rule with no name goes by its expression: not emptied, not made a copy of another such
+                    // rule, and found by the new expression after the edit.
+                    if (typed.Length == 0 || (typed != expr && _rules.FindRule(DamageCommands.ExprKey(typed)) != null)) _exprSeen = null;
+                    else if (typed != expr)
+                    {
+                        DamageCommands.EditRule(name, r => r.MatchExpression = typed);
+                        _renaming = _bufFor = _selectedName = DamageCommands.ExprKey(typed);
+                        _exprSeen = typed;
+                    }
+                }
+                else if (typed != expr) DamageCommands.EditRule(name, r => r.MatchExpression = typed);
             }
-            ImGuiNET.ImGui.SetItemTooltip("Only when this is true as well (empty = by name only). It narrows which monsters the rule covers;\n" +
-                "it never stops attacks by itself (Priority 0 does). Enter to save.\n" +
-                "Variables: name, range, typeid, maxhp, metastate, true, false\n" +
-                "Examples: range>5, maxhp>1000, name==\"Olthoi Larvae\" (quote a name with spaces)");
+            ImGuiNET.ImGui.SetItemTooltip((DamageCommands.IsExprKey(name)
+                    ? "The rule has no name: this alone picks the monsters it covers (those no name rule covers). Enter to save.\n"
+                    : "Only when this is true as well (empty = by name only). It narrows which monsters the rule covers;\n" +
+                      "it never stops attacks by itself (Priority 0 does). Enter to save.\n") +
+                "Variables: name, species, range, typeid, maxhp, metastate, true, false\n" +
+                "Examples: species==Undead, range>5, maxhp>1000, name==\"Olthoi Larvae\" (quote a name with spaces)");
         }
 
         ToggleRow("Shapes", DamageCommands.ShapeDefs, view, name);
@@ -509,9 +525,11 @@ internal sealed class DamageDetailFace : IImGuiPanel
                 _bufFor = to;
                 _renaming = to;
             }
-            else WriteUtf8(_renameBuf, name);
+            else WriteUtf8(_renameBuf, DamageCommands.IsExprKey(name) ? "" : name);
         }
-        ImGuiNET.ImGui.SetItemTooltip("The part of a monster's name this rule looks for. Enter to rename.");
+        ImGuiNET.ImGui.SetItemTooltip(DamageCommands.IsExprKey(name)
+            ? "Empty: the match expression alone picks the monsters. A name makes it a name rule (the expression then narrows it). Enter to save."
+            : "The part of a monster's name this rule looks for. Enter to rename.");
     }
 
     private static readonly string[] PetLabels =

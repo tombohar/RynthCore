@@ -141,10 +141,12 @@ internal sealed class MonsterRulesSnapshot
     /// <summary>An exact-name rule exists for <paramref name="name"/> (it doesn't inherit Default).</summary>
     public bool HasCustomRule(string name) => _custom.Contains(name);
 
+    /// <summary>The rule <paramref name="name"/> stands for: a name rule by its name, a rule with no name by
+    /// DamageCommands.ExprKey (its match expression). Never Default.</summary>
     public MonstersPanel.Rule? FindRule(string name)
     {
         foreach (MonstersPanel.Rule r in Parsed.Rules)
-            if (!r.Name.Equals("Default", StringComparison.OrdinalIgnoreCase) && r.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            if (DamageCommands.IsRule(r, name))
                 return r;
         return null;
     }
@@ -618,7 +620,9 @@ internal static unsafe class DamageCommands
     {
         MonstersPanel.Payload? rules = FreshRules();
         if (rules == null) return;
-        edit(EnsureRule(rules, name, copyFrom));
+        MonstersPanel.Rule? rule = EnsureRule(rules, name, copyFrom);
+        if (rule == null) return;   // a rule with no name that is gone: never made again
+        edit(rule);
         PushRules(rules.Rules);
     }, rules: true);
 
@@ -637,13 +641,31 @@ internal static unsafe class DamageCommands
     {
         MonstersPanel.Payload? rules = FreshRules();
         if (rules == null) return;
-        int i = rules.Rules.FindIndex(r => !IsDefault(r) && r.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        int i = rules.Rules.FindIndex(r => IsRule(r, name));
         if (i < 0) return;
         rules.Rules.RemoveAt(i);
         PushRules(rules.Rules);
     }, rules: true);
 
     private static bool IsDefault(MonstersPanel.Rule r) => r.Name.Equals("Default", StringComparison.OrdinalIgnoreCase);
+
+    // A rule with no name goes by its match expression alone (species==Undead), for a monster no name rule
+    // covers (MonsterRuleMatch; VTank profiles bring such rules too). The panels pass a rule around by its
+    // name, so one with no name goes by ExprKey(its expression): KeyOf gives either, LabelOf what to show.
+    private const char ExprMark = '\u0001';
+
+    public static string ExprKey(string expression) => ExprMark + expression;
+
+    public static bool IsExprKey(string key) => key.Length > 0 && key[0] == ExprMark;
+
+    public static string KeyOf(MonstersPanel.Rule r) => string.IsNullOrWhiteSpace(r.Name) ? ExprKey(r.MatchExpression ?? "") : r.Name;
+
+    public static string LabelOf(string key) => IsExprKey(key) ? key.Substring(1) : key;
+
+    /// <summary>True when <paramref name="r"/> is the rule <paramref name="key"/> stands for (KeyOf). Never Default.</summary>
+    public static bool IsRule(MonstersPanel.Rule r, string key) => IsExprKey(key)
+        ? string.IsNullOrWhiteSpace(r.Name) && string.Equals(r.MatchExpression ?? "", key.Substring(1), StringComparison.Ordinal)
+        : !string.IsNullOrWhiteSpace(r.Name) && !IsDefault(r) && r.Name.Equals(key, StringComparison.OrdinalIgnoreCase);
 
     private static MonstersPanel.Payload? FreshRules()
     {
@@ -656,7 +678,7 @@ internal static unsafe class DamageCommands
         return p?.Rules == null || p.Rules.Count == 0 ? null : p;
     }
 
-    private static MonstersPanel.Rule EnsureRule(MonstersPanel.Payload rules, string name, string? copyFrom = null)
+    private static MonstersPanel.Rule? EnsureRule(MonstersPanel.Payload rules, string name, string? copyFrom = null)
     {
         int defIdx = rules.Rules.FindIndex(IsDefault);
         if (name.Equals("Default", StringComparison.OrdinalIgnoreCase))
@@ -666,8 +688,9 @@ internal static unsafe class DamageCommands
             rules.Rules.Add(created);
             return created;
         }
-        MonstersPanel.Rule? existing = rules.Rules.Find(r => !IsDefault(r) && r.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        MonstersPanel.Rule? existing = rules.Rules.Find(r => IsRule(r, name));
         if (existing != null) return existing;
+        if (IsExprKey(name)) return null;   // a rule with no name isn't made by an edit (AddRule makes it)
         MonstersPanel.Rule s = defIdx >= 0 ? rules.Rules[defIdx] : new MonstersPanel.Rule { Name = "Default", UseBolt = true };
         MonstersPanel.Rule? from = string.IsNullOrEmpty(copyFrom) ? CopySourceFor(rules.Rules, name)
             : rules.Rules.Find(r => !IsDefault(r) && r.Name.Equals(copyFrom, StringComparison.OrdinalIgnoreCase));
@@ -714,18 +737,21 @@ internal static unsafe class DamageCommands
     /// contains <paramref name="name"/>, and the expression too when one is given. Starts as a
     /// copy of Default and goes at the end of the list, so a monster's own rule (inserted
     /// after Default) still wins over it. An existing rule of that name only takes the expression.
+    /// With no name, the rule goes by the expression alone (species==Undead): it covers the monsters
+    /// no name rule covers, when the expression is true (MonsterRuleMatch).
     /// </summary>
     public static void AddRule(string name, string expression) => Run("add rule", () =>
     {
         name = name.Trim();
         expression = expression.Trim();
-        if (name.Length == 0 || name.Equals("Default", StringComparison.OrdinalIgnoreCase)) return;
+        if ((name.Length == 0 && expression.Length == 0) || name.Equals("Default", StringComparison.OrdinalIgnoreCase)) return;
         MonstersPanel.Payload? rules = FreshRules();
         if (rules == null) return;
-        MonstersPanel.Rule? existing = rules.Rules.Find(r => !IsDefault(r) && r.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        string key = name.Length > 0 ? name : ExprKey(expression);
+        MonstersPanel.Rule? existing = rules.Rules.Find(r => IsRule(r, key));
         if (existing != null)
         {
-            if (expression.Length == 0) return;
+            if (expression.Length == 0 || name.Length == 0) return;   // nothing new
             existing.MatchExpression = expression;
         }
         else

@@ -627,14 +627,17 @@ internal sealed class DamageFace : IImGuiPanel
         Vector2 p = ImGuiNET.ImGui.GetCursorScreenPos();
         float ty = p.Y + (RowH - ImGuiNET.ImGui.GetFontSize()) * 0.5f;
         dl.AddRectFilled(p, p + new Vector2(iw, RowH), index % 2 == 0 ? RowBg : HeaderBg);
-        ImGuiNET.ImGui.PushID(r.Name);
+        string name = DamageCommands.KeyOf(r);   // a rule with no name goes by its expression
+        bool byExpr = DamageCommands.IsExprKey(name);
+        ImGuiNET.ImGui.PushID(name);
 
-        bool met = _metByName.TryGetValue(r.Name, out uint wcid);
-        string name = r.Name;
-        if (NameLink("##rn", name, new Vector2(p.X + 4, p.Y), nameW - 8, met ? White : Gold, ImGuiFonts.Get(UiFont.Ui11)))
+        uint wcid = 0;
+        bool met = !byExpr && _metByName.TryGetValue(r.Name, out wcid);
+        if (NameLink("##rn", byExpr ? "(any name)" : name, new Vector2(p.X + 4, p.Y), nameW - 8, met ? White : byExpr ? Dim : Gold, ImGuiFonts.Get(UiFont.Ui11)))
             OpenRule(name);
         SafeImGui.SetItemTooltip(met
             ? "This monster's own settings (wcid " + wcid.ToString(CultureInfo.InvariantCulture) + "). Click for its details."
+            : byExpr ? "No name: the match expression alone picks the monsters (those no name rule covers). Click to edit this rule."
             : "Click to edit this rule.");
         float x = p.X + nameW;
 
@@ -666,7 +669,7 @@ internal sealed class DamageFace : IImGuiPanel
             if (armed) { DamageCommands.ResetRule(name); _armedDelete = ""; }
             else _armedDelete = name;
         }
-        SafeImGui.SetItemTooltip(armed ? "Click again to delete " + name : "Delete this rule (click twice)");
+        SafeImGui.SetItemTooltip(armed ? "Click again to delete " + DamageCommands.LabelOf(name) : "Delete this rule (click twice)");
 
         ImGuiNET.ImGui.PopID();
         ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(p.X, p.Y + RowH));
@@ -689,10 +692,13 @@ internal sealed class DamageFace : IImGuiPanel
         float nameW = Math.Clamp((w - tgtW - addW - 12) * 0.4f, 80, 240);
         float exprW = Math.Max(60, w - nameW - tgtW - addW - 12);
         bool enter = HintInput("##newrule", _newRuleName, p.X, p.Y, nameW, "Name part, e.g. Olthoi…");
-        ImGuiNET.ImGui.SetItemTooltip("Every monster whose name contains this. Enter to add.");
+        ImGuiNET.ImGui.SetItemTooltip("Every monster whose name contains this. Enter to add.\n" +
+            "Empty: the rule goes by the match expression alone (species==Undead), for monsters no name rule covers.");
         enter |= HintInput("##newexpr", _newRuleExpr, p.X + nameW + 4, p.Y, exprW, "Match expression (optional)…");
         ImGuiNET.ImGui.SetItemTooltip("Only when this is true as well: it narrows the rule, it never stops attacks (Priority 0 does).\n" +
-            "Variables: name, range, typeid, maxhp, metastate\nExamples: range>5, maxhp>1000, name==\"Olthoi Larvae\"");
+            "With no name, the expression alone picks the monsters.\n" +
+            "Variables: name, species, range, typeid, maxhp, metastate\n" +
+            "Examples: species==Undead, species==\"Phyntos Wasp\", range>5, maxhp>1000, name==\"Olthoi Larvae\"");
         float x = p.X + nameW + exprW + 8;
         if (Button("##ruletarget", PhosphorIcons.Crosshair + " Target", new Vector2(x, p.Y), new Vector2(tgtW, 22), White, EntryBg, EntryBorder))
         {
@@ -704,7 +710,7 @@ internal sealed class DamageFace : IImGuiPanel
         if (Button("##ruleadd", PhosphorIcons.Plus + " Add", new Vector2(x, p.Y), new Vector2(addW, 22), Teal, EntryBg, Teal) | enter)
         {
             string name = Utf8(_newRuleName).Trim();
-            if (name.Length > 0)
+            if (name.Length > 0 || Utf8(_newRuleExpr).Trim().Length > 0)
             {
                 DamageCommands.AddRule(name, Utf8(_newRuleExpr));
                 Array.Clear(_newRuleName);
