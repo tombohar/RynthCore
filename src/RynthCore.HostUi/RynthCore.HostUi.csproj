@@ -137,7 +137,15 @@
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\ShownLatch.cs" Link="Engine\ShownLatch.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\TrainingCosts.cs" Link="Engine\TrainingCosts.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\ChatCommandReplies.cs" Link="Engine\ChatCommandReplies.cs" />   <!-- /rc replies and their usage lines, as in game -->
-    <Compile Include="..\RynthCore.Engine\UI\Data\SenseModel.cs" Link="Engine\SenseModel.cs" />   <!-- pure; ChatCommandReplies names its usage line -->
+    <Compile Include="..\RynthCore.Engine\UI\Data\SenseModel.cs" Link="Engine\SenseModel.cs" />
+    <!-- Sense: the panel, its watch list and scan. The objects, positions and pose come from rynth-host's world
+         (HostBridge.World), the dungeon names from RynthNav's places. -->
+    <Compile Include="..\RynthCore.Engine\UI\Data\SenseData.cs" Link="Engine\SenseData.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\SenseFace.cs" Link="Engine\SenseFace.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\RynthNavAtlas.cs" Link="Engine\RynthNavAtlas.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\RynthNavAtlasRecalls.cs" Link="Engine\RynthNavAtlasRecalls.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MobLocationData.cs" Link="Engine\MobLocationData.cs" />
+    <Compile Include="..\RynthCore.Engine\Compatibility\HeadingMath.cs" Link="Engine\HeadingMath.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\PlayerProgressHooks.cs" Link="Engine\PlayerProgressHooks.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\ProgressionData.cs" Link="Engine\ProgressionData.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\EnlRowConverters.cs" Link="Engine\EnlRowConverters.cs" />

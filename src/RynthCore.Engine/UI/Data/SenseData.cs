@@ -93,8 +93,16 @@ internal static class SenseStore
         }
     }
 
-    private static string FilePath =>
+    /// <summary>Another folder for sense.txt (RynthHost keeps its own copy); null in the engine.</summary>
+    internal static string? FolderOverride;
+
+    /// <summary>The list to start from while <see cref="FolderOverride"/> has none yet (read only): the game's.</summary>
+    internal static string? SeedFile;
+
+    internal static string DefaultPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RynthCore", "sense.txt");
+
+    private static string FilePath => FolderOverride is { } folder ? Path.Combine(folder, "sense.txt") : DefaultPath;
 
     /// <summary>Queues the one-time read off the calling thread. Any thread; cheap after the first call.</summary>
     public static void EnsureLoadQueued()
@@ -114,6 +122,7 @@ internal static class SenseStore
         try
         {
             string path = FilePath;
+            if (!File.Exists(path) && SeedFile is { } seed) path = seed;
             if (File.Exists(path)) data = SenseFile.Parse(File.ReadAllLines(path));
         }
         catch (Exception ex)

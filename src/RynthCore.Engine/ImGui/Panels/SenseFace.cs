@@ -885,7 +885,9 @@ internal sealed class SenseFace : IImGuiPanel
             SenseStore.SetAlerts(chat, beep);
         ImGuiNET.ImGui.SetItemTooltip("Windows' default sound, at most every 3 seconds.");
         Label("Alerts keep working with the panel closed.", Faded(Mute));
-        Label("Saved in %LocalAppData%\\RynthCore\\sense.txt", Faded(Mute));
+        Label(SenseStore.FolderOverride == null
+            ? "Saved in %LocalAppData%\\RynthCore\\sense.txt"
+            : "Saved in %LocalAppData%\\RynthCore\\rynth-host\\sense.txt", Faded(Mute));
 
         // Remove every name (an imported list is long to take apart chip by chip): two clicks.
         int count = SenseStore.Terms.Length;

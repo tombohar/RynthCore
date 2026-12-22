@@ -992,6 +992,15 @@ internal static class SettingsSchema
             Bool("Debuff every monster in range before attacking", s => s.DebuffAllBeforeAttacking ?? false, (s, v) => s.DebuffAllBeforeAttacking = v,
                 "Casts each monster's Monsters-rule debuffs on every monster in range, nearest first, before attacking any (/ra debuffall).",
                 when: s => s.DebuffAllBeforeAttacking.HasValue),
+            Bool("Debuffs only (no attack spells)", s => s.DebuffsOnly ?? false, (s, v) => s.DebuffsOnly = v,
+                "In Magic mode: casts the Monsters-rule debuffs on every monster in range, renews them as they run out, and never\n" +
+                "casts an attack spell. For a character that only vulns for the others. Melee and missile fights are unchanged.",
+                when: s => s.DebuffsOnly.HasValue),
+            Bool("Vulned monsters first", s => s.VulnedFirst ?? false, (s, v) => s.VulnedFirst = v,
+                "Among monsters of the same Monsters-rule priority in Monster Range, attacks one with a vulnerability or Imperil on it\n" +
+                "first, whoever cast it (seen by the spell's glow on the monster, for 4 minutes). Target Lock gives way to one. For the\n" +
+                "others in a group with one vuln caster. With none vulned, targets are picked as always.",
+                when: s => s.VulnedFirst.HasValue),
             Int("Attempts Before Blacklist", s => s.BlacklistAttempts, (s, v) => s.BlacklistAttempts = v, 1, 20, 1,
                 "How many failed attack attempts on a mob before it gets blacklisted."),
             Int("Blacklist Timeout (sec)", s => s.BlacklistTimeoutSec, (s, v) => s.BlacklistTimeoutSec = v, 5, 120, 5,

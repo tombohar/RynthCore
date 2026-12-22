@@ -37,10 +37,10 @@ public static class HostBar
     /// <summary>
     /// The engine panels that get a bar button here, by the game bar's rules (ImGuiBar.EnsureButtons): Lua
     /// while RynthLua runs (its own button since it became a plugin); Inventory; Skills only while
-    /// RynthOracle can't show its tabs (SkillsRouting.ShowSkillsBarIcon); Item Tool, RynthAi's chest looter;
+    /// RynthOracle can't show its tabs (SkillsRouting.ShowSkillsBarIcon); Sense; Item Tool, RynthAi's chest looter;
     /// Settings only without RynthAi (otherwise RynthAi's launcher opens it). Not one a plugin's own window
     /// takes the place of (<paramref name="takenByPlugin"/>), and only ones rynth-host has a face for: the
-    /// game's other panels (Chat, Radar, Status, Log, Sense, Mini Remote, ...) aren't here. Pure.
+    /// game's other panels (Chat, Radar, Status, Log, Mini Remote, ...) aren't here. Pure.
     /// </summary>
     public static List<string> EnginePanels(bool rynthAi, bool rynthLua, bool skillsIcon, Func<string, bool> takenByPlugin,
         bool rynthTracker = false)
@@ -55,6 +55,7 @@ public static class HostBar
         Add(Engine.ImGuiBackend.Panels.TrackerFace.Title, rynthTracker);
         Add(Engine.ImGuiBackend.Panels.InventoryFace.Title, true);
         Add(Engine.ImGuiBackend.Panels.SkillsFace.Title, skillsIcon);
+        Add(Engine.ImGuiBackend.Panels.SenseFace.Title, true);
         Add(Engine.ImGuiBackend.Panels.ItemToolFace.Title, rynthAi);
         return list;
     }

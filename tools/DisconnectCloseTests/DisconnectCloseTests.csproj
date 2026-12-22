@@ -7,6 +7,7 @@
     client 5 s later (longer while the flight dump is written, at most 10 s more), tries once more
     20 s after that and gives up at 60 s; it does nothing while the client is already exiting,
     nothing but the first log line when the setting is off, and starts over if the screen goes.
+    And when a log off asked for with /rc logout is handed to AC (LogOffRequestPolicy.cs).
     Run: dotnet run -c Release   (exit 0 = pass, 1 = fail)
   -->
   <PropertyGroup>
@@ -20,6 +21,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\ServerDisconnectClosePolicy.cs" Link="Engine\ServerDisconnectClosePolicy.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\Compatibility\LogOffRequestPolicy.cs" Link="Engine\LogOffRequestPolicy.cs" />
   </ItemGroup>
 
 </Project>

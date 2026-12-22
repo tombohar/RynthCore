@@ -314,6 +314,9 @@ namespace RynthCore.Engine.Compatibility
     {
         /// <summary>A click on an item selects it in the game (the client is told, as a plugin's SetSelectedObjectId).</summary>
         public static bool EnqueueSetSelectedObject(uint id) => HostBridge.Inventory?.Select(id) == true;
+
+        /// <summary>The same, from a list on the screen (a Sense row).</summary>
+        public static bool EnqueueOverlaySelect(uint id) => EnqueueSetSelectedObject(id);
     }
 }
 

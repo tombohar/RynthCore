@@ -40,6 +40,7 @@ internal static class RadarSettingsStore
     // Kinds added 2026-10-04 (RadarKind 4..11). Items on the ground start hidden: noisy.
     public static bool ShowPlayers = true;
     public static bool ShowFellows = true;
+    public static bool ShowKillers = true;
     public static bool ShowPets = true;
     public static bool ShowVendors = true;
     public static bool ShowCorpses = true;
@@ -106,6 +107,7 @@ internal static class RadarSettingsStore
         false, // your corpse
         false, // lifestone
         false, // item on the ground
+        true,  // player killer
     });
 
     /// <summary>
@@ -127,6 +129,7 @@ internal static class RadarSettingsStore
         0xFFF2F2F2, // your corpse: near white
         0xFF99D1FF, // lifestone: light blue
         0xFFD9C78C, // item on the ground: pale tan
+        0xFFFF4DC4, // player killer: hot pink
     };
 
     /// <summary>Marker colour per <see cref="RadarKind"/> (ARGB); the user's picks, else the defaults.</summary>
@@ -151,6 +154,7 @@ internal static class RadarSettingsStore
             case RadarKind.Corpse:     return ref ShowCorpses;
             case RadarKind.OwnCorpse:  return ref ShowOwnCorpses;
             case RadarKind.Lifestone:  return ref ShowLifestones;
+            case RadarKind.Killer:     return ref ShowKillers;
             default:                   return ref ShowGroundItems;
         }
     }
@@ -230,6 +234,7 @@ internal static class RadarSettingsStore
                         case "showDoors":    ShowDoors        = val == "1"; break;
                         case "showPlayers":     ShowPlayers     = val == "1"; break;
                         case "showFellows":     ShowFellows     = val == "1"; break;
+                        case "showKillers":     ShowKillers     = val == "1"; break;
                         case "showPets":        ShowPets        = val == "1"; break;
                         case "showVendors":     ShowVendors     = val == "1"; break;
                         case "showCorpses":     ShowCorpses     = val == "1"; break;
@@ -305,6 +310,7 @@ internal static class RadarSettingsStore
                 sw.WriteLine($"showDoors={(ShowDoors ? "1" : "0")}");
                 sw.WriteLine($"showPlayers={(ShowPlayers ? "1" : "0")}");
                 sw.WriteLine($"showFellows={(ShowFellows ? "1" : "0")}");
+                sw.WriteLine($"showKillers={(ShowKillers ? "1" : "0")}");
                 sw.WriteLine($"showPets={(ShowPets ? "1" : "0")}");
                 sw.WriteLine($"showVendors={(ShowVendors ? "1" : "0")}");
                 sw.WriteLine($"showCorpses={(ShowCorpses ? "1" : "0")}");

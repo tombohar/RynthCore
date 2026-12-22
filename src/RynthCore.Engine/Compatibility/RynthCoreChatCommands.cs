@@ -95,6 +95,8 @@ namespace RynthCore.Engine.Compatibility;
 ///         Logs\flight-&lt;pid&gt;-&lt;time&gt;.txt; <c>/rc flightdump auto &lt;reason&gt;</c> is the rate-limited
 ///         automatic form. <c>/rc flight [status|mark &lt;text&gt;|on|off|auto on|off]</c>.</item>
 ///   <item><c>/rc quit</c> / <c>/rc exit</c> - closes the client cleanly, as its close button does.</item>
+///   <item><c>/rc logout</c> / <c>/rc logoff</c> - logs the character off to character select, as AC's own
+///         log out button does (<see cref="AcLogOff"/>); waits for a landing and for portal space.</item>
 ///   <item><c>/rc report [text]</c> - "Report a problem" (<see cref="Report.ProblemReport"/>): alone it
 ///         opens the panel; with text it sends that report now, with the recent log attached
 ///         (the panel is where the log can be left out). One report a minute.</item>
@@ -359,6 +361,13 @@ internal static class RynthCoreChatCommands
         {
             Reply("Closing the client.");
             ServerDisconnectClose.CloseClientNow("/rc quit");
+            return;
+        }
+
+        // /rc logout | /rc logoff : log the character off, to character select (AC has no such command)
+        if (IsVerb(sub, "logout", out _) || IsVerb(sub, "logoff", out _))
+        {
+            Reply(AcLogOff.Request(out string problem) ? "Logging out." : $"Can't log out: {problem}.");
             return;
         }
 

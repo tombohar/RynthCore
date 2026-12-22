@@ -1012,7 +1012,7 @@ internal sealed class RadarFace : IImGuiPanel
     // Legend order: creatures, then corpses, then places, then items.
     internal static readonly (byte Kind, string Label)[] KindRowsOrder =
     {
-        (RadarKind.Monster, "Monsters"), (RadarKind.Player, "Players"), (RadarKind.Fellow, "Fellows"),
+        (RadarKind.Monster, "Monsters"), (RadarKind.Player, "Players"), (RadarKind.Killer, "Player killers"), (RadarKind.Fellow, "Fellows"),
         (RadarKind.Npc, "NPCs"), (RadarKind.Vendor, "Vendors"), (RadarKind.Pet, "Your pets"),
         (RadarKind.Corpse, "Corpses"), (RadarKind.OwnCorpse, "Your corpses"), (RadarKind.Lifestone, "Lifestones"),
         (RadarKind.Portal, "Portals"), (RadarKind.Door, "Doors"), (RadarKind.GroundItem, "Items on the ground"),
@@ -1024,7 +1024,7 @@ internal sealed class RadarFace : IImGuiPanel
         "Creatures you can't attack (townsfolk, quest givers).\nShopkeepers have their own box (Vendors).",
         "Portals, with their destination.",
         "Doors, gates and hatches.",
-        "Other players, outside your fellowship.\nPlayers in your fellowship have their own box (Fellows).",
+        "Other players, outside your fellowship.\nPlayers in your fellowship (Fellows) and player killers have their own boxes.",
         "Players in your fellowship.",
         "Your own combat pet.",
         "Shopkeepers.",
@@ -1032,6 +1032,7 @@ internal sealed class RadarFace : IImGuiPanel
         "Corpses you may loot: your kills, your fellows' kills and your own corpse, in their own colour. Known once the corpse has been identified (looting or selecting it does that).\nOnly while Corpses is on.",
         "Lifestones.",
         "Items lying on the ground. Off by default: there can be a lot of them.",
+        "Players who are player killers now (PK or PK Lite), outside your fellowship.\nOne who isn't, such as for a while after dying, shows as Players.",
     };
 
     /// <summary>

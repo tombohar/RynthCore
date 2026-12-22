@@ -56,6 +56,8 @@ internal static class HostUiLink
         // order of each pack (the engine's InventoryOrder, read from this client's messages only).
         HostContext context = plugins.Context;
         Bridge.Inventory = context.InventorySource();
+        Bridge.World = context.WorldSource();   // Sense and the panels that show where things are (HostContext.Surroundings.cs)
+        Bridge.WriteToChat = (text, type) => context.ActWriteToChat(text, type);
         Bridge.Character = () => context.Session.State == RynthCore.Headless.Session.SessionState.InWorld
             && context.World.PlayerObject is { Name.Length: > 0 } me
             ? (context.Session.WorldName, me.Name)

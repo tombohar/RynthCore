@@ -53,6 +53,7 @@ internal static class RadarMarkerStyle
                 break;
             }
             case RadarKind.Player:
+            case RadarKind.Killer:
                 dl.AddCircleFilled(p, 3.5f * s, col, 10);
                 dl.AddCircle(p, 4.5f * s, White, 12, 1.5f);
                 break;
@@ -109,7 +110,7 @@ internal static class RadarMarkerStyle
         RadarKind.Monster or RadarKind.Npc => 3f,
         RadarKind.Portal => 4f,
         RadarKind.Door => 3.5f,
-        RadarKind.Player => 4.5f,
+        RadarKind.Player or RadarKind.Killer => 4.5f,
         RadarKind.Fellow => 4.8f,
         RadarKind.Pet => 2.8f,
         RadarKind.Vendor => 4f,

@@ -25,9 +25,42 @@ internal static class Program
         Sample();
         Malformed();
         ShippedAtlas();
+        LearnedVendors();
         Console.WriteLine();
         Console.WriteLine(_fails == 0 ? $"PASS ({_asserts} checks)" : $"FAIL ({_fails} of {_asserts} checks failed)");
         return _fails == 0 ? 0 : 1;
+    }
+
+    /// <summary>RynthNav's custom-vendors.txt (its CustomVendorStore.Serialize, as written): the Atlas tab's places.</summary>
+    private static void LearnedVendors()
+    {
+        const string text = "# RynthNav: vendors\n" +
+            "S\tToken Trader\t9000\tA9B40019\t10\t20\t1\tmap\t42.1\t33.6\t+\t2026-12-21T12:00:00.0000000Z\n" +
+            "S\tPit Trader\t9001\t01230105\t10\t20\t1\tdungeon\t0\t0\t+\t2026-12-21T12:00:00.0000000Z\n" +
+            "S\tGone Trader\t9002\tA9B40020\t10\t20\t1\tmap\t1\t1\t-\t2026-12-21T12:00:00.0000000Z\n" +
+            "Other\tFar Trader\t9003\tA9B40020\t10\t20\t1\tmap\t1\t1\t+\t2026-12-21T12:00:00.0000000Z\nbroken\n";
+        static string Coord(double ns, double ew) => FormattableString.Invariant($"{ns:0.0}N {ew:0.0}E");
+        NavPlace[] v = RynthNavLearnedVendors.Parse(text, "s", Coord);
+        Eq(v.Length, 2, "this server's, without the forgotten one");
+        Check(v[0] is { Name: "Token Trader", Type: "Vendor", OnMap: true, Place: "outdoor", CoordText: "42.1N 33.6E" }, "on the map");
+        Check(v[1] is { Name: "Pit Trader", OnMap: false, Place: "dungeon", Cell: "01230105", CoordText: "in a dungeon" }, "in a dungeon");
+
+        string dir = Path.Combine(Path.GetTempPath(), "learned-vendors-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string atlas = Path.Combine(dir, "locations.json"), file = Path.Combine(dir, RynthNavLearnedVendors.FileName);
+            var l = new RynthNavLearnedVendors(Coord);
+            Eq(l.For(atlas, "S", 0).Length, 0, "no file: none");
+            File.WriteAllText(file, text);
+            NavPlace[] a = l.For(atlas, "S", 5000);
+            Eq(a.Length, 2, "written: read at the next look");
+            Check(ReferenceEquals(a, l.For(atlas, "S", 20000)), "unchanged: the same list");
+            Eq(l.For(atlas, "Other", 20001).Length, 1, "another server at once");
+            NavPlace[] map = { new() { Name = "Holtburg" } };
+            Check(RynthNavLearnedVendors.Join(map, a).Length == 3 && ReferenceEquals(RynthNavLearnedVendors.Join(map, Array.Empty<NavPlace>()), map), "joined to the map's");
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     // Shaped like tools\navdata\gen_locations.py's "recalls" (spell, name, cell, place, ns/ew or in).

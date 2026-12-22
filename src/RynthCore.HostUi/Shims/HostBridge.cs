@@ -17,8 +17,31 @@ internal readonly record struct HostPlugin(string Name, string Version, bool Run
 
 internal delegate int HostRenderEmbed(string pluginName, string surface, Vector2 size, out Vector2 want);
 
+/// <summary>
+/// The objects the client knows about and where the character stands, as the Sense panel and the Ranges drawer
+/// read them (the engine's main-thread snapshots). Filled in by RynthCore.Headless (HostContext.Surroundings.cs).
+/// </summary>
+internal interface IHostWorld
+{
+    /// <summary>Every object the server described to this client.</summary>
+    uint[] ObjectIds();
+    /// <summary>The object's type, description bits, container, wielder and weenie class.</summary>
+    bool TryGetHeader(uint id, out uint itemType, out uint bitfield, out uint container, out uint wielder, out uint wcid);
+    bool TryGetPosition(uint id, out uint cell, out float x, out float y, out float z);
+    bool TryGetAttackable(uint id, out bool attackable);
+    bool TryGetInstanceId(uint id, uint stype, out uint value);
+    bool TryGetPlayerPose(out uint cell, out float x, out float y, out float z, out float qw, out float qz);
+    bool Portaling { get; }
+}
+
 internal static class HostBridge
 {
+    /// <summary>The world around the character; null without a client.</summary>
+    public static IHostWorld? World;
+
+    /// <summary>Prints a line in the player's chat (text, AC chat type). On the plugin thread only: HostDashboard.Step sends what was queued.</summary>
+    public static Action<string, int> WriteToChat = (_, _) => { };
+
     /// <summary>The loaded plugins, in load order.</summary>
     public static Func<IReadOnlyList<HostPlugin>> Plugins = () => Array.Empty<HostPlugin>();
 

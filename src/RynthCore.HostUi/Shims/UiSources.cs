@@ -26,6 +26,7 @@ internal static class UiSources
     public static readonly ItemToolSource ItemTool = new();
     public static readonly LuaSource Lua = new();
     public static readonly TrackerSource Tracker = new();
+    public static readonly SenseSource Sense = new();
 
     static UiSources()
     {
@@ -46,6 +47,7 @@ internal static class UiSources
         UiDataHub.Register(ItemTool);
         UiDataHub.Register(Lua);
         UiDataHub.Register(Tracker);
+        UiDataHub.Register(Sense);
     }
 
     /// <summary>Runs the static constructor, so the sources are registered before the first hub step.</summary>

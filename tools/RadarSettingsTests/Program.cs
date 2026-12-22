@@ -26,7 +26,7 @@ namespace RadarSettingsTests
         private static readonly string[] FileKeys =
         {
             "showMonsters", "showNpcs", "showPortals", "showDoors", "showPlayers", "showFellows",
-            "showPets", "showVendors", "showCorpses", "showOwnCorpses", "showLifestones", "showGroundItems",
+            "showPets", "showVendors", "showCorpses", "showOwnCorpses", "showLifestones", "showGroundItems", "showKillers",
         };
 
         private static int Main()
@@ -84,8 +84,8 @@ namespace RadarSettingsTests
         {
             Check(RadarKind.Monster == 0 && RadarKind.Npc == 1 && RadarKind.Portal == 2 && RadarKind.Door == 3, "kinds 0-3");
             Check(RadarKind.Player == 4 && RadarKind.Fellow == 5 && RadarKind.Pet == 6 && RadarKind.Vendor == 7, "kinds 4-7");
-            Check(RadarKind.Corpse == 8 && RadarKind.OwnCorpse == 9 && RadarKind.Lifestone == 10 && RadarKind.GroundItem == 11, "kinds 8-11");
-            Check(RadarKind.Count == 12, "12 kinds");
+            Check(RadarKind.Corpse == 8 && RadarKind.OwnCorpse == 9 && RadarKind.Lifestone == 10 && RadarKind.GroundItem == 11 && RadarKind.Killer == 12, "kinds 8-12");
+            Check(RadarKind.Count == 13, "13 kinds");
         }
 
         // Turning one box off hides that kind and nothing else (your corpses aside: they sit under Corpses).
@@ -120,7 +120,7 @@ namespace RadarSettingsTests
 
         private static void UnknownKindsHidden()
         {
-            foreach (byte k in new byte[] { 12, 13, 100, 255 })
+            foreach (byte k in new byte[] { 13, 14, 100, 255 })
                 Check(!RadarSettingsStore.ShowKind(k), $"kind {k} hidden");
         }
 
@@ -134,6 +134,10 @@ namespace RadarSettingsTests
             if (snap == null) return;
             for (int k = 0; k < RadarKind.Count; k++)
                 Check(snap.Markers[k].Kind == k && snap.Markers[k].Id == 1000 + k, $"marker {k} kind/id");
+
+            // A player killer comes as a player with "pk" (an older engine then still draws the player).
+            RadarSnapshot? pk = RadarSnapshot.Parse("{\"mapVersion\":1,\"markers\":[{\"kind\":4,\"pk\":true},{\"kind\":4,\"pk\":false},{\"kind\":4},{\"kind\":5,\"pk\":true}]}");
+            Check(pk != null && string.Join(",", pk.Markers.Select(m => m.Kind)) == "12,4,4,5", "pk: only a player outside the fellowship turns into a player killer");
 
             RadarSettingsStore.ShowMonsters = false;
             RadarSettingsStore.ShowPlayers = false;
@@ -185,7 +189,7 @@ namespace RadarSettingsTests
         {
             RadarSettingsStore.ResetSizes();
             MarkerStyleSettings st = RadarSettingsStore.Markers;
-            byte[] named = { RadarKind.Monster, RadarKind.Npc, RadarKind.Portal, RadarKind.Player, RadarKind.Fellow, RadarKind.Vendor };
+            byte[] named = { RadarKind.Monster, RadarKind.Npc, RadarKind.Portal, RadarKind.Player, RadarKind.Fellow, RadarKind.Vendor, RadarKind.Killer };
             for (byte k = 0; k < RadarKind.Count; k++)
             {
                 Check(st.NameShown(k) == named.Contains(k), $"{RadarKind.Name(k)} name default {st.NameShown(k)}");
@@ -504,7 +508,7 @@ namespace RadarSettingsTests
             var noIds = new List<RadarMarker> { Mk(RadarKind.Monster, 0), Mk(RadarKind.Npc, 0) };
             Check(RadarSelection.Find(noIds, 0) == null && RadarSelection.Find(noIds, 0x80000001) == null, "markers without ids never match");
             // A kind this engine doesn't know (a newer RynthAi's): never highlighted (no shape or colour for it).
-            Check(RadarSelection.Find(new List<RadarMarker> { Mk(12, 0x80000009) }, 0x80000009) == null, "an unknown kind: none");
+            Check(RadarSelection.Find(new List<RadarMarker> { Mk(13, 0x80000009) }, 0x80000009) == null, "an unknown kind: none");
 
             // The setting off: nothing is highlighted.
             Check(RadarSelection.Highlighted(false, markers, 0x80000001) == null, "setting off: none");

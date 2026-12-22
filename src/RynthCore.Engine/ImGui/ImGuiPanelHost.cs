@@ -194,6 +194,7 @@ internal static class ImGuiPanelHost
         public required string WindowId;       // built once: no per-frame string work
         public required string BothTitle;
         public IImGuiPanel? Instance;
+        public volatile bool RenewFace;
         public bool Shown;
         public bool Popped;        // drawn in its own window (ImGuiPopOuts), not in the client
         public bool FrontNext;     // BringToFront: focused (above the other panels) on its next draw
@@ -266,7 +267,7 @@ internal static class ImGuiPanelHost
     /// shows and may change on every call. An entry being removed is revived.
     /// Opening and closing stay separate (Open / Close). Any thread.
     /// </summary>
-    public static void RegisterDynamic(string key, string displayTitle, PanelSpec spec, Func<IImGuiPanel> factory)
+    public static void RegisterDynamic(string key, string displayTitle, PanelSpec spec, Func<IImGuiPanel> factory, bool renewFace = false)
     {
         lock (Sync)
         {
@@ -276,6 +277,7 @@ internal static class ImGuiPanelHost
                 existing.DisplayTitle = displayTitle;
                 existing.Spec = spec;
                 existing.Factory = factory;
+                existing.RenewFace |= renewFace;   // an open window's face is made again from the new factory (next draw)
                 existing.PendingRemoval = false;
                 return;
             }
@@ -1272,6 +1274,24 @@ internal static class ImGuiPanelHost
             Math.Clamp(pos.Y, 0, Math.Max(0, display.Y - size.Y)));
     }
 
+    /// <summary>An open panel whose declaration changed (RegisterDynamic, renewFace): its face is made again.</summary>
+    private static void RenewFace(Entry entry)
+    {
+        entry.RenewFace = false;
+        if (entry.Instance == null) return;   // closed: Open makes a fresh one
+        try { entry.Instance.OnHidden(); } catch { }
+        try
+        {
+            entry.Instance = entry.Factory();
+            entry.Instance.OnShown();
+        }
+        catch (Exception ex)
+        {
+            entry.Error = $"{entry.Title} failed to open: {ex.Message}";
+            RynthLog.UI($"ImGuiPanelHost: {entry.Title} factory/OnShown threw {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
     /// <param name="popDisplay">The pop-out window's size when drawing popped out; null in the client.</param>
     private static void DrawPanel(Entry entry, float uiScale, float placeScale, Vector2? popDisplay)
     {
@@ -1279,6 +1299,7 @@ internal static class ImGuiPanelHost
         bool popped = popDisplay.HasValue;
         // A bare face (IImGuiPanel.Bare): docked, no frame of any kind, only what it paints.
         bool bare = false;
+        if (entry.RenewFace) RenewFace(entry);
         if (!popped) try { bare = entry.Instance?.Bare ?? false; } catch { }
         bool standard = spec.Chrome == PanelChrome.Standard && !bare;
         bool both = PanelRouter.ResolveDockedFace(entry.Title) == PanelFace.Both;

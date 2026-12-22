@@ -324,7 +324,11 @@ namespace RynthCore.Engine.ImGuiBackend
             PanelSpec spec = entry.Spec;
             Vector2 display = ImGui.GetIO().DisplaySize;
             if (!entry.Placed) Place(entry, uiScale, display);
-            bool standard = spec.Chrome == PanelChrome.Standard;
+            // A bare face (IImGuiPanel.Bare, Sense's compact looks): no frame of any kind, only what it paints. It is
+            // moved and sized while framed, as in the engine.
+            bool bare = false;
+            try { bare = entry.Error == null && (entry.Instance?.Bare ?? false); } catch { }
+            bool standard = spec.Chrome == PanelChrome.Standard && !bare;
 
             Vector2 minSize = (entry.Instance?.MinSize ?? spec.MinSize) * uiScale;
             if (entry.RequestedSize is Vector2 reqSize)
@@ -356,10 +360,10 @@ namespace RynthCore.Engine.ImGuiBackend
             }
             ImGui.SetNextWindowSizeConstraints(minSize, new Vector2(float.MaxValue, float.MaxValue));
 
-            uint background = spec.Background ?? RynthTheme.PanelGlass;
+            uint background = bare ? 0u : spec.Background ?? RynthTheme.PanelGlass;
             ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
             ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, spec.Rounding);
-            ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, spec.Chrome == PanelChrome.None ? 0f : 1f);
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, spec.Chrome == PanelChrome.None || bare ? 0f : 1f);
             ImGui.PushStyleColor(ImGuiCol.WindowBg, background);
             ImGui.PushStyleColor(ImGuiCol.Border, spec.BorderColor ?? RynthTheme.PanelBorder);
 
@@ -382,7 +386,7 @@ namespace RynthCore.Engine.ImGuiBackend
                 ImGui.SetCursorPos(new Vector2(0, header));
                 ImGuiFonts.CurrentStep = ImGuiFonts.BakedStepNear(PanelTextScale.Get(entry.Title));
 
-                bool manualGrip = !clickThrough && !spec.NoResize;
+                bool manualGrip = !clickThrough && !spec.NoResize && !bare;
                 Vector2 outerPos = ImGui.GetWindowPos(), outerSize = ImGui.GetWindowSize();
                 float gSize = GripSize(entry, uiScale);
                 Vector2 gMin = GripMin(entry, uiScale, outerPos + outerSize);
@@ -469,7 +473,7 @@ namespace RynthCore.Engine.ImGuiBackend
                 if (childOpen) ImGui.EndChild();
                 entry.Pos = ImGui.GetWindowPos();
                 entry.Size = ImGui.GetWindowSize();
-                RynthCore.HostUi.HostSnap.Current?.Report(entry.Title, entry.Pos, entry.Size, target: !clickThrough);
+                RynthCore.HostUi.HostSnap.Current?.Report(entry.Title, entry.Pos, entry.Size, target: !clickThrough && !bare);
                 ImGui.End();
                 ImGui.PopStyleColor(2);
             }

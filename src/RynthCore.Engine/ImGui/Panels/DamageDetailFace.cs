@@ -463,8 +463,8 @@ internal sealed class DamageDetailFace : IImGuiPanel
             }
             ImGuiNET.ImGui.SetItemTooltip("Only when this is true as well (empty = by name only). It narrows which monsters the rule covers;\n" +
                 "it never stops attacks by itself (Priority 0 does). Enter to save.\n" +
-                "Variables: name, range, typeid, maxhp, metastate, true, false\n" +
-                "Examples: range>5, maxhp>1000, name==\"Olthoi Larvae\" (quote a name with spaces)");
+                "Variables: name, species, range, typeid, maxhp, metastate, true, false\n" +
+                "Examples: species==Drudge, range>5, maxhp>1000, name==\"Olthoi Larvae\" (quote a name with spaces)");
         }
 
         ToggleRow("Shapes", DamageCommands.ShapeDefs, view, name);
@@ -511,7 +511,7 @@ internal sealed class DamageDetailFace : IImGuiPanel
             }
             else WriteUtf8(_renameBuf, name);
         }
-        ImGuiNET.ImGui.SetItemTooltip("The part of a monster's name this rule looks for. Enter to rename.");
+        ImGuiNET.ImGui.SetItemTooltip("The part of a monster's name this rule looks for. Enter to rename.\nStarting with * it is only a label: the rule goes by its match expression.");
     }
 
     private static readonly string[] PetLabels =

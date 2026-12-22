@@ -168,6 +168,7 @@ internal static class Program
         ("hooks", "uihooks off Tooltip", "uihooks on", "HandleHooksCommand: its usage"),
         ("flightdump", "flightdump before the wall", "flightdump", "FlightRecorder (any text is the note)"),
         ("quit", "quit", "exit", "closes the client (takes no arguments)"),
+        ("logout", "logout", "logoff", "logs the character off (takes no arguments)"),
         ("report", "report the map froze", "report", "ProblemReport (alone: opens the panel)"),
         ("flight", "flight mark here", "flight frob", "FlightRecorder.HandleCommand: its usage"),
         ("autoid", "autoid limited", "autoid frob", "AutoIdService.HandleCommand: its usage"),

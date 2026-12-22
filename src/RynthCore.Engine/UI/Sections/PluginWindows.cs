@@ -126,7 +126,7 @@ internal static class PluginWindows
                 changed = true;
                 continue;
             }
-            ImGuiPanelHost.RegisterDynamic(title, title, Spec(decl), face);
+            ImGuiPanelHost.RegisterDynamic(title, title, Spec(decl), face, renewFace: true);
             bool first = h == null;
             Live[title] = new Hosted(decl, sig, TakesOver: false);
             changed = true;

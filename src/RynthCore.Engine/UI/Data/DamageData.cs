@@ -719,6 +719,8 @@ internal static unsafe class DamageCommands
     {
         name = name.Trim();
         expression = expression.Trim();
+        // No name: a rule by its expression alone ("* species==Drudge", MonsterRuleMatch).
+        if (name.Length == 0 && expression.Length > 0) name = MonsterRuleMatch.ExpressionLabel(expression);
         if (name.Length == 0 || name.Equals("Default", StringComparison.OrdinalIgnoreCase)) return;
         MonstersPanel.Payload? rules = FreshRules();
         if (rules == null) return;
@@ -757,8 +759,8 @@ internal static unsafe class DamageCommands
         ("Vuln",        "Vuln",     "Vulnerability (element-matched)"),
         ("Fester",      "Fester",   "Fester (Decrepitude's Grasp / Fester Other)"),
         ("Yield",       "Yield",    "Yield (Magic Yield Other)"),
-        ("Broadside",   "Broadside","Broadside (Missile Weapons Ineptitude)"),
-        ("GravityWell", "Gravity",  "Gravity Well (Vulnerability Other)"),
+        ("Broadside",   "Missile def", "Lower missile defense (Broadside of a Barn / Defenselessness Other):\nyour arrows, bolts and thrown weapons hit it more often"),
+        ("GravityWell", "Melee def", "Lower melee defense (Gravity Well / Vulnerability Other)"),
     };
 
     /// <summary>The Void debuffs, cast with Void Magic (a character without it skips them). Drawn

@@ -586,7 +586,8 @@ internal sealed class DamageFace : IImGuiPanel
             _armedDelete = "";
         }
         ImGuiNET.ImGui.SetItemTooltip("Rules by name: a rule covers every monster whose name contains it, met or not.\n" +
-            "The first one that matches, top to bottom, is used; a monster's own settings are rules here too.");
+            "The longest name that fits is used; a rule by expression alone (its name starts with *) comes after\n" +
+            "every name rule. A monster's own settings are rules here too.");
         float lw = ImGuiNET.ImGui.CalcTextSize(label).X;
         if (w - lw - 30 > 40)
             dl.AddText(new Vector2(p.X + lw + 20, p.Y + (22 - ImGuiNET.ImGui.GetFontSize()) * 0.5f), Dim, Fit(RulesHint, w - lw - 30));
@@ -688,11 +689,13 @@ internal sealed class DamageFace : IImGuiPanel
         const float tgtW = 74, addW = 64;
         float nameW = Math.Clamp((w - tgtW - addW - 12) * 0.4f, 80, 240);
         float exprW = Math.Max(60, w - nameW - tgtW - addW - 12);
-        bool enter = HintInput("##newrule", _newRuleName, p.X, p.Y, nameW, "Name part, e.g. Olthoi…");
-        ImGuiNET.ImGui.SetItemTooltip("Every monster whose name contains this. Enter to add.");
+        bool enter = HintInput("##newrule", _newRuleName, p.X, p.Y, nameW, "Name part, e.g. Olthoi (or none)…");
+        ImGuiNET.ImGui.SetItemTooltip("Every monster whose name contains this. Enter to add.\nLeave it empty for a rule by match expression alone, e.g. species==Drudge.");
         enter |= HintInput("##newexpr", _newRuleExpr, p.X + nameW + 4, p.Y, exprW, "Match expression (optional)…");
         ImGuiNET.ImGui.SetItemTooltip("Only when this is true as well: it narrows the rule, it never stops attacks (Priority 0 does).\n" +
-            "Variables: name, range, typeid, maxhp, metastate\nExamples: range>5, maxhp>1000, name==\"Olthoi Larvae\"");
+            "Variables: name, species, range, typeid, maxhp, metastate\n" +
+            "Examples: species==Drudge, species==\"Phyntos Wasp\", range>5, maxhp>1000, name==\"Olthoi Larvae\"\n" +
+            "With no name, the rule is used for monsters no name rule covers.");
         float x = p.X + nameW + exprW + 8;
         if (Button("##ruletarget", PhosphorIcons.Crosshair + " Target", new Vector2(x, p.Y), new Vector2(tgtW, 22), White, EntryBg, EntryBorder))
         {
@@ -704,9 +707,10 @@ internal sealed class DamageFace : IImGuiPanel
         if (Button("##ruleadd", PhosphorIcons.Plus + " Add", new Vector2(x, p.Y), new Vector2(addW, 22), Teal, EntryBg, Teal) | enter)
         {
             string name = Utf8(_newRuleName).Trim();
-            if (name.Length > 0)
+            string expr = Utf8(_newRuleExpr).Trim();
+            if (name.Length > 0 || expr.Length > 0)
             {
-                DamageCommands.AddRule(name, Utf8(_newRuleExpr));
+                DamageCommands.AddRule(name, expr);
                 Array.Clear(_newRuleName);
                 Array.Clear(_newRuleExpr);
             }

@@ -71,6 +71,39 @@ internal static unsafe class LogoffOriginProbe
     private static readonly byte?[] IdleLimitXrefPattern = [ 0xDC, 0x1D, null, null, null, null, 0xDF, 0xE0, 0xF6, 0xC4, 0x41, 0x75, 0x22, 0x3B ];
 
     private static IntPtr _origLogOffCharacter;
+    private static IntPtr _logOffCharacter;   // AC's function itself, through the hook above (AcLogOff)
+
+    /// <summary>AC's log off function was found and matched (AcLogOff).</summary>
+    public static bool CanLogOff => _logOffCharacter != IntPtr.Zero;
+
+    /// <summary>
+    /// CPlayerSystem::LogOffCharacter(false), what AC's log out button calls: saves the character's options
+    /// and asks the server, or waits for the answer to an action first. Game thread. It runs through this
+    /// probe's own hook, so the UI hooks let go of AC's objects first, as for any other log off.
+    /// </summary>
+    public static bool LogOffNow()
+    {
+        IntPtr playerSystem = CharacterManagementHooks.PlayerSystemOnMainThread();
+        if (_logOffCharacter == IntPtr.Zero || playerSystem == IntPtr.Zero) return false;
+        _askedByUs = true;
+        _oursDoneAt = 0;
+        ((delegate* unmanaged[Thiscall]<IntPtr, byte, void>)_logOffCharacter)(playerSystem, 0);
+        return true;
+    }
+
+    // AC's button marks the game screen as ending its session before it asks. LogOffNow can't, so when that
+    // log off is done and the screen closes, gmGamePlayUI::EndSession asks a second time, for character 0,
+    // and "log off requested" stays set into the next login (seen on the local server, 2026-12-21).
+    private const long SecondAskWindowMs = 5_000;
+    private static bool _askedByUs;
+    private static long _oursDoneAt;
+
+    private static bool IsSecondAskOfOurs()
+    {
+        long done = _oursDoneAt;
+        _oursDoneAt = 0;
+        return done != 0 && Environment.TickCount64 - done < SecondAskWindowMs;
+    }
     private static IntPtr _origRequestLogOff;
     private static IntPtr _origProtoLogOff;
     private static IntPtr _origSetLogOffStarted;
@@ -123,7 +156,7 @@ internal static unsafe class LogoffOriginProbe
 
         r = HookResolver.Resolve(text, "LogoffProbe.LogOffCharacter", LogOffCharacterPattern, ProbeLogOffCharacterVa);
         delegate* unmanaged[Thiscall]<IntPtr, byte, void> dLogOffCharacter = &LogOffCharacterDetour;
-        if (TryHook(r, "CPlayerSystem::LogOffCharacter", (IntPtr)dLogOffCharacter, out _origLogOffCharacter)) hooked++;
+        if (TryHook(r, "CPlayerSystem::LogOffCharacter", (IntPtr)dLogOffCharacter, out _origLogOffCharacter)) { hooked++; _logOffCharacter = r.Address; }
 
         r = HookResolver.Resolve(text, "LogoffProbe.RequestLogOff", RequestLogOffPattern, ProbeRequestLogOffVa);
         delegate* unmanaged[Thiscall]<IntPtr, void> dRequestLogOff = &RequestLogOffDetour;
@@ -171,6 +204,12 @@ internal static unsafe class LogoffOriginProbe
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvThiscall) })]
     private static void LogOffCharacterDetour(IntPtr thisPtr, byte immediate)
     {
+        if (IsSecondAskOfOurs())
+        {
+            try { RynthLog.Info("LogoffProbe: the game screen asked again for the log off /rc logout just finished - left out."); }
+            catch { }
+            return;
+        }
         try { OnRequest("CPlayerSystem::LogOffCharacter", $"immediate={immediate}"); }
         catch { }
         ((delegate* unmanaged[Thiscall]<IntPtr, byte, void>)_origLogOffCharacter)(thisPtr, immediate);
@@ -272,6 +311,11 @@ internal static unsafe class LogoffOriginProbe
     /// </summary>
     internal static void OnLogoffCompleted(string via)
     {
+        if (_askedByUs)
+        {
+            _askedByUs = false;
+            _oursDoneAt = Math.Max(1, Environment.TickCount64);
+        }
         try
         {
             long now = Environment.TickCount64;

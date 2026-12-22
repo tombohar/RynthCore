@@ -24,6 +24,7 @@ internal static class Program
         NothingWhileExiting();
         LeavingTheScreenStartsOver();
         ZeroClockStillCounts();
+        LogOffRequests();
 
         Console.WriteLine($"{_checks} check(s), {_failed} failed.");
         return _failed == 0 ? 0 : 1;
@@ -150,6 +151,23 @@ internal static class Program
         Eq(p.Update(50_000, true, true, false, false), V.Detected, "a second visit is detected again");
         var seen = Run(p, 50_016, 55_100);
         Check(seen.Count == 1 && seen[0].Verdict == V.Close && seen[0].At >= 55_000, "and closes 5 s into the second visit");
+    }
+
+    /// <summary>/rc logout (a 2026-12-21 report: Leave Game On Death sent "/logout", which AC doesn't have).</summary>
+    private static void LogOffRequests()
+    {
+        _case = nameof(LogOffRequests);
+        static LogOffRequestPolicy.Verdict D(long age, bool inWorld = true, bool exiting = false, bool portaling = false, bool? ground = true) =>
+            LogOffRequestPolicy.Decide(age, inWorld, exiting, portaling, ground);
+        Check(D(0) == LogOffRequestPolicy.Verdict.Go, "standing in the world: at once");
+        Check(D(0, ground: null) == LogOffRequestPolicy.Verdict.Go, "the ground can't be read: not held for it");
+        Check(D(9_999, ground: false) == LogOffRequestPolicy.Verdict.Wait, "in mid-air: waits for the landing");
+        Check(D(10_000, ground: false) == LogOffRequestPolicy.Verdict.Go, "still in the air after 10 s: goes, as AC's idle log off does");
+        Check(D(30_000, portaling: true, ground: false) == LogOffRequestPolicy.Verdict.Wait, "portal space (the way to the lifestone): waits");
+        Check(D(30_000, inWorld: false, portaling: true, ground: null) == LogOffRequestPolicy.Verdict.Wait, "portal space with no character object: waits too");
+        Check(D(60_000, portaling: true) == LogOffRequestPolicy.Verdict.GiveUp, "a minute in portal space: gives up");
+        Check(D(0, inWorld: false, ground: null) == LogOffRequestPolicy.Verdict.Over, "character select: nothing to log off");
+        Check(D(0, exiting: true) == LogOffRequestPolicy.Verdict.Over, "the client is closing: nothing to do");
     }
 
     private static void ZeroClockStillCounts()

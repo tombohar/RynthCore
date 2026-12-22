@@ -242,7 +242,9 @@ internal static unsafe class ImGuiFonts
         if (Fonts[(int)UiFont.Ui11].NativePtr != null)
             io.NativePtr->FontDefault = Fonts[(int)UiFont.Ui11].NativePtr;
         else
-            io.Fonts.AddFontDefault(); // no Segoe UI: ImGui's built-in font keeps text readable
+            // No Segoe UI (Wine's fonts folder is empty): ImGui's built-in font keeps text readable. As
+            // FontDefault too: Get falls back to it, and with it null every frame threw (a Mac report, 2026-12-20).
+            io.NativePtr->FontDefault = io.Fonts.AddFontDefault().NativePtr;
 
         double ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
         RynthLog.UI($"ImGuiFonts: {CountBaked()} fonts queued at scale {scale:0.##} in {ms:0.0} ms " +
@@ -623,7 +625,9 @@ internal static unsafe class ImGuiFonts
         ImFontAtlas* old = io.NativePtr->Fonts;
         ImFontAtlas* fresh = (ImFontAtlas*)bake.Atlas;
         io.NativePtr->Fonts = fresh;   // the main context owns (and at shutdown deletes) whatever atlas it holds
-        io.NativePtr->FontDefault = bake.Base[(int)UiFont.Ui11].NativePtr;   // null: the atlas's first font
+        ImFont* ui = bake.Base[(int)UiFont.Ui11].NativePtr;
+        if (ui == null && fresh->Fonts.Size > 0) ui = ((ImFont**)fresh->Fonts.Data)[0];   // no Segoe UI: the built-in one (Get falls back to FontDefault)
+        io.NativePtr->FontDefault = ui;
         Array.Copy(bake.Base, Fonts, Fonts.Length);
         ScaledFonts.Clear();
         foreach (KeyValuePair<int, ImFontPtr[]> kv in bake.Scaled) ScaledFonts[kv.Key] = kv.Value;

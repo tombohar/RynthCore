@@ -35,6 +35,8 @@ namespace CombatSettingsTests
             ("KiteTagFirst", typeof(bool?), "true"),
             ("MeleeThroughWalls", typeof(bool?), "true"),   // Combat > Targeting > Melee through walls (2026-11-15)
             ("DebuffAllBeforeAttacking", typeof(bool?), "false"),   // Combat > Targeting > Debuff every monster in range before attacking (2026-11-22)
+            ("DebuffsOnly", typeof(bool?), "false"),   // Combat > Targeting > Debuffs only (no attack spells) (2026-12-21)
+            ("VulnedFirst", typeof(bool?), "false"),   // Combat > Targeting > Vulned monsters first (2026-12-21)
             ("ShowLosLine", typeof(bool?), "false"),                // Combat > Line Of Sight > Show Line of Sight (2026-11-26)
             ("DebuffWithWandInMelee", typeof(bool?), "true"),       // Combat > Debuffs With a Weapon > Swap to a wand for debuffs (2026-11-29; on by default since 12-10)
             ("DebuffWandSkipWhenHit", typeof(bool?), "true"),       // ... > Not while a monster is hitting you (2026-11-29)
@@ -107,6 +109,8 @@ namespace CombatSettingsTests
                 ("Combat", "Magic Response", "Combo", 0, 0, 3),   // beside Missile Response since 2026-11-11
                 ("Combat", "Melee through walls", "Bool", 1, 0, 1),   // on by default (2026-11-15)
                 ("Combat", "Debuff every monster in range before attacking", "Bool", 0, 0, 1),   // off by default (2026-11-22)
+                ("Combat", "Debuffs only (no attack spells)", "Bool", 0, 0, 1),
+                ("Combat", "Vulned monsters first", "Bool", 0, 0, 1),
                 ("Combat", "Show Line of Sight", "Bool", 0, 0, 1),   // off by default (2026-11-26)
                 ("Combat", "Swap to a wand for debuffs", "Bool", 1, 0, 1),   // on by default (2026-11-29; on since 12-10)
                 ("Buffing", "Buff with the best melee-defense wand", "Bool", 0, 0, 1),   // off by default (2026-11-29)
@@ -114,7 +118,7 @@ namespace CombatSettingsTests
             object older = Parse("{\"BoostNavPriority\":true}");            // what an older RynthAi sends
             object newer = Parse("{\"VariablePowerMin\":50,\"VariablePowerMax\":100,\"MissileEnvironmentResponse\":0,\"MagicEnvironmentResponse\":0," +
                                  "\"EnvironmentImpactLimit\":2,\"EnvironmentImpactWindowSec\":20,\"EnvironmentApproachMeters\":6,\"EnvironmentMinDistance\":3," +
-                                 "\"EnvironmentSkipSec\":30,\"KitePullMeters\":20,\"KiteTagFirst\":true,\"MeleeThroughWalls\":true,\"DebuffAllBeforeAttacking\":false,\"ShowLosLine\":false,\"DebuffWithWandInMelee\":true,\"DebuffWandSkipWhenHit\":true,\"BuffWandPrefersDefense\":false}");   // the plugin's own defaults
+                                 "\"EnvironmentSkipSec\":30,\"KitePullMeters\":20,\"KiteTagFirst\":true,\"MeleeThroughWalls\":true,\"DebuffAllBeforeAttacking\":false,\"DebuffsOnly\":false,\"VulnedFirst\":false,\"ShowLosLine\":false,\"DebuffWithWandInMelee\":true,\"DebuffWandSkipWhenHit\":true,\"BuffWandPrefersDefense\":false}");   // the plugin's own defaults
             foreach (var (tab, label, kind, def, min, max) in rows)
             {
                 object? row = Row(tab, label, kind);

@@ -17,6 +17,7 @@ using RynthCore.Engine.Net;
 using RynthCore.Headless.Adapter;
 using RynthCore.Headless.Host;
 using RynthCore.Headless.Net;
+using RynthCore.Headless.Messages;
 using RynthCore.Headless.Session;
 using RynthCore.Headless.World;
 
@@ -37,6 +38,9 @@ internal static class Program
         Environment.SetEnvironmentVariable("RYNTHSUITE_DIR", Dir);
         Environment.SetEnvironmentVariable("RYNTHCORE_DIR", Dir);
         WindowPlaces.PlacesFile = Path.Combine(Dir, "window-places.txt");   // not this PC's own
+        RynthCore.Engine.UI.Data.SenseStore.FolderOverride = Dir;          // nor its Sense list
+        RynthCore.Engine.UI.Data.SenseStore.SeedFile = Path.Combine(Dir, "game-sense.txt");
+        File.WriteAllText(RynthCore.Engine.UI.Data.SenseStore.SeedFile, "view=full\nterm=0|Seeded name\n");
         try
         {
             Run("framing", Framing);
@@ -64,6 +68,7 @@ internal static class Program
                 Run("panels, a second client in the same process", Panels);
                 Run("the Skills window, from the character", SkillsWindow);
                 Run("the Inventory, Item Count and Spell Bar windows, from the character", InventoryWindow);
+                Run("the Sense window, from the world around the character", SenseWindow);
                 Run("the headless client", HeadlessClient);
                 Run("shapes in the world (draw3d)", ShapesInTheWorld);
                 Run("the client's data folder (v103)", ClientDataFolder);
@@ -281,15 +286,15 @@ internal static class Program
     {
         static string Of(bool ai, bool lua, bool skills, params string[] taken) =>
             string.Join(",", RynthCore.HostUi.HostBar.EnginePanels(ai, lua, skills, t => taken.Contains(t, StringComparer.OrdinalIgnoreCase)));
-        T.Check(Of(true, true, false) == "Lua,Inventory,Item Tool", $"RynthAi and RynthLua, Oracle has Skills: {Of(true, true, false)}");
-        T.Check(Of(true, false, false) == "Inventory,Item Tool", "no RynthLua: no Lua button");
-        T.Check(Of(true, true, true) == "Lua,Inventory,Skills,Item Tool", "no Oracle tabs: Skills gets its button back");
-        T.Check(Of(false, false, false) == "Settings,Inventory", "no RynthAi: Settings gets its button, no Item Tool");
-        T.Check(Of(true, true, false, "lua") == "Inventory,Item Tool", "a plugin window titled Lua takes the place of the engine's");
-        foreach (string none in new[] { "Chat", "Radar", "Status", "Log", "Sense", "Mini Remote", "Tracker", "Vision" })
+        T.Check(Of(true, true, false) == "Lua,Inventory,Sense,Item Tool", $"RynthAi and RynthLua, Oracle has Skills: {Of(true, true, false)}");
+        T.Check(Of(true, false, false) == "Inventory,Sense,Item Tool", "no RynthLua: no Lua button");
+        T.Check(Of(true, true, true) == "Lua,Inventory,Skills,Sense,Item Tool", "no Oracle tabs: Skills gets its button back");
+        T.Check(Of(false, false, false) == "Settings,Inventory,Sense", "no RynthAi: Settings gets its button, no Item Tool");
+        T.Check(Of(true, true, false, "lua") == "Inventory,Sense,Item Tool", "a plugin window titled Lua takes the place of the engine's");
+        foreach (string none in new[] { "Chat", "Radar", "Status", "Log", "Mini Remote", "Tracker", "Vision" })
             T.Check(!Of(false, true, true).Split(',').Contains(none), none + " has no button (no face here, or its plugin isn't running)");
         string withTracker = string.Join(",", RynthCore.HostUi.HostBar.EnginePanels(true, true, false, _ => false, rynthTracker: true));
-        T.Eq(withTracker, "Lua,Tracker,Inventory,Item Tool", "RynthTracker running: the Tracker gets its button (the engine's face, linked)");
+        T.Eq(withTracker, "Lua,Tracker,Inventory,Sense,Item Tool", "RynthTracker running: the Tracker gets its button (the engine's face, linked)");
         T.Check(RynthCore.HostUi.HostDashboard.EngineCommand("/rc tracker") != null, "and /rc tracker is the host's");
     }
 
@@ -701,9 +706,16 @@ internal static class Program
             T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Lua", -1), 1, "and opens Lua");
             T.Check(Vertices() > beforeLua, "and it draws (\"RynthLua not connected\")");
             T.Check(RynthCore.Engine.UI.Data.UiSources.Lua.Current == null, "Lua has nothing from RynthLua (not loaded)");
+            // Sense: the engine's face, with nobody in the world.
+            int beforeSense = Vertices();
+            T.Eq(RynthCore.HostUi.HostDashboard.EngineCommand("/rc sense"), "", "/rc sense is answered");
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Sense", -1), 1, "and opens Sense");
+            T.Check(Vertices() > beforeSense, "and it draws");
+            T.Check(RynthCore.HostUi.HostDashboard.EngineCommand("/rc sense sideways")?.StartsWith("Usage", StringComparison.Ordinal) == true
+                || !RynthCore.Engine.UI.Data.SenseStore.Loaded, "/rc sense with a word it doesn't take says how");
             string? threw = said.FirstOrDefault(l => l.Contains(" threw ", StringComparison.Ordinal));
             T.Check(threw == null, $"none of them threw ({threw})");
-            foreach (string title in new[] { "Items", "Monsters", "Monster Detail", "Skills", "Inventory", "Item Count", "Item Tool", "Spell Bar", "Lua" })
+            foreach (string title in new[] { "Sense", "Items", "Monsters", "Monster Detail", "Skills", "Inventory", "Item Count", "Item Tool", "Spell Bar", "Lua" })
                 RynthCore.HostUi.HostDashboard.PanelOpen(title, 0);
         }
         finally
@@ -1667,6 +1679,182 @@ internal static class Program
         finally
         {
             server.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// The engine's Sense face in a client's panels: the rows are the world's objects that carry a watched name and
+    /// stand somewhere (never what is carried or worn), with the distance and direction from the character; a click
+    /// selects; a match that appears later is told in the player's chat; compact has no frame and lets the mouse through.
+    /// </summary>
+    private static void SenseWindow()
+    {
+        if (!File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "segoeui.ttf")))
+        {
+            T.Info("skipped: the engine's fonts need Windows' own (Segoe UI)");
+            return;
+        }
+        (List<byte[]> messages, ClientSession source) = Replay();
+        var log = new List<string>();
+        var client = new Recorder();
+        var server = NewServer(log);
+        using LinkClient link = Connect(client, "ui");
+        void Tick() { server.Tick(); link.Poll(); }
+        void For(int milliseconds)
+        {
+            var clock = Stopwatch.StartNew();
+            while (clock.ElapsedMilliseconds < milliseconds)
+            {
+                Tick();
+                Thread.Sleep(1);
+            }
+        }
+        void Save(string name)
+        {
+            if (Environment.GetEnvironmentVariable("RYNTH_ADAPTER_UI_PNG") is not { Length: > 0 } dir || client.LastFrame == null) return;
+            var picture = new UiRaster(1280, 1000);
+            picture.Draw(client.LastFrame, client.Textures);
+            Directory.CreateDirectory(dir);
+            picture.Save(Path.Combine(dir, name));
+        }
+        static RynthCore.Engine.UI.Data.SenseView View() =>
+            RynthCore.Engine.UI.Data.UiSources.Sense.Current?.Value ?? RynthCore.Engine.UI.Data.SenseView.Empty;
+        try
+        {
+            T.Check(Until(() => link.Ready, Tick), "connected");
+            RemoteSession session = LogIn(server, link, messages, source, Tick);
+            HostContext context = server.Connections[0].Context!;
+            WorldState world = session.World;
+            link.UiView(1280, 1000, 1f, true);
+            T.Check(Until(() => client.LastFrame != null, Tick), "the panels are drawn");
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("Sense", 1), 1, "Sense opens");
+            T.Check(Until(() => RynthCore.Engine.UI.Data.SenseStore.Loaded, Tick), "its list is read");
+            T.Check(RynthCore.Engine.UI.Data.SenseStore.Terms.Any(t => t.Text == "Seeded name" && !t.Enabled),
+                "with no list of RynthHost's own yet, it starts from the game's");
+
+            // Everything with a letter in its name: what stands around, not what is carried or worn.
+            var around = world.Objects.Values.Where(o => o.Id != Me && o.Desc.Id != 0 && o.Name.Length > 0
+                && o.ContainerId == 0 && o.WielderId == 0 && o.Position is { Cell: > 0xFFFF }).ToList();
+            var carried = world.Inventory().Where(o => o.Name.Length > 0).ToList();
+            T.Check(around.Count > 0 && carried.Count > 0, $"the capture has objects around ({around.Count}) and carried ones ({carried.Count})");
+            T.Check(RynthCore.Engine.UI.Data.SenseStore.Add("*", out string added), $"a term for everything ({added})");
+            T.Check(Until(() => View().Rows.Length > 0, Tick), $"matches show ({View().Status})");
+            For(600);
+            RynthCore.Engine.UI.Data.SenseRow[] rows = View().Rows;
+            T.Check(rows.Select(r => r.Id).ToHashSet().SetEquals(around.Select(o => o.Id)), $"exactly what stands around ({rows.Length} rows, {around.Count} objects)");
+            T.Check(!rows.Any(r => r.Id == Me || carried.Any(o => o.Id == r.Id)), "not the character, and nothing it carries");
+            WorldPosition here = world.PlayerObject!.Position!.Value;
+            var wrong = rows.Where(r => r.Measured && world.Get(r.Id)!.Position is { } p
+                && MathF.Abs(r.Distance - Geometry.Distance(here, p)) > 0.6f).ToList();
+            T.Check(rows.Any(r => r.Measured) && wrong.Count == 0, $"with their distance ({string.Join(", ", rows.Take(3).Select(r => r.Name + " " + r.DistanceText + " " + r.CompassText))})");
+            T.Check(rows.Zip(rows.Skip(1)).All(p => p.First.Distance <= p.Second.Distance), "nearest first");
+            RynthCore.Engine.UI.Data.SenseRow? east = rows.FirstOrDefault(r => r.Measured && r.Distance > 3 && world.Get(r.Id)!.Position!.Value.Landblock == here.Landblock);
+            if (east != null)
+            {
+                WorldPosition p = world.Get(east.Id)!.Position!.Value;
+                float bearing = (MathF.Atan2(p.X - here.X, p.Y - here.Y) * 180f / MathF.PI + 360f) % 360f;
+                T.Check(MathF.Abs(bearing - east.Bearing) < 0.5f, $"and their direction (0 = north, clockwise): {east.Name} {east.Bearing:0}");
+            }
+            T.Check(RynthCore.Engine.Compatibility.PlayerPhysicsHooks.TryGetPlayerCompassSnapshot(out float facing)
+                && MathF.Abs(facing - RynthCore.Headless.Host.Objects.ObjectProps.Heading(here.Qw, here.Qz)) < 0.01f, $"the arrows turn with the character's compass heading ({facing:0})");
+            foreach (RynthCore.Engine.UI.Data.SenseRow r in rows)
+            {
+                WorldObject o = world.Get(r.Id)!;
+                bool monster = RynthCore.Headless.Host.Objects.ObjectProps.IsAttackable(o, world.PlayerObject);
+                if (o.IsCreature && (o.Desc.DescriptionFlags & 0x2008) == 0)
+                    T.Check(r.Kind == (monster ? RynthCore.Engine.UI.Data.SenseKind.Monster : RynthCore.Engine.UI.Data.SenseKind.Npc), $"{r.Name} is {r.Kind}");
+            }
+            Save("sense-window.png");
+
+            // A click selects the object in the game; the crosshair adds its exact name.
+            uint pick = rows[0].Id;
+            T.Check(RynthCore.Engine.Compatibility.AcMainThreadQueue.EnqueueOverlaySelect(pick), "a click on a row");
+            T.Eq(context.SelectedId, pick, "selects the object");
+            T.Check(RynthCore.HostUi.HostDashboard.EngineCommand("/rc sense addselected")?.Contains(rows[0].Name, StringComparison.Ordinal) == true,
+                "/rc sense addselected adds its name");
+            T.Check(RynthCore.Engine.UI.Data.SenseStore.Terms.Any(t => t.Text == rows[0].Name && t.Exact), "as an exact term");
+
+            // A match that appears while watching is told in chat: the server creates an object the scan hasn't seen.
+            byte[]? create = messages.LastOrDefault(m => m.Length > 8 && BinaryPrimitives.ReadUInt32LittleEndian(m) == 0xF745
+                && BinaryPrimitives.ReadUInt32LittleEndian(m.AsSpan(4)) == pick);
+            T.Check(create != null, "the capture has its CreateObject");
+            RynthCore.Engine.UI.Data.SenseStore.SetAlerts(chat: true, beep: false);
+            if (create != null)
+            {
+                string name = rows[0].Name;
+                world.ForgetObject(pick);
+                T.Check(Until(() => View().Rows.All(r => r.Id != pick), Tick), "gone from the world, gone from the list");
+                RynthCore.HostUi.HostDashboard.PanelOpen("Sense", 0);
+                For(700);
+                int printed = client.Printed.Count;
+                link.ServerMessage(create);
+                T.Check(Until(() => client.Printed.Skip(printed).Any(l => l.Contains("Sense: " + name, StringComparison.Ordinal)), Tick),
+                    $"back again, with the panel closed: a line in the player's chat ({string.Join(" | ", client.Printed.Skip(printed))})");
+                RynthCore.HostUi.HostDashboard.PanelOpen("Sense", 1);
+            }
+            RynthCore.Engine.UI.Data.SenseStore.SetAlerts(chat: false, beep: false);
+
+            // An import from a file that isn't there answers in chat, from the file thread.
+            int said = client.Printed.Count;
+            string missing = Path.Combine(Dir, "No  Such Folder", "patterns.txt");
+            T.Check(RynthCore.HostUi.HostDashboard.EngineCommand("/rc sense import " + missing)?.StartsWith("Sense: reading", StringComparison.Ordinal) == true, "/rc sense import FILE");
+            T.Check(Until(() => client.Printed.Skip(said).Any(l => l.StartsWith("[RynthHost] Sense:", StringComparison.Ordinal) && l.Contains(missing, StringComparison.Ordinal)), Tick),
+                $"says the file isn't there, its path as typed ({string.Join(" | ", client.Printed.Skip(said))})");
+
+            // Compact: no frame, only the rows; the mouse goes to the game beside them.
+            var full = new UiRaster(1280, 1000);
+            For(300);
+            full.Draw(client.LastFrame!, client.Textures);
+            T.Check(RynthCore.HostUi.HostDashboard.EngineCommand("/rc sense compact on")?.Contains("ompact", StringComparison.Ordinal) == true, "/rc sense compact on");
+            T.Eq(RynthCore.Engine.UI.Data.SenseStore.Layout, RynthCore.Engine.UI.Data.SenseLayoutMode.Compact, "the look changes");
+            For(500);
+            var small = new UiRaster(1280, 1000);
+            small.Draw(client.LastFrame!, client.Textures);
+            Save("sense-compact.png");
+            T.Check(Painted(small) < Painted(full) * 0.6, $"compact paints much less: no frame or background ({Painted(small)} of {Painted(full)} pixels)");
+            link.UiMouseMove(1200, 950);
+            T.Check(Until(() => client.LastFrame is { WantMouse: false }, Tick), "and beside it the mouse is the game's");
+            context.ActSetSelected(0);
+            link.UiMouseMove(120, 297);
+            T.Check(Until(() => client.LastFrame is { WantMouse: true }, Tick), "over a row it is the list's");
+            For(150);
+            link.UiMouseButton(0, true);
+            For(100);
+            link.UiMouseButton(0, false);
+            T.Check(Until(() => context.SelectedId != 0, Tick) && View().Rows.Any(r => r.Id == context.SelectedId),
+                $"and a click there selects that object ({world.Get(context.SelectedId)?.Name})");
+            link.UiMouseMove(1200, 950);
+            T.Check(Until(() => client.LastFrame is { WantMouse: false }, Tick), "and gives the mouse back when it leaves");
+            T.Check(RynthCore.HostUi.HostDashboard.EngineCommand("/rc sense compact off") != null
+                && RynthCore.Engine.UI.Data.SenseStore.Layout == RynthCore.Engine.UI.Data.SenseLayoutMode.Full, "/rc sense compact off");
+
+            // The list is RynthHost's own file; the game's is left alone.
+            string own = Path.Combine(Dir, "sense.txt");
+            T.Check(Until(() => File.Exists(own) && File.ReadAllText(own) is { } text && text.Contains("term=1|*", StringComparison.Ordinal) && text.Contains("view=full", StringComparison.Ordinal), Tick),
+                "the list is saved in RynthHost's folder");
+            T.Check(!File.ReadAllText(RynthCore.Engine.UI.Data.SenseStore.SeedFile!).Contains('*'), "and the game's list isn't written");
+
+            // What the other panels read of the same world: the Ranges drawer tells a monster from an item.
+            WorldObject item = carried[0];
+            T.Check(RynthCore.Engine.Compatibility.ClientObjectHooks.TryGetSnapshotPwdInfo(item.Id, out _, out uint inPack, out uint worn)
+                && (inPack != 0 || worn != 0), "a carried item's container or wielder is known");
+            RynthCore.HostUi.HostDashboard.PanelOpen("Sense", 0);
+            RynthCore.Engine.UI.Data.SenseStore.Clear();
+            string? threw = log.FirstOrDefault(l => l.Contains(" threw ", StringComparison.Ordinal));
+            T.Check(threw == null, $"nothing threw ({threw})");
+        }
+        finally
+        {
+            server.Dispose();
+        }
+
+        static int Painted(UiRaster picture)
+        {
+            int n = 0;
+            for (int y = 0; y < 1000; y += 2)
+                for (int x = 0; x < 1280; x += 2)
+                    if (picture.At(x, y) != ((byte)0x30, (byte)0x30, (byte)0x30)) n++;
+            return n;
         }
     }
 

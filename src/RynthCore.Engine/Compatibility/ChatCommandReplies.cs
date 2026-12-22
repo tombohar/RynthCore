@@ -170,6 +170,7 @@ internal static class ChatCommandReplies
         V("hooks", "Usage: /rc hooks [status] | /rc hooks on|off <name>", null, "uihooks"),
         V("flightdump", "Usage: /rc flightdump [note] | /rc flightdump auto <reason>", null),
         V("quit", "Usage: /rc quit (closes the client, as its close button)", null, "exit"),
+        V("logout", "Usage: /rc logout (logs the character off, to character select)", null, "logoff"),
         V("report", "Usage: /rc report [what went wrong] (alone: opens the Report a problem panel)", null),
         V("flight", "Usage: /rc flight [status|mark <text>|on|off|auto on|off]", null),
         V("autoid", "Usage: /rc autoid [all|limited|off]  (alone: status)", null),

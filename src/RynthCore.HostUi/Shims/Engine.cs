@@ -67,14 +67,38 @@ namespace RynthCore.Engine.Compatibility
             return name.Length > 0;
         }
 
-        public static bool TryGetSnapshotAttackable(uint objectId, out bool attackable) { attackable = false; return false; }
-        public static bool TryGetSnapshotItemType(uint objectId, out uint typeFlags) { typeFlags = 0; return false; }
+        public static uint[] LiveObjectIds => HostBridge.World?.ObjectIds() ?? Array.Empty<uint>();
+
+        public static bool TryGetSnapshotAttackable(uint objectId, out bool attackable)
+        {
+            attackable = false;
+            return HostBridge.World?.TryGetAttackable(objectId, out attackable) == true;
+        }
+
+        public static bool TryGetSnapshotItemType(uint objectId, out uint typeFlags)
+        {
+            typeFlags = 0;
+            return HostBridge.World?.TryGetHeader(objectId, out typeFlags, out _, out _, out _, out _) == true;
+        }
+
         public static bool TryGetSnapshotPwdInfo(uint objectId, out uint bitfield, out uint containerId, out uint wielderId)
         {
             bitfield = containerId = wielderId = 0;
-            return false;
+            return HostBridge.World?.TryGetHeader(objectId, out _, out bitfield, out containerId, out wielderId, out _) == true;
         }
-        public static bool TryGetObjectWcid(uint objectId, out uint wcid) { wcid = 0; return false; }
+
+        public static bool TryGetSnapshotPosition(uint objectId, out uint objCellId, out float x, out float y, out float z)
+        {
+            objCellId = 0;
+            x = y = z = 0;
+            return HostBridge.World?.TryGetPosition(objectId, out objCellId, out x, out y, out z) == true;
+        }
+
+        public static bool TryGetObjectWcid(uint objectId, out uint wcid)
+        {
+            wcid = 0;
+            return HostBridge.World?.TryGetHeader(objectId, out _, out _, out _, out _, out wcid) == true && wcid != 0;
+        }
 
         /// <summary>The Skills panel's numbers (PlayerProgressHooks.Prefetch), from rynth-host's world model.</summary>
         internal static bool ReadPlayerProgressLive(PlayerProgress dst)
@@ -82,6 +106,11 @@ namespace RynthCore.Engine.Compatibility
             dst.Clear();
             return HostBridge.ReadPlayerProgress(dst);
         }
-        public static bool TryGetObjectInstanceIdProperty(uint objectId, uint stype, out uint value) { value = 0; return false; }
+
+        public static bool TryGetObjectInstanceIdProperty(uint objectId, uint stype, out uint value)
+        {
+            value = 0;
+            return HostBridge.World?.TryGetInstanceId(objectId, stype, out value) == true;
+        }
     }
 }

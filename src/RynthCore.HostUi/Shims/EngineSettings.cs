@@ -44,17 +44,39 @@ namespace RynthCore.Engine.Compatibility
         public static bool HasObservedLoginComplete => RynthCore.HostUi.HostBridge.InWorld();
     }
 
+    /// <summary>Out of the world is HasObservedLoginComplete false here: the session's state says both.</summary>
+    internal static class LogoutLifecycleHooks
+    {
+        public static bool HasObservedLogout => false;
+    }
+
+    internal static class TeleportStateHooks
+    {
+        public static bool IsPortaling => RynthCore.HostUi.HostBridge.World?.Portaling == true;
+    }
+
     internal enum AutoIdMode { All = 0, Limited = 1, Off = 2 }
 
     // ChatCommandOrigin and ChatCommandReplies: the engine's own file, linked (Compatibility/ChatCommandReplies.cs).
 
-    /// <summary>Chat lines the engine would print go to the plugins' chat here (HostBridge).</summary>
+    /// <summary>
+    /// Chat lines the engine would print go to the player's chat (HostBridge.WriteToChat), from the next hub step:
+    /// any thread may queue one (Sense's import answers from the file thread).
+    /// </summary>
     internal static partial class AcMainThreadQueue
     {
+        private static readonly System.Collections.Concurrent.ConcurrentQueue<(string Text, int Type)> ChatLines = new();
+
         public static bool EnqueueWriteToChat(string text, int chatType)
         {
-            RynthCore.HostUi.HostBridge.Log(text);
+            ChatLines.Enqueue((text, chatType));
             return true;
+        }
+
+        /// <summary>Prints the queued lines. The plugin thread, between frames (HostDashboard.Step).</summary>
+        internal static void FlushChat()
+        {
+            while (ChatLines.TryDequeue(out var line)) RynthCore.HostUi.HostBridge.WriteToChat(line.Text, line.Type);
         }
     }
 
@@ -87,7 +109,20 @@ namespace RynthCore.Engine.Compatibility
             out float qw, out float qz, out bool headingValid, out float heading)
         {
             objCellId = 0; x = y = z = qw = qz = heading = 0; headingValid = false;
-            return false;
+            if (RynthCore.HostUi.HostBridge.World?.TryGetPlayerPose(out objCellId, out x, out y, out z, out qw, out qz) != true) return false;
+            // The engine's heading here is GetPlayerHeading's: 0 = east, counter-clockwise (HeadingMath).
+            heading = (90f - HeadingMath.CompassFromYaw(qw, qz) + 360f) % 360f;
+            headingValid = true;
+            return true;
+        }
+
+        /// <summary>Compass heading: 0 = north, clockwise.</summary>
+        public static bool TryGetPlayerCompassSnapshot(out float heading)
+        {
+            heading = 0;
+            if (!TryGetPlayerPoseSnapshot(out _, out _, out _, out _, out float qw, out float qz, out _, out _)) return false;
+            heading = HeadingMath.CompassFromYaw(qw, qz);
+            return true;
         }
     }
 }

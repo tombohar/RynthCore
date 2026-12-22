@@ -237,13 +237,25 @@ not shims.
 (`ImGui/BarLook.cs`: the button size, the panels' Phosphor icons, the icon button lit in the theme's accent while its
 window is open, the bar's styles), with the grip (drag to move) and the fold caret, in the rows Settings > Display sets.
 Its buttons follow the game bar's rules (`HostBar.EnginePanels`): Lua while RynthLua runs for the client, Inventory,
-Skills only while RynthOracle can't show its tabs, Item Tool, Settings only without RynthAi; then the plugins' windows
+Skills only while RynthOracle can't show its tabs, Sense, Item Tool, Settings only without RynthAi; then the plugins' windows
 with "bar", then their script windows. Not on it: RL and pop out, the grip's menu (bar size), the bar icon dropdowns
 ("barMenu"), and a saved place (it starts at the top left). Test: AdapterTests "the Rynth bar's engine panels".
 
 The Tracker (2026-12-16) is the engine's face (`ImGui/Panels/TrackerFace.cs` and `UI/Data/TrackerSource.cs`, moved out of
 P1Faces/PanelSources to be linked), with a bar button while RynthTracker runs and `/rc tracker`. Vision is RynthVision's own
 window: it offers it on any host with plugin API v91 or later, light hook or not (RynthHost has none).
+
+**Sense** (2026-12-21) is the engine's face, watch list and scan (`SenseFace`, `SenseData`, `SenseModel`, linked), with
+its bar button and `/rc sense` in every form (`compact`, `collapse`, `view`, `addselected`, `import`). The scan reads the
+world model (`HostBridge.World`, `HostContext.Surroundings.cs`): every object the server described that stands somewhere,
+its distance and direction from the character. The dungeon names are RynthNav's places (`RynthNavAtlas.cs`, split from
+`RynthNavAtlasData.cs` to be linked). The list is rynth-host's own (`rynth-host\sense.txt`); until it is changed there it
+is the game's `sense.txt`. The compact looks have no frame and take the mouse only over their rows (`IImGuiPanel.Bare`,
+now also in `Shims/PanelHost.cs`). Alerts need the client's panels shown (the scan runs with their frames); the Sense
+window itself may be closed. The same reads answer the Ranges drawer's selected monster (it said "Not a monster" for all)
+and "Set current" in the engine's Meta editor face. Lines the engine's panels print go to the player's chat now
+(`HostBridge.WriteToChat`), not only to the log. Test: AdapterTests "the Sense window, from the world around the character".
+
 Not there yet: the other engine panels themselves (chat, RynthNav's panels), saved window places, pop-outs, and the engine's look for more than one client per process (HostUi is
 static: the client that attached last has it).
 

@@ -113,6 +113,10 @@ internal sealed class RynthAiSettings
     // Debuff every monster in range before attacking (RynthAi 2026-11-22, off by default). Null until RynthAi
     // sends it; a save sends null back, which RynthAi leaves alone.
     public bool? DebuffAllBeforeAttacking { get; set; }
+    // Debuffs only (no attack spells) (RynthAi 2026-12-21, off by default). Null until RynthAi sends it.
+    public bool? DebuffsOnly { get; set; }
+    // Vulned monsters first (RynthAi 2026-12-21, off by default). Null until RynthAi sends it.
+    public bool? VulnedFirst { get; set; }
     // Swap to a wand for debuffs, and its "Not while a monster is hitting you" (RynthAi 2026-11-29; off, and on
     // by default). Buffing > Buff with the best melee-defense wand (off by default). Null until RynthAi sends
     // them; a save sends null back, which RynthAi leaves alone.

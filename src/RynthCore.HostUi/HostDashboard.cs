@@ -53,6 +53,12 @@ internal static unsafe class HostDashboard
         Directory.CreateDirectory(own);
         Engine.UI.Data.ItemHudStore.FolderOverride ??= own;
         Engine.ImGuiBackend.Panels.InventorySettingsStore.FolderOverride ??= own;
+        // Sense's watch list too; until it is changed here it is the game's own list.
+        if (SenseStore.FolderOverride == null)
+        {
+            SenseStore.SeedFile = SenseStore.DefaultPath;
+            SenseStore.FolderOverride = own;
+        }
         EntryPoint.InitStartedUtc = DateTime.UtcNow;
         // Settings leaves out the tabs that only mean something inside acclient.exe (before its first use).
         SettingsHostTabs.Hidden = new[] { "Game Client", "Hotkeys" };
@@ -62,7 +68,7 @@ internal static unsafe class HostDashboard
         UiSources.EnsureRegistered();
         // The engine's own faces that work here: Settings (RynthAi's Advanced Settings and the look), Items,
         // Monsters (the Damage panel and its Monster Detail), Skills (also drawn in Oracle's window), Inventory,
-        // Item Count, Item Tool, the Spell Bar and Lua.
+        // Item Count, Item Tool, the Spell Bar, Lua and Sense.
         Engine.ImGuiBackend.Panels.SettingsFace.Register();
         Engine.ImGuiBackend.Panels.ItemsFace.Register();
         Engine.ImGuiBackend.Panels.DamageFace.Register();
@@ -73,6 +79,7 @@ internal static unsafe class HostDashboard
         Engine.ImGuiBackend.Panels.ItemToolFace.Register();
         Engine.ImGuiBackend.Panels.SpellBarFace.Register();
         Engine.ImGuiBackend.Panels.LuaFace.Register();
+        Engine.ImGuiBackend.Panels.SenseFace.Register();
         // The Tracker, RynthTracker's session numbers (the engine's spec, P1Faces.Register); its bar button shows
         // while RynthTracker runs for the client (HostBar.EnginePanels).
         ImGuiPanelHost.Register(Engine.ImGuiBackend.Panels.TrackerFace.Title,
@@ -116,6 +123,7 @@ internal static unsafe class HostDashboard
             "tracker" => Engine.ImGuiBackend.Panels.TrackerFace.Title,
             "inventory" or "inv" when words.Length == 2 => "Inventory",
             "spellbar" => "Spell Bar",
+            "sense" when words.Length == 2 => Engine.ImGuiBackend.Panels.SenseFace.Title,
             "map" or "worldmap" => "World Map",
             "dungeonmap" => "Dungeon Map",
             "lua" => "Lua",
@@ -127,6 +135,8 @@ internal static unsafe class HostDashboard
             _ => null,
         };
         if (SkillsCommand(verb, words) is { } skills) return skills;
+        if (verb == "sense" && words.Length > 2)
+            return SenseCommand(line.Trim().Split((char[]?)null, 3, StringSplitOptions.RemoveEmptyEntries)[2]);
         if (verb == "spellbar" && words.Length > 2 && words[2].Equals("status", StringComparison.OrdinalIgnoreCase))
         {
             uint[][]? tabs = Engine.Compatibility.AcSpellFavorites.Tabs;
@@ -249,6 +259,35 @@ internal static unsafe class HostDashboard
     }
 
     /// <summary>
+    /// "/rc sense compact on|off | collapse on|off | view ... | addselected [contains] | import [file]", as the
+    /// engine's (RynthCoreChatCommands.SenseLayoutCommand, with its replies). The import's result comes as a second
+    /// line, once the file has been read.
+    /// </summary>
+    private static string SenseCommand(string args)
+    {
+        if (!SenseStore.Loaded)
+        {
+            SenseStore.EnsureLoadQueued();
+            return "Can't change the Sense list or view yet: its settings are still loading. Try again in a moment.";
+        }
+        if (SenseLayout.IsAddSelected(args, out bool exactName))
+        {
+            SenseStore.AddSelected(out string message, exactName);
+            return "Sense: " + message;
+        }
+        if (SenseLayout.IsImport(args, out string importFile))
+        {
+            SenseStore.ImportVirindiSense(importFile, (text, ok) => Engine.Compatibility.AcMainThreadQueue.EnqueueWriteToChat(
+                "[RynthHost] Sense: " + text,
+                ok ? Engine.Compatibility.ChatCommandReplies.OkChatType : Engine.Compatibility.ChatCommandReplies.FailChatType));
+            return "Sense: reading the Virindi Sense list...";
+        }
+        SenseLayoutAnswer a = SenseLayout.Apply(args, SenseStore.Layout, ImGuiPanelHost.IsOpen(Engine.ImGuiBackend.Panels.SenseFace.Title));
+        if (a.Ok) SenseStore.SetLayout(a.Next);
+        return a.Reply;
+    }
+
+    /// <summary>
     /// What /rc opens and closes panels with: the host's whole SetPanelOpen (a plugin's window of that
     /// title first, as RynthAi's Meta and Loot Editor windows), else <see cref="PanelOpen"/>.
     /// </summary>
@@ -332,6 +371,7 @@ internal static unsafe class HostDashboard
     {
         if (InFrame) return;
         UiDataHub.Step();
+        Engine.Compatibility.AcMainThreadQueue.FlushChat();
     }
 
     /// <summary>After ImGui.NewFrame: the theme is (re)applied when it changed.</summary>

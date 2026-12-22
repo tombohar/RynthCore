@@ -155,6 +155,9 @@ internal static class GameTickHooks
         // The camera's keys from a plugin (AcCamera, v99), the same moment AC's own camera keys arrive.
         try { AcCamera.Drain(); }
         catch { }
+        // /rc logout (AcLogOff), the same moment AC's own log out button is pressed.
+        try { AcLogOff.Tick(portaling); }
+        catch { }
 
         // Run AC's own game-logic + physics + animation pass.
         int result;

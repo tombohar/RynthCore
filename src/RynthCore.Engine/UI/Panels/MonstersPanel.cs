@@ -61,8 +61,8 @@ internal static partial class MonstersPanel
     private static readonly (string Field, string Label, string Tip)[] Toggles =
     {
         ("Fester",      "F",  "Fester (Decrepitude's Grasp / Fester Other)"),
-        ("Broadside",   "B",  "Broadside (Missile Weapons Ineptitude)"),
-        ("GravityWell", "G",  "Gravity Well (Vulnerability Other)"),
+        ("Broadside",   "B",  "Lower missile defense (Broadside of a Barn / Defenselessness)"),
+        ("GravityWell", "G",  "Lower melee defense (Gravity Well / Vulnerability)"),
         ("Imperil",     "I",  "Imperil (Gossamer Flesh / Imperil Other)"),
         ("Yield",       "Y",  "Yield (Magic Yield Other)"),
         ("Vuln",        "V",  "Vulnerability (element-matched)"),
@@ -598,7 +598,7 @@ internal static partial class MonstersPanel
         };
         attachTip(exprBtn, hasExpr
             ? $"Expression: {rule.MatchExpression}"
-            : "Set a match expression\nVariables: name, range, typeid, maxhp, metastate\nExamples: range>5, name==drudge ravener");
+            : "Set a match expression\nVariables: name, species, range, typeid, maxhp, metastate\nExamples: range>5, species==Drudge, name==\"Drudge Ravener\"");
         exprBtn.Click += (_, _) => onToggleExpr();
         Grid.SetColumn(exprBtn, col++);
         grid.Children.Add(exprBtn);
@@ -737,7 +737,7 @@ internal static partial class MonstersPanel
         });
         stack.Children.Add(new TextBlock
         {
-            Text = "Variables: name, range, typeid, maxhp, metastate, true, false",
+            Text = "Variables: name, species, range, typeid, maxhp, metastate, true, false",
             Foreground = ColMute,
             FontSize = 10,
         });

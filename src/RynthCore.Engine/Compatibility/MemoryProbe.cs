@@ -54,6 +54,11 @@ internal static unsafe class MemoryProbe
 
     // 1 = QueryWorkingSetEx unavailable or failing: every probe uses VirtualQuery (old behaviour).
     private static int _fastDisabled;
+    // Wine on macOS never marks a page resident, so every probe paid for QueryWorkingSetEx and then
+    // VirtualQuery (a player's report, 2026-12-20: 40-240 ms hitches). After this many pages in a row
+    // with none ever resident, the fast path turns itself off. Windows answers resident at once.
+    private const int NeverResidentLimit = 4096;
+    private static int _neverResident;   // pages so far; -1 = one was resident, stop counting
 
     private static long _fastPages;
     private static long _slowCalls;
@@ -193,7 +198,40 @@ internal static unsafe class MemoryProbe
             if (verdict >= 0)
                 return verdict == 1;
         }
+        else if (InScope)
+        {
+            int verdict = FromCache(ptr, length, requiredMask);
+            if (verdict >= 0)
+                return verdict == 1;
+        }
         return Slow(ptr, length, requiredMask);
+    }
+
+    /// <summary>The walk cache's answer without asking the system: 1 / 0 as TryFast, -1 = not all of it is cached.</summary>
+    private static int FromCache(IntPtr ptr, int length, uint requiredMask)
+    {
+        ulong start = unchecked((ulong)(nuint)ptr);
+        ulong last = start + (ulong)(length - 1);
+        if (last > uint.MaxValue)
+            return 0;
+        ulong firstPage = start >> PageShift, lastPage = last >> PageShift;
+        if (lastPage - firstPage >= MaxFastPages)
+            return -1;
+        for (ulong page = firstPage; page <= lastPage; page++)
+        {
+            uint cached = CachedProtection(page);
+            if (cached == 0) return -1;
+            if (Judge(cached, requiredMask) == 0) return 0;
+        }
+        return 1;
+    }
+
+    private static void NoteNotResident(int pages)
+    {
+        int seen = Volatile.Read(ref _neverResident);
+        if (seen < 0) return;
+        if (Interlocked.Add(ref _neverResident, pages) >= NeverResidentLimit)
+            Interlocked.Exchange(ref _fastDisabled, 1);
     }
 
     // 1 = every page resident and acceptable, 0 = a resident page is refused,
@@ -253,7 +291,11 @@ internal static unsafe class MemoryProbe
         {
             ulong flags = (ulong)(nuint)info[i].Flags;
             if ((flags & 1) == 0)
+            {
+                NoteNotResident(1);
                 return -1; // not resident: committed-but-trimmed, untouched, reserved or free - ask VirtualQuery
+            }
+            if (_neverResident >= 0) Volatile.Write(ref _neverResident, -1);
             uint protect = (uint)((flags >> 4) & 0x7FF); // PSAPI_WORKING_SET_EX_BLOCK.Win32Protection
             if (protect == 0)
                 return -1; // resident but no protection reported: let VirtualQuery decide
@@ -275,6 +317,10 @@ internal static unsafe class MemoryProbe
                 return false;
             if (mbi.State != MEM_COMMIT)
                 return false;
+            // Inside a walk the page keeps this answer too (as TryFast's pages do): one VirtualQuery per
+            // page and walk where the fast path can't answer, not one per probe.
+            if (InScope && mbi.Protect != 0)
+                RememberProtection(unchecked((ulong)(nuint)ptr) >> PageShift, mbi.Protect & 0x7FF);
             if ((mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0)
                 return false;
             if (requiredMask != 0 && (mbi.Protect & requiredMask) == 0)

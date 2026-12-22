@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\RynthCore.Engine\UI\Data\RynthNavAtlasRecalls.cs" Link="Engine\RynthNavAtlasRecalls.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\RynthNavLearnedVendors.cs" Link="Engine\RynthNavLearnedVendors.cs" />
   </ItemGroup>
 
 </Project>

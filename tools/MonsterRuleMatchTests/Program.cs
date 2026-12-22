@@ -79,6 +79,11 @@ internal static class Program
             "a false expression drops the longer rule");
         Eq(MonsterRuleMatch.Pick(rules, "Drudge", r => r.Name, r => r.MatchExpression, (r, e) => e == "true"), 2,
             "no named match: the nameless expression rule");
+        string label = MonsterRuleMatch.ExpressionLabel("species==Drudge");
+        var labelled = new List<Rule> { new(label, "true"), new("Gloom") };
+        Eq(MonsterRuleMatch.Pick(labelled, "Drudge", r => r.Name, r => r.MatchExpression, (r, e) => e == "true"), 0, "a labelled expression rule matches by its expression");
+        Eq(MonsterRuleMatch.Pick(labelled, "Gloom Shadow", r => r.Name, r => r.MatchExpression, (r, e) => e == "true"), 1, "a name rule wins over it");
+        Eq(MonsterRuleMatch.Pick(labelled, "Drudge", r => r.Name), -1, "no evaluator (the engine): never");
     }
 
     private static void DefaultAndBlank()
