@@ -223,6 +223,7 @@ internal sealed partial class InventoryFace
         bool open = ImGuiNET.ImGui.BeginPopup("##inv_batch_confirm");
         ImGuiNET.ImGui.PopStyleVar();
         if (!open) { PopMenuStyle(); return; }
+        ScaleMenu();
         try
         {
             ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, Amber);
@@ -295,9 +296,14 @@ internal sealed partial class InventoryFace
             GroupAction(DropKind.Give, target.Id, target.Name);
         if (ImGuiNET.ImGui.BeginMenu(_menuMove, idle))
         {
+            ScaleMenu();
             foreach (InventoryPack p in view.Packs)
+            {
+                ImGuiNET.ImGui.PushID(unchecked((int)p.Id));   // packs share names: ImGui's IDs come from the label
                 if (ImGuiNET.ImGui.MenuItem(p.Name, p.FillText, false, true))
                     GroupAction(DropKind.Pack, p.Id, p.Name);
+                ImGuiNET.ImGui.PopID();
+            }
             ImGuiNET.ImGui.EndMenu();
         }
         ImGuiNET.ImGui.Separator();

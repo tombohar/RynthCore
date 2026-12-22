@@ -97,6 +97,7 @@ internal sealed partial class InventoryFace
         bool open = ImGuiNET.ImGui.BeginPopup(BuyPopupId);
         ImGuiNET.ImGui.PopStyleVar();
         if (!open) { PopMenuStyle(); return; }
+        ScaleMenu();
         try
         {
             VendorSnapshot? snap = VendorTrade.TradableSnapshot;

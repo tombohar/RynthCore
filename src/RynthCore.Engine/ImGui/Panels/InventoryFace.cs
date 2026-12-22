@@ -327,6 +327,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
         PushMenuStyle();
         if (ImGuiNET.ImGui.BeginPopup("##inv_more_menu"))
         {
+            ScaleMenu();
             // AC's own bags (2026-11-26: a player took this window for a replacement of AC's and
             // couldn't find the way back).
             if (ImGuiNET.ImGui.MenuItem(PhosphorIcons.Backpack + " Use AC's own bags", "/rc inv ac", false, AcPanels.CanToggle))
@@ -685,11 +686,11 @@ internal sealed partial class InventoryFace : IImGuiPanel
         var sz = new Vector2(w, PackRowH);
         if (ImGuiNET.ImGui.InvisibleButton(id, sz)) _pack = packId;
         bool hot = ImGuiNET.ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
-        if (!wide && hot && _dragItem == null && ImGuiNET.ImGui.BeginTooltip())
+        if (!wide && hot && _dragItem == null && BeginScaledTooltip())
         {
             ImGuiNET.ImGui.TextUnformatted(name);
             ImGuiNET.ImGui.TextUnformatted(fill);
-            ImGuiNET.ImGui.EndTooltip();
+            EndScaledTooltip();
         }
         bool on = _pack == packId;
         bool dropHot = (_dragItem != null && drop != DropKind.None || LootDropTargets.Dragging != 0 && drop == DropKind.Pack) && hot;
@@ -1268,7 +1269,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
             if (_hoverLabel == null) return;
             ImGuiNET.ImGui.PushStyleColor(ImGuiCol.PopupBg, ShellBg);
             ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Border, Teal);
-            if (ImGuiNET.ImGui.BeginTooltip())
+            if (BeginScaledTooltip())
             {
                 ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, Amber);
                 ImGuiNET.ImGui.TextUnformatted(_hoverLabel);
@@ -1279,7 +1280,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
                     ImGuiNET.ImGui.TextUnformatted(_hoverLabel2);
                     ImGuiNET.ImGui.PopStyleColor();
                 }
-                ImGuiNET.ImGui.EndTooltip();
+                EndScaledTooltip();
             }
             ImGuiNET.ImGui.PopStyleColor(2);
             return;
@@ -1292,7 +1293,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
         InventoryTooltip? extra = InventoryModel.Tooltip;
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.PopupBg, ShellBg);
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Border, Teal);
-        if (ImGuiNET.ImGui.BeginTooltip())
+        if (BeginScaledTooltip())
         {
             ImGuiNET.ImGui.PushTextWrapPos(ImGuiNET.ImGui.GetFontSize() * 24);
             ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, Amber);
@@ -1308,7 +1309,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
                 ImGuiNET.ImGui.PopStyleColor();
             }
             ImGuiNET.ImGui.PopTextWrapPos();
-            ImGuiNET.ImGui.EndTooltip();
+            EndScaledTooltip();
         }
         ImGuiNET.ImGui.PopStyleColor(2);
     }
@@ -1341,6 +1342,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
         PushMenuStyle();
         bool open = ImGuiNET.ImGui.BeginPopup("##inv_ctx");
         if (!open) { PopMenuStyle(); return; }
+        ScaleMenu();
         try
         {
             InventoryItem? it = _ctxItem;
@@ -1363,12 +1365,15 @@ internal sealed partial class InventoryFace : IImGuiPanel
             }
             if (ImGuiNET.ImGui.BeginMenu("Move to", idle))
             {
+                ScaleMenu();
                 foreach (InventoryPack p in view.Packs)
                 {
                     bool here = p.Id == it.Container && it.Wielder == 0;
                     bool fits = !it.RequiresPackSlot || p.IsMain;   // a focus goes in the main pack only
+                    ImGuiNET.ImGui.PushID(unchecked((int)p.Id));   // packs share names ("Pack" five times): ImGui's IDs come from the label
                     if (ImGuiNET.ImGui.MenuItem(p.Name, p.FillText, here, !here && fits))
                         Act(InventoryActionKind.Move, it, p.Id, p.Name, 0);
+                    ImGuiNET.ImGui.PopID();
                 }
                 ImGuiNET.ImGui.EndMenu();
             }
@@ -1410,6 +1415,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
     private static void MiniRemoteMenu(InventoryItem it)
     {
         if (!ImGuiNET.ImGui.BeginMenu("Add to Mini Remote")) return;
+        ScaleMenu();
         if (ImGuiNET.ImGui.MenuItem("First empty slot"))
             UI.Data.RynthAiCommands.ApplyRemoteCommand("remoteslot", "first " + it.Id.ToString(CultureInfo.InvariantCulture));
         ImGuiNET.ImGui.Separator();
@@ -1445,6 +1451,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
         bool open = ImGuiNET.ImGui.BeginPopup("##inv_split");
         ImGuiNET.ImGui.PopStyleVar();
         if (!open) { PopMenuStyle(); return; }
+        ScaleMenu();
         try
         {
             InventoryItem? it = _splitItem;
@@ -1507,8 +1514,12 @@ internal sealed partial class InventoryFace : IImGuiPanel
         return null;
     }
 
+    // The menus (right-click, more, split, batch, vendor) are their own ImGui windows: the panel's Text size
+    // (Settings > Interface) reaches them only through the font pushed here, so on a 4K screen they stayed at the
+    // base size while the rest of the panel grew (a request from a 4K player, 2026-12-22).
     private static void PushMenuStyle()
     {
+        ImGuiNET.ImGui.PushFont(ImGuiFonts.Get(UiFont.Ui11));
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.PopupBg, ShellBg);
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Border, Teal);
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, Text);
@@ -1523,5 +1534,34 @@ internal sealed partial class InventoryFace : IImGuiPanel
     {
         ImGuiNET.ImGui.PopStyleVar();
         ImGuiNET.ImGui.PopStyleColor(7);
+        ImGuiNET.ImGui.PopFont();
+    }
+
+    // ...and the panel's own size (the - / + in the Classic title bar): each menu, submenu and tooltip calls this once
+    // it is open. A popup already takes the scale of the window it opens from (a menu from the panel does; a submenu
+    // or a tooltip does not), so only what is missing is set: the size applied twice made an 80% panel's menus 64%.
+    private static void ScaleMenu()
+    {
+        ImGuiNET.ImGui.SetWindowFontScale(1f);
+        ImFontPtr font = ImGuiNET.ImGui.GetFont();
+        float unscaled = font.FontSize * font.Scale * ImGuiNET.ImGui.GetIO().FontGlobalScale;
+        float inherited = unscaled > 0f ? ImGuiNET.ImGui.GetFontSize() / unscaled : 1f;
+        ImGuiNET.ImGui.SetWindowFontScale(inherited > 0f ? InventorySettingsStore.SizeFactor / inherited : 1f);
+    }
+
+    // The hover tooltips (an item, a pack, an empty slot) are their own windows as well: the Text size font from before
+    // they open, the panel's own size once they are.
+    private static bool BeginScaledTooltip()
+    {
+        ImGuiNET.ImGui.PushFont(ImGuiFonts.Get(UiFont.Ui11));
+        if (!ImGuiNET.ImGui.BeginTooltip()) { ImGuiNET.ImGui.PopFont(); return false; }
+        ScaleMenu();
+        return true;
+    }
+
+    private static void EndScaledTooltip()
+    {
+        ImGuiNET.ImGui.EndTooltip();
+        ImGuiNET.ImGui.PopFont();
     }
 }
