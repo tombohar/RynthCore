@@ -327,6 +327,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
         PushMenuStyle();
         if (ImGuiNET.ImGui.BeginPopup("##inv_more_menu"))
         {
+            ScaleMenu();
             // AC's own bags (2026-11-26: a player took this window for a replacement of AC's and
             // couldn't find the way back).
             if (ImGuiNET.ImGui.MenuItem(PhosphorIcons.Backpack + " Use AC's own bags", "/rc inv ac", false, AcPanels.CanToggle))
@@ -1341,6 +1342,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
         PushMenuStyle();
         bool open = ImGuiNET.ImGui.BeginPopup("##inv_ctx");
         if (!open) { PopMenuStyle(); return; }
+        ScaleMenu();
         try
         {
             InventoryItem? it = _ctxItem;
@@ -1363,12 +1365,15 @@ internal sealed partial class InventoryFace : IImGuiPanel
             }
             if (ImGuiNET.ImGui.BeginMenu("Move to", idle))
             {
+                ScaleMenu();
                 foreach (InventoryPack p in view.Packs)
                 {
                     bool here = p.Id == it.Container && it.Wielder == 0;
                     bool fits = !it.RequiresPackSlot || p.IsMain;   // a focus goes in the main pack only
+                    ImGuiNET.ImGui.PushID(unchecked((int)p.Id));   // packs share names ("Pack" five times): ImGui's IDs come from the label
                     if (ImGuiNET.ImGui.MenuItem(p.Name, p.FillText, here, !here && fits))
                         Act(InventoryActionKind.Move, it, p.Id, p.Name, 0);
+                    ImGuiNET.ImGui.PopID();
                 }
                 ImGuiNET.ImGui.EndMenu();
             }
@@ -1410,6 +1415,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
     private static void MiniRemoteMenu(InventoryItem it)
     {
         if (!ImGuiNET.ImGui.BeginMenu("Add to Mini Remote")) return;
+        ScaleMenu();
         if (ImGuiNET.ImGui.MenuItem("First empty slot"))
             UI.Data.RynthAiCommands.ApplyRemoteCommand("remoteslot", "first " + it.Id.ToString(CultureInfo.InvariantCulture));
         ImGuiNET.ImGui.Separator();
@@ -1445,6 +1451,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
         bool open = ImGuiNET.ImGui.BeginPopup("##inv_split");
         ImGuiNET.ImGui.PopStyleVar();
         if (!open) { PopMenuStyle(); return; }
+        ScaleMenu();
         try
         {
             InventoryItem? it = _splitItem;
@@ -1529,4 +1536,8 @@ internal sealed partial class InventoryFace : IImGuiPanel
         ImGuiNET.ImGui.PopStyleColor(7);
         ImGuiNET.ImGui.PopFont();
     }
+
+    // ...and the panel's own size (the - / + in the Classic title bar): SetWindowFontScale reaches only the window it is
+    // called in, so each menu and submenu calls this once it is open.
+    private static void ScaleMenu() => ImGuiNET.ImGui.SetWindowFontScale(InventorySettingsStore.SizeFactor);
 }

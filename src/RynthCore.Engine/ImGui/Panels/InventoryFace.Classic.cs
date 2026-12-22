@@ -741,6 +741,7 @@ internal sealed partial class InventoryFace
         PushMenuStyle();
         if (ImGuiNET.ImGui.BeginPopup("##vault_ctx"))
         {
+            ScaleMenu();
             VaultItem? it = _vaultCtx;
             if (it == null) ImGuiNET.ImGui.CloseCurrentPopup();
             else
