@@ -262,6 +262,10 @@ internal sealed class RynthAiSettings
     // rows hide, and a save sends null back, which RynthAi reads as unchanged.
     public bool? TrackBreadcrumbs { get; set; }
     public bool? ShowRouteOverlay { get; set; }
+    // RynthAi NavOverlay.ShowHud (the Nav HUD window, /ra navhud) and NavRecoveryEnabled (Find A Way Back
+    // When Stuck). Null = a RynthAi that doesn't send them: the rows hide, and a save sends null back.
+    public bool? ShowNavHud { get; set; }
+    public bool? NavRecoveryEnabled { get; set; }
     // RynthAi dungeon patrol (/ra dunnav-patrol; RynthAi DungeonPatrolOptions). The defaults are
     // the patrol as it was before these settings; an older plugin ignores them.
     public int DunPatrolCoverage { get; set; }               // 0 whole dungeon, 1 loops only, 2 everything, 3 sweep
@@ -321,6 +325,8 @@ internal sealed class RynthAiSettings
     public bool? SkipUnusableBuffs { get; set; }
     // Recast dispelled buffs in a fight (2026-12-01: recasting dispels is an option). Null until RynthAi sends it.
     public bool? RecastDispelledInFight { get; set; }
+    // RynthAi FastBuffChain: the next buff goes out on the server's answer. Null = a RynthAi that doesn't send it.
+    public bool? FastBuffChain { get; set; }
     public int BuffMinSkillLevelTier1 { get; set; } = 35;
     public int BuffMinSkillLevelTier2 { get; set; } = 85;
     public int BuffMinSkillLevelTier3 { get; set; } = 135;

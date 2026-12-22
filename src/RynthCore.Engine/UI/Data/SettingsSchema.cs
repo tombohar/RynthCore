@@ -1221,6 +1221,10 @@ internal static class SettingsSchema
                 BreadcrumbsTip + SameAsNavPanel, when: s => s.TrackBreadcrumbs.HasValue),
             Bool("Route Overlay", s => s.ShowRouteOverlay ?? true, (s, v) => s.ShowRouteOverlay = v,
                 RouteOverlayTip + SameAsNavPanel, when: s => s.ShowRouteOverlay.HasValue),
+            Bool("Nav HUD", s => s.ShowNavHud ?? true, (s, v) => s.ShowNavHud = v,
+                "A small movable window with the waypoint nav is heading for: distance, direction and the next step.\n" +
+                "It shows while a route is loaded or being recorded. Its own close button turns this off too. On by default. /ra navhud [on|off]",
+                when: s => s.ShowNavHud.HasValue),
             Float("Ring Thickness", s => s.NavRingThickness, (s, v) => s.NavRingThickness = v, 1f, 16f, 1f),
             Float("Line Thickness", s => s.NavLineThickness, (s, v) => s.NavLineThickness = v, 1f, 16f, 1f),
             Float("Height Offset", s => s.NavHeightOffset, (s, v) => s.NavHeightOffset = v, -5f, 5f, 0.05f,
@@ -1265,6 +1269,11 @@ internal static class SettingsSchema
                 "that moved you 10 yd or more all head for the closest waypoint on the route. A waypoint you have already\n" +
                 "walked past is skipped for the one after it, so nav doesn't turn back. Once routes only look ahead.\n" +
                 "Off: nav carries on to the waypoint it was heading for, and a loaded route starts at its first point."),
+            Bool("Find A Way Back When Stuck", s => s.NavRecoveryEnabled ?? true, (s, v) => s.NavRecoveryEnabled = v,
+                "When a jump doesn't free a stuck character, or nav wanders far off the route, plan a way back to the route\n" +
+                "round walls and obstacles (the dungeon map indoors, RynthNav outdoors) and open doors on the way.\n" +
+                "Off: only the jump and side-step escapes. On by default.",
+                when: s => s.NavRecoveryEnabled.HasValue),
             Spacer(),
             Section("Dungeon Patrol"),
             Combo("Coverage", DunPatrolCoverages, s => Math.Clamp(s.DunPatrolCoverage, 0, DunPatrolCoverages.Length - 1), (s, v) => s.DunPatrolCoverage = v,
@@ -1390,6 +1399,11 @@ internal static class SettingsSchema
                 "The buffs RynthAi leaves out because this character can't use them, listed in chat (/ra buff skipped)."),
             Int("Buff Spell Interval (ms)", s => s.SpellCastIntervalMs, (s, v) => s.SpellCastIntervalMs = v, 100, 1500, 50,
                 "Delay between BUFF / utility spell casts (not combat).\nLower = faster buff chains. 400ms is a good balance.\nBelow 200ms may cause fizzles or dropped casts on laggy servers."),
+            Bool("Chain buffs on the server's answer", s => s.FastBuffChain ?? true, (s, v) => s.FastBuffChain = v,
+                "Send the next buff as soon as the server finishes the last one, without waiting for the cast's recoil\n" +
+                "animation to end. A refused cast turns it off for the rest of that buff pass.\n" +
+                "On by default. Off: every buff waits for the animation.",
+                when: s => s.FastBuffChain.HasValue),
             Bool("Use Buff Items", s => s.UseBuffItems, (s, v) => s.UseBuffItems = v,
                 "Use Asheron's Benediction, Asheron's Lesser Benediction and Blackmoor's Favor\nfrom your pack whenever their buff isn't on you (they're never used up)."),
             Bool("Buff with the best melee-defense wand", s => s.BuffWandPrefersDefense ?? false, (s, v) => s.BuffWandPrefersDefense = v,

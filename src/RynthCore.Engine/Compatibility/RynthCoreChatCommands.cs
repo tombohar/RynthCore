@@ -787,6 +787,12 @@ internal static class RynthCoreChatCommands
                 ReplyLines(ClientActionGates.RequestUnlock());
                 return;
 
+            case "clearswings":
+                // Run by the next main-thread look, which writes the result to chat.
+                SwingBacklogAction.Request();
+                AnswersItself();
+                return;
+
             case "vitals":
             case "hud":
             {

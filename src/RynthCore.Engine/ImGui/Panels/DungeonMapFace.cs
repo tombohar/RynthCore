@@ -1228,11 +1228,7 @@ internal static class DungeonMapSettingsStore
     /// Per-kind marker size and name label (added 2026-10-15). The map has always named everything
     /// but items on the ground, so names start on for every other kind.
     /// </summary>
-    public static readonly MarkerStyleSettings Markers = new(new[]
-    {
-        true, true, true, true, true, true, true, true, true, true, true,
-        false, // item on the ground
-    });
+    public static readonly MarkerStyleSettings Markers = new(MarkerStyleSettings.AllNamesExcept(RadarKind.GroundItem));
 
     private static string FilePath
     {

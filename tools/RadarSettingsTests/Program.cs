@@ -243,6 +243,12 @@ namespace RadarSettingsTests
         // Out-of-range values are pulled in, junk is ignored, other keys are left alone.
         private static void StyleKeysClampAndIgnore()
         {
+            // The Dungeon Map's defaults: one flag per kind, whatever the count (R-20261222-143912-9dde).
+            var map = new MarkerStyleSettings(MarkerStyleSettings.AllNamesExcept(RadarKind.GroundItem));
+            for (byte k = 0; k < RadarKind.Count; k++)
+                Check(map.NameShown(k) == (k != RadarKind.GroundItem), $"map names: {RadarKind.Name(k)}");
+            Check(MarkerStyleSettings.Keys.Length == RadarKind.Count, "a settings key per kind");
+
             var st = new MarkerStyleSettings(new bool[RadarKind.Count]);
             Check(st.TryLoad("size.door", "99") && st.Size[RadarKind.Door] == MarkerStyleSettings.MaxSize, "huge size clamped");
             Check(st.TryLoad("size.door", "0.01") && st.Size[RadarKind.Door] == MarkerStyleSettings.MinSize, "tiny size clamped");

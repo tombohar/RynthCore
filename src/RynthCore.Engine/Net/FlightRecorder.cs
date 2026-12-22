@@ -214,6 +214,20 @@ internal static unsafe class FlightRecorder
         }
         catch { }
         try { if (PlayerPhysicsHooks.TryGetCastGestureInProgress(out bool g)) s.Gesture = g ? (byte)1 : (byte)0; } catch { }
+        try
+        {
+            if (PlayerPhysicsHooks.TryReadAnimQueue(out var q))
+            {
+                s.AnimRead = 1;
+                s.Motions = q.Motions > FlightSummary.QueueCap ? (byte)255 : (byte)q.Motions;
+                s.Anims = q.Anims > FlightSummary.QueueCap ? (byte)255 : (byte)q.Anims;
+                s.HeadMotion = q.HeadMotion;
+                s.HeadAnim = q.HeadAnim;
+                s.AnimCounter = q.Counter;
+                s.Framerate = q.Framerate;
+            }
+        }
+        catch { }
         c.TakeCounters(ref s);
         int sendErrors = RawPacketHooks.SendErrors;
         s.SendErrors = (ushort)Math.Clamp(sendErrors - _lastSendErrors, 0, ushort.MaxValue);

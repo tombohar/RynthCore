@@ -832,6 +832,26 @@ internal static unsafe class Program
         var u = new FlightSummary { RealBusy = FlightSummary.Unknown, PendingType = 0xFFFFFFFF, Attacking = 255, Gesture = 255 };
         c.WriteSummary(u);
         Has(Last(c), "m_cBusy ? (engine 0) | item request ? | attacking ? | gesture ?", "unknowns");
+        Eq(Last(c).Contains("queue:"), false, "queues not read: nothing said about them");
+        // The 12-17 swing backlog (R-20261217-232733-5ad9): the queue lengths, their first motions and the frame rate.
+        c.WriteSummary(new FlightSummary { RealBusy = 1, PendingType = 0, Attacking = 1, Gesture = 1, AnimRead = 1, Motions = 29, HeadMotion = 0x10000058,
+                                           Anims = 3, HeadAnim = 0x10000058, AnimCounter = 412, Framerate = 30f });
+        Has(Last(c), "gesture 1 | queue: 29 motion(s) (first 0x10000058), 3 anim(s) (first 0x10000058), counter 412, playing at 30 fps", "queues");
+        c.WriteSummary(new FlightSummary { RealBusy = 0, PendingType = 0, Attacking = 0, Gesture = 0, AnimRead = 1, Motions = 255, Framerate = float.NaN });
+        Has(Last(c), "queue: over 200 motion(s) (first 0), 0 anim(s), counter 0, nothing playing", "past the cap, nothing playing");
+        var round = FlightSummary.Read(Bytes(new FlightSummary { AnimRead = 1, Motions = 7, HeadAnim = 0x41000003, AnimCounter = -2, Framerate = 126.5f }));
+        Eq(round.Motions, (byte)7, "motions round trip");
+        Eq(round.HeadAnim, 0x41000003u, "head anim round trip");
+        Eq(round.AnimCounter, -2, "counter round trip");
+        Eq(round.Framerate, 126.5f, "frame rate round trip");
+        Eq(FlightSummary.Read(new byte[40]).AnimRead, (byte)0, "an older 40-byte summary reads as not read");
+    }
+
+    private static byte[] Bytes(in FlightSummary s)
+    {
+        var b = new byte[FlightSummary.Size];
+        s.Write(b);
+        return b;
     }
 
     private static void DecodeTruncatedAndGarbage()

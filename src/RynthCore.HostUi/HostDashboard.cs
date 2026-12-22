@@ -349,6 +349,12 @@ internal static unsafe class HostDashboard
     }
 
     /// <summary>Builds the engine's atlas into <paramref name="io"/> at <paramref name="scale"/> (its pixels: io.Fonts.GetTexDataAsRGBA32).</summary>
+    /// <summary>The text sizes besides normal in the atlas now (ImGuiFonts).</summary>
+    public static int BakedTextSizes => ImGuiFonts.BakedStepCount;
+
+    /// <summary>At most this many text sizes besides normal are baked; RynthHost lowers it when the atlas is too big to send.</summary>
+    public static int MaxTextSizes { get => ImGuiFonts.MaxBakedSteps; set => ImGuiFonts.MaxBakedSteps = value; }
+
     public static void BuildFonts(ImGuiIOPtr io, float scale)
     {
         long t0 = Stopwatch.GetTimestamp();

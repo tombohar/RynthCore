@@ -26,11 +26,12 @@ internal static class PlayerPhysicsHooks
     // motion completes — confirmed via offline RE of acclient.exe: ctor 0x529810
     // zeroes it, pop sites 0x528AD0/0x528B40, stop-all 0x528A50). A spell-cast
     // wind-up/release gesture is queued here while it animates and the list
-    // empties when it finishes. Locomotion uses the +0x4C/+0x54 channels
-    // directly and does NOT enqueue here, so a non-empty list is a clean
-    // "an action gesture is in progress" signal. We read ONLY the head pointer
-    // value and never dereference it, so this is safe against AC freeing nodes
-    // on its own thread.
+    // empties when it finishes. Locomotion enqueues here too (DoInterpretedMotion
+    // 0x528F70, StopInterpretedMotion 0x529080 and StopCompletely 0x528A50 each add
+    // an entry), so a non-empty list means "motions still to finish", not only a
+    // gesture. The gates read ONLY the head pointer value and never dereference it,
+    // so they are safe against AC freeing nodes; TryReadAnimQueue walks the list,
+    // on the main thread, each node probed.
     private const int CMotionPendingMotionsHeadOffset = 0x80;
 
     // CMotionInterp::get_max_speed — Chorizite RVA 0x001278C0, our client is +0x1000
@@ -543,6 +544,21 @@ internal static class PlayerPhysicsHooks
         }
     }
 
+    /// <summary>The player's CPhysicsObj, through its CMotionInterp. Main thread only.</summary>
+    public static bool TryGetPlayerPhysicsObj(out IntPtr physicsObj)
+    {
+        physicsObj = IntPtr.Zero;
+        if (!MainThreadGuard.IsOnMainThread())
+            return false;
+        if (!TryGetCMotionInterp(out IntPtr cmi) || cmi == IntPtr.Zero || !MemoryProbe.IsReadable(cmi + CMotionInterpPhysicsObjOffset, 4))
+            return false;
+        IntPtr phys = Marshal.ReadIntPtr(cmi + CMotionInterpPhysicsObjOffset);
+        if (phys == IntPtr.Zero || !MemoryProbe.IsReadable(phys + CPhysicsObjPartArrayOffset, 4))
+            return false;
+        physicsObj = phys;
+        return true;
+    }
+
     /// <summary>
     /// The first pending motion of CMotionInterp (0: none), for AcMainThreadQueue's gesture defer
     /// (GestureDeferRule): the same pointer there for seconds is a motion that isn't playing.
@@ -565,6 +581,105 @@ internal static class PlayerPhysicsHooks
             head = IntPtr.Zero;
             return false;
         }
+    }
+
+    // The swing backlog (2026-12-20, the 12-17 mini-jump reports R-20261217-232733-5ad9 and
+    // R-20261218-011508-8d24): the pending lists stayed full for ~30 s after the last swing arrived.
+    // Offsets from acclient's own types: CMotionInterp.physics_obj +0x08, MotionNode {next +0,
+    // motion +8}; CPhysicsObj.part_array +0x10; CPartArray.sequence +0x08 (CSequence.curr_anim +0x38,
+    // so +0x40), CPartArray.motion_table_manager +0x50; MotionTableManager.animation_counter +0x20,
+    // pending_animations head +0x24, AnimNode {next +0, motion +8}; AnimSequenceNode.framerate +0x10.
+    private const int CMotionInterpPhysicsObjOffset = 0x08;
+    private const int CPhysicsObjPartArrayOffset = 0x10;
+    private const int CPartArrayCurrAnimOffset = 0x40;
+    private const int CPartArrayMotionTableManagerOffset = 0x50;
+    private const int MotionTableManagerCounterOffset = 0x20;
+    private const int MotionTableManagerPendingHeadOffset = 0x24;
+    private const int AnimSequenceNodeFramerateOffset = 0x10;
+    private const int ListNodeMotionOffset = 0x08;
+    private const int CMotionInterpStandingLongJumpOffset = 0x70;   // the jump charge: blocks walk/run/sidestep while set
+    private const int AnimNodeNumAnimsOffset = 0x0C;
+    private const uint ActionMotionBit = 0x10000000;                // swings, casts, kits: queued one after another, never merged
+    // R-20261211-215744-dd10 had 127 swings in 33 s, and each server swing adds at least two entries (its stance and itself).
+    public const int AnimQueueWalkCap = 600;
+
+    /// <summary>One look at the player's animation queues, for the flight recorder's 1 s line.</summary>
+    public struct AnimQueueSample
+    {
+        public int Motions;        // CMotionInterp pending motions; AnimQueueWalkCap + 1 = more than the cap
+        public uint HeadMotion;    // the first one's motion id, 0 when none
+        public int Anims;          // MotionTableManager pending animations
+        public uint HeadAnim;
+        public int Counter;        // MotionTableManager.animation_counter
+        public float Framerate;    // the animation playing now (CSequence.curr_anim); NaN when none
+        public int MotionActions;  // of Motions, how many are actions (0x1xxxxxxx: swings, casts)
+        public int AnimActions;    // the same for Anims
+        public uint AnimGroups;    // animations still to finish, all of Anims together (AnimNode.num_anims)
+        public uint Forward;       // CMotionInterp's interpreted forward command
+        public int JumpCharge;     // CMotionInterp.standing_longjump
+    }
+
+    /// <summary>
+    /// Counts the pending motions and animations and reads the playing animation's frame rate.
+    /// Main thread only, so AC isn't changing the lists under us; every node is probed before it is
+    /// read and each walk stops at AnimQueueWalkCap. False when anything along the way can't be read.
+    /// </summary>
+    public static bool TryReadAnimQueue(out AnimQueueSample q)
+    {
+        q = new AnimQueueSample { Framerate = float.NaN };
+        if (!MainThreadGuard.IsOnMainThread())
+            return false;
+        if (!TryGetCMotionInterp(out IntPtr cmi) || cmi == IntPtr.Zero || !MemoryProbe.IsReadable(cmi, 0x88))
+            return false;
+        try
+        {
+            // A page is asked about once per look, however many entries sit on it.
+            using var walk = MemoryProbe.BeginWalk();
+            q.Forward = unchecked((uint)Marshal.ReadInt32(cmi + CMotionForwardIdOffset));
+            q.JumpCharge = Marshal.ReadInt32(cmi + CMotionInterpStandingLongJumpOffset);
+            if (!CountList(Marshal.ReadIntPtr(cmi + CMotionPendingMotionsHeadOffset), out q.Motions, out q.HeadMotion, out q.MotionActions, out _))
+                return false;
+            IntPtr phys = Marshal.ReadIntPtr(cmi + CMotionInterpPhysicsObjOffset);
+            if (phys == IntPtr.Zero || !MemoryProbe.IsReadable(phys + CPhysicsObjPartArrayOffset, 4))
+                return false;
+            IntPtr parts = Marshal.ReadIntPtr(phys + CPhysicsObjPartArrayOffset);
+            if (parts == IntPtr.Zero || !MemoryProbe.IsReadable(parts, CPartArrayMotionTableManagerOffset + 4))
+                return false;
+            IntPtr curr = Marshal.ReadIntPtr(parts + CPartArrayCurrAnimOffset);
+            if (curr != IntPtr.Zero && MemoryProbe.IsReadable(curr + AnimSequenceNodeFramerateOffset, 4))
+                q.Framerate = BitConverter.Int32BitsToSingle(Marshal.ReadInt32(curr + AnimSequenceNodeFramerateOffset));
+            IntPtr mtm = Marshal.ReadIntPtr(parts + CPartArrayMotionTableManagerOffset);
+            if (mtm == IntPtr.Zero || !MemoryProbe.IsReadable(mtm, MotionTableManagerPendingHeadOffset + 4))
+                return false;
+            q.Counter = Marshal.ReadInt32(mtm + MotionTableManagerCounterOffset);
+            return CountList(Marshal.ReadIntPtr(mtm + MotionTableManagerPendingHeadOffset), out q.Anims, out q.HeadAnim, out q.AnimActions, out q.AnimGroups);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // A list whose nodes hold next at +0 and a motion id at +8 (MotionNode, AnimNode). The sum of
+    // the words at +0xC is num_anims for AnimNode (MotionNode keeps its jump error there: ignored).
+    private static bool CountList(IntPtr node, out int count, out uint head, out int actions, out uint groups)
+    {
+        count = 0;
+        head = 0;
+        actions = 0;
+        groups = 0;
+        while (node != IntPtr.Zero)
+        {
+            if (count > AnimQueueWalkCap) return true;   // more than the cap: counted as cap + 1
+            if (!MemoryProbe.IsReadable(node, AnimNodeNumAnimsOffset + 4)) return false;
+            uint motion = unchecked((uint)Marshal.ReadInt32(node + ListNodeMotionOffset));
+            if (count == 0) head = motion;
+            if ((motion & 0xF0000000) == ActionMotionBit) actions++;
+            groups += unchecked((uint)Marshal.ReadInt32(node + AnimNodeNumAnimsOffset));
+            count++;
+            node = Marshal.ReadIntPtr(node);
+        }
+        return true;
     }
 
     /// <summary>

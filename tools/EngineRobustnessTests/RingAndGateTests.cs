@@ -15,6 +15,9 @@ internal static partial class Program
         GestureDeferStopsWaitingOnAStuckMotion();
         GestureDeferHeldTimeIsNotLateness();
         GestureDeferStopsWaitingOnABusyListWithNoSwing();
+        GestureDeferSeesSwingsWhileTheRingIsEmpty();
+        MotionQueueWatchLogsABusyList();
+        SwingHoldWaitsForThePendingSwing();
         RingRefusesStartsDuringATransition();
         RingStopRunsFirstAfterTheWindow();
         CastStopFindsAnOutOfOrderStop();
@@ -130,6 +133,100 @@ internal static partial class Program
         var c = new GestureDeferRule(2_500);
         Check(c.Defer(0x900, 0, false, out _), "a cast's gesture: the ring waits");
         Check(c.Defer(0x904, 2_000, false, out bool cw) && !cw, "2 s into it: still waiting, not stuck");
+    }
+
+    // 5ad9, 18:25:35-41 (flight-34988-20261217-182708): a fight with the attack flag set throughout, but
+    // the ring looked only when an attack was queued, about once a second and as one swing ended, so the
+    // rule read "no swing" and fired 10 ms after a server swing.
+    private static void GestureDeferSeesSwingsWhileTheRingIsEmpty()
+    {
+        _case = "gesture defer, looks between entries";
+        bool Fight(bool observe)
+        {
+            var r = new GestureDeferRule(2_500);
+            bool fired = false;
+            nint head = 0x100;
+            for (long t = 1; t < 20_000; t += 50, head += 4)
+            {
+                bool entry = t % 1_000 == 1;          // the flag reads clear just then
+                if (observe) r.Observe(head, !entry, t);
+                if (!entry) continue;
+                r.Defer(head, t, false, out bool w);
+                fired |= w;
+            }
+            return fired;
+        }
+        Check(Fight(observe: false), "looking only with an entry queued, a fight reads as no swing (the shipped rule)");
+        Check(!Fight(observe: true), "with the looks in between it doesn't");
+
+        // The list emptied while nothing was queued: the busy time starts over.
+        var e = new GestureDeferRule(2_500);
+        e.Defer(0x100, 1, false, out _);
+        e.Observe(0, false, 3_000);
+        e.Defer(0x200, 5_500, false, out bool early);
+        Check(!early && e.BusyAgeMs(5_500) == 0, "an empty list seen in between restarts the busy time");
+
+        // Looks alone never start a wedge or shorten a wait (a 14 s recall, then one action queued).
+        var c = new GestureDeferRule(2_500);
+        for (long t = 1; t < 10_000; t += 50) c.Observe(0x300, false, t);
+        Check(c.Defer(0x300, 10_000, false, out bool cw) && !cw, "a long gesture is still waited on when the first action comes");
+
+        // A real no-swing spell still fires with the looks on.
+        var s = new GestureDeferRule(2_500);
+        long when = 0;
+        nint h = 0x100;
+        for (long t = 1; t < 10_000 && when == 0; t += 50, h += 4)
+        {
+            s.Observe(h, false, t);
+            s.Defer(h, t, false, out bool w);
+            if (w) when = t;
+        }
+        Check(when > 5_000 && when < 5_200, $"no swing at all: not waited on after 5 s (took {when})");
+        s.Observe(h, true, when + 50);
+        Check(!s.Wedged, "a swing seen in between ends it");
+    }
+
+    private static void SwingHoldWaitsForThePendingSwing()
+    {
+        _case = "swing hold";
+        var r = new SwingHoldRule();
+        Check(!r.Hold(0, 1_000), "nothing pending: the attack goes");
+        Check(r.Hold(1, 2_000), "a swing still to play: held");
+        Check(r.Hold(3, 6_900), "still held just under the limit");
+        Check(!r.Hold(3, 7_000), "after 5 s of holding, one goes");
+        Check(r.Hold(3, 7_050), "and the next waits again");
+        Check(!r.Hold(0, 8_000), "queue played out: goes");
+        Check(r.Hold(1, 20_000), "a new swing: its own time");
+        r.Emptied();
+        Check(r.Hold(1, 30_000), "emptied between two requests: the time starts over");
+    }
+
+    private static void MotionQueueWatchLogsABusyList()
+    {
+        _case = "motion queue watch";
+        var w = new MotionQueueWatch();
+        int lines = 0;
+        long first = 0;
+        for (long t = 1_000; t < 31_000; t += 50)      // a 30 s fight
+            if (w.Look(true, true, t) != MotionQueueWatch.Say.Nothing) lines++;
+        Check(lines == 0, "a fight logs nothing");
+        for (long t = 31_000; t < 64_000; t += 50)     // then 33 s of swings still playing
+            if (w.Look(true, false, t) == MotionQueueWatch.Say.Busy) { lines++; if (first == 0) first = t; }
+        Check(first >= 33_400 && first <= 33_600, $"first line 2.5 s after the last swing ({first})");
+        Check(lines == 7, $"then one every 5 s ({lines})");
+        Check(w.Look(false, false, 64_000) == MotionQueueWatch.Say.Emptied && w.LastBusyMs == 63_000, $"and one when it empties ({w.LastBusyMs})");
+        Check(w.Look(false, false, 64_050) == MotionQueueWatch.Say.Nothing, "only once");
+        w.Look(true, false, 70_000);
+        Check(w.Look(false, false, 72_000) == MotionQueueWatch.Say.Nothing, "a short gesture logs nothing");
+        w.Look(true, false, 80_000);
+        w.Look(true, false, 86_000);
+        w.Reset();
+        Check(w.Look(false, false, 87_000) == MotionQueueWatch.Say.Nothing, "nothing carried over a portal");
+
+        string text = MotionQueueWatch.Describe(58, 29, 0x8000003E, 57, 28, 0x10000197, 40, 1, 30f, 0x41000003, 0, 600);
+        Check(text == "Queues: motions 58 (29 actions, first 0x8000003E), animations 57 (28 actions, first 0x10000197, 40 to finish, counter 1), " +
+                      "playing at 30 fps, forward 0x41000003, jump charge 0.", text);
+        Check(MotionQueueWatch.Describe(601, 300, 1, 0, 0, 0, 0, 0, float.NaN, 0, 1, 600).Contains("motions over 600 (300 actions"), "past the cap");
     }
 
     // R-20261209-002250-6372: a busy motion list with a new head each time held every wait to the

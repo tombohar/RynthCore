@@ -86,8 +86,8 @@ internal sealed class ClassicMonstersTab : IClassicTab
         _first = Wheel(listMin, listMin + new Vector2(w, listH), _first, rules.Count, VisibleRows);
         MonstersPanel.Rule? sel = null;
         foreach (MonstersPanel.Rule r in rules)
-            if (r.Name.Equals(_selName, StringComparison.OrdinalIgnoreCase)) { sel = r; break; }
-        if (sel == null && rules.Count > 0) { sel = rules[0]; _selName = sel.Name; }
+            if (DamageCommands.KeyOf(r).Equals(_selName, StringComparison.OrdinalIgnoreCase)) { sel = r; break; }   // a rule with no name: by its expression
+        if (sel == null && rules.Count > 0) { sel = rules[0]; _selName = DamageCommands.KeyOf(sel); }
         for (int row = 0; row < VisibleRows && _first + row < rules.Count; row++)
         {
             int i = _first + row;
@@ -98,12 +98,12 @@ internal sealed class ClassicMonstersTab : IClassicTab
             else if ((i & 1) == 1) dl.AddRectFilled(p, p + new Vector2(listW, rowH), AltRow);
             ImGuiNET.ImGui.SetCursorScreenPos(p);
             ImGuiNET.ImGui.PushID(i);
-            if (ImGuiNET.ImGui.InvisibleButton("##rule", new Vector2(listW, rowH))) { _selName = r.Name; _priorityShown = int.MinValue; }
+            if (ImGuiNET.ImGui.InvisibleButton("##rule", new Vector2(listW, rowH))) { _selName = DamageCommands.KeyOf(r); _priorityShown = int.MinValue; }
             if (ImGuiNET.ImGui.IsItemHovered() && !isSel) dl.AddRectFilled(p, p + new Vector2(listW, rowH), Hover);
             ImGuiNET.ImGui.PopID();
             float x = p.X + Px(4);
             bool isDefault = r.Name.Equals("Default", StringComparison.OrdinalIgnoreCase);
-            TextClip(dl, x, p.Y, rowH, x + cName - Px(4), r.Name, isDefault ? Gold : White, 10); x += cName;
+            TextClip(dl, x, p.Y, rowH, x + cName - Px(4), DamageCommands.LabelOf(DamageCommands.KeyOf(r)), isDefault ? Gold : White, 10); x += cName;
             TextClip(dl, x, p.Y, rowH, x + cWeapon - Px(4), WeaponName(r.WeaponId), Text, 10); x += cWeapon;
             TextClip(dl, x, p.Y, rowH, x + cDmg - Px(4), r.DamageType, Amber, 10); x += cDmg;
             TextClip(dl, x, p.Y, rowH, x + cPri - Px(4), r.Priority.ToString(CultureInfo.InvariantCulture), Text, 10); x += cPri;
@@ -119,7 +119,7 @@ internal sealed class ClassicMonstersTab : IClassicTab
         {
             y += Px(8);
             string learned = Learned(data, sel.Name);
-            Header(dl, new Vector2(o.X, y), w, sel.Name, learned);
+            Header(dl, new Vector2(o.X, y), w, DamageCommands.LabelOf(DamageCommands.KeyOf(sel)), learned);
             y += Px(23);
             y = RuleEditor(ctx, sel, new Vector2(o.X, y), w);
         }
@@ -140,10 +140,10 @@ internal sealed class ClassicMonstersTab : IClassicTab
             bool canRemove = sel != null && !sel.Name.Equals("Default", StringComparison.OrdinalIgnoreCase);
             if (Button("##cmo_remove", "Remove", new Vector2(o.X + addW + Px(6), y), remW, ButtonColor.Red, canRemove) && sel != null)
             {
-                DamageCommands.ResetRule(sel.Name);
+                DamageCommands.ResetRule(DamageCommands.KeyOf(sel));
                 _selName = "Default";
             }
-            SafeImGui.SetItemTooltip(canRemove ? "Remove " + sel!.Name + "'s rule: it follows Default again." : "Default can't be removed.");
+            SafeImGui.SetItemTooltip(canRemove ? "Remove " + DamageCommands.LabelOf(DamageCommands.KeyOf(sel!)) + "'s rule: it follows Default again." : "Default can't be removed.");
             var plate = new Vector2(o.X + w - Px(46), y + Px(7.5f));
             if (Plate("##cmo_damage", "More", plate))
                 PanelRouter.ToggleMonsters();
@@ -159,7 +159,7 @@ internal sealed class ClassicMonstersTab : IClassicTab
     {
         var dl = ImGuiNET.ImGui.GetWindowDrawList();
         float y = o.Y, rowH = Px(22), labelW = Px(56);
-        string name = sel.Name;
+        string name = DamageCommands.KeyOf(sel);   // a rule with no name goes by its expression
 
         // Weapon.
         TextMid(dl, o.X + Px(3), y, rowH, "Weapon", Text);

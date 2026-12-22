@@ -286,6 +286,16 @@ internal static unsafe class Win32Backend
             PostMessage(_gameHwnd, WM_RYNTHCORE_TELL, IntPtr.Zero, IntPtr.Zero);
     }
 
+    /// <summary>Fired on the game thread when the chat's target menu asks to squelch the selected player.</summary>
+    public static Action? OnChatSquelchSelected;
+
+    /// <summary>Callable from any thread: runs <see cref="OnChatSquelchSelected"/> on AC's main thread.</summary>
+    public static void RequestSquelchSelected()
+    {
+        if (_gameHwnd != IntPtr.Zero)
+            PostMessage(_gameHwnd, WM_RYNTHCORE_TELL, new IntPtr(1), IntPtr.Zero);
+    }
+
     /// <summary>The game's main window handle.</summary>
     public static IntPtr GameHwnd => _gameHwnd;
 
@@ -1009,7 +1019,8 @@ internal static unsafe class Win32Backend
             }
             if (msg == WM_RYNTHCORE_TELL)
             {
-                OnChatTellSelected?.Invoke();
+                if (wParam == new IntPtr(1)) OnChatSquelchSelected?.Invoke();
+                else OnChatTellSelected?.Invoke();
                 return IntPtr.Zero;
             }
 

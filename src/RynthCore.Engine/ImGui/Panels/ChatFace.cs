@@ -6,7 +6,8 @@
 //  window), Filters (the ChatFilters rule editor), the settings gear (with a
 //  colour per kind of line under "Line colours", ChatLineColors), the New chat
 //  window button, search, the coloured scrollback, and the input line with
-//  Tell and the panel's resize grip beside it.
+//  the chat target's button (retail's talk focus menu, ChatTalkTargets) on its
+//  left, and Tell and the panel's resize grip on its right.
 //
 //  The scrollback, its menus and the unread counts are a ChatView (ChatView.cs,
 //  2026-11-09), shared with the extra chat windows (ChatWindowFace.cs, "Chat 2"
@@ -80,6 +81,9 @@ internal sealed class ChatFace : IImGuiPanel
     private float _inputScroll;
 
     private bool _openSettings;
+    /// <summary>The chat target button was clicked: open its menu above it (at _targetsAt).</summary>
+    private bool _openTargets;
+    private Vector2 _targetsAt;
     /// <summary>The Line colours button was clicked: open its popup (2026-12-02).</summary>
     private bool _openColours;
     /// <summary>A line colour changed and isn't saved yet (saved once the picker is let go).</summary>
@@ -339,6 +343,20 @@ internal sealed class ChatFace : IImGuiPanel
     private void DrawInput(Vector2 p, float w, float h)
     {
         var dl = ImGuiNET.ImGui.GetWindowDrawList();
+        // The chat target, left of the box as in the client; lit while it isn't Chat to All.
+        TalkTarget target = ChatModel.TalkTarget;
+        string targetLabel = ChatTalkTargets.ShortLabel(target) + " " + PhosphorIcons.CaretDown;
+        float targetW = ButtonWidth(targetLabel);
+        if (Button("##chat_target", targetLabel, p, new Vector2(targetW, h), target == TalkTarget.All ? Text : Amber, TellBg))
+        {
+            _openTargets = true;
+            _targetsAt = p;
+        }
+        if (ImGuiNET.ImGui.IsItemHovered())
+            ImGuiNET.ImGui.SetTooltip(TargetTip(target));
+        p.X += targetW + 4;
+        w -= targetW + 4;
+
         float tellW = ButtonWidth("Tell");
         float boxW = Math.Max(20, w - tellW - 4);
         bool typing = Win32Backend.ChatCaptureActive;
@@ -389,6 +407,47 @@ internal sealed class ChatFace : IImGuiPanel
         ImGuiNET.ImGui.SetItemTooltip("Select an NPC or player in the game, then click to start /tell <name>, — or type /tell and press Enter.");
     }
 
+    private static string TargetTip(TalkTarget target)
+    {
+        string to = target == TalkTarget.Selected && ChatModel.TalkState.SelectedName is { Length: > 0 } name
+            ? $"Tell to Selected ({name})" : ChatTalkTargets.Label(target);
+        string tip = $"Chat target: {to}\nLines you type here without a command go to it. Click to change.";
+        return ChatHooks.RynthChatOwnsChat ? tip : tip + "\nThe game's own chat box is showing: it has its own target.";
+    }
+
+    /// <summary>The chat target menu, two columns as the client's. What can't be used now is greyed.</summary>
+    private void DrawTargetsPopup()
+    {
+        LimitPopupHeight();
+        ImGuiNET.ImGui.SetNextWindowPos(_targetsAt - new Vector2(0, 2), ImGuiCond.Appearing, new Vector2(0, 1));
+        if (!ImGuiNET.ImGui.BeginPopup("##chat_targets")) return;
+        TalkState state = ChatModel.TalkState;
+        TalkTarget current = ChatModel.TalkTarget;
+        float colW = 0;
+        foreach ((TalkTarget l, TalkTarget r) in ChatTalkTargets.Rows)
+            colW = Math.Max(colW, Math.Max(ImGuiNET.ImGui.CalcTextSize(ChatTalkTargets.Label(l)).X, ImGuiNET.ImGui.CalcTextSize(ChatTalkTargets.Label(r)).X));
+        foreach ((TalkTarget l, TalkTarget r) in ChatTalkTargets.Rows)
+        {
+            TargetItem(l, state, current, colW);
+            ImGuiNET.ImGui.SameLine(0, 16);
+            TargetItem(r, state, current, colW);
+        }
+        KeepPopupOnScreen();
+        ImGuiNET.ImGui.EndPopup();
+    }
+
+    private static void TargetItem(TalkTarget t, TalkState state, TalkTarget current, float width)
+    {
+        bool on = t == current;
+        var flags = ChatTalkTargets.IsEnabled(t, state) ? ImGuiSelectableFlags.None : ImGuiSelectableFlags.Disabled;
+        if (on) ImGuiNET.ImGui.PushStyleColor(ImGuiCol.Text, Amber);
+        if (ImGuiNET.ImGui.Selectable(ChatTalkTargets.Label(t), on, flags, new Vector2(width, 0)))
+            ChatModel.PickTalkTarget(t);
+        if (on) ImGuiNET.ImGui.PopStyleColor();
+        if (t == TalkTarget.Squelch)
+            ImGuiNET.ImGui.SetItemTooltip("Puts /squelch <selected player> in the chat line; Enter sends it.");
+    }
+
     // ── Popups ───────────────────────────────────────────────────────────
 
     private void DrawPopups()
@@ -411,7 +470,15 @@ internal sealed class ChatFace : IImGuiPanel
             ImGuiNET.ImGui.OpenPopup("##chat_colours");
         }
 
+        if (_openTargets)
+        {
+            _openTargets = false;
+            ChatModel.NoteTalkMenuOpened();
+            ImGuiNET.ImGui.OpenPopup("##chat_targets");
+        }
+
         ChatView.PushPopupStyle();
+        DrawTargetsPopup();
         DrawSettingsPopup();
         DrawColoursPopup();
         _view.DrawPopups();

@@ -7,7 +7,9 @@
     src\RynthCore.Engine\UI\Data\ChatInputPaste.cs - clipboard text made into one input line;
     src\RynthCore.Engine\Compatibility\ChatLineRoute.cs - which lines are AC emotes, not speech;
     src\RynthCore.Engine\Compatibility\ChatSlashEmote.cs - "/wave" as AC's "*Wave*";
-    src\RynthCore.Engine\UI\Data\ChatTextSelection.cs - the chat's selected text and item lines as one.
+    src\RynthCore.Engine\UI\Data\ChatTextSelection.cs - the chat's selected text and item lines as one;
+    src\RynthCore.Engine\UI\Data\ChatTalkTargets.cs - the chat target menu and where a typed line goes;
+    src\RynthCore.Engine\Compatibility\ServerCommandFallback.cs - its commands stay the client's own.
     Nothing native: no AC, no engine state.
     Run: dotnet run -c Release   (exit 0 = pass, 1 = fail)
   -->
@@ -26,6 +28,8 @@
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\ChatLineRoute.cs" Link="Engine\ChatLineRoute.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\ChatSlashEmote.cs" Link="Engine\ChatSlashEmote.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\UI\Data\ChatTextSelection.cs" Link="Engine\ChatTextSelection.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\ChatTalkTargets.cs" Link="Engine\ChatTalkTargets.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\Compatibility\ServerCommandFallback.cs" Link="Engine\ServerCommandFallback.cs" />
   </ItemGroup>
 
 </Project>

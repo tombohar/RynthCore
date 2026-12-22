@@ -176,13 +176,30 @@ internal static unsafe class ImGuiFonts
         _preloaded = true;
     }
 
+    /// <summary>
+    /// At most this many text sizes besides normal are baked (all of them by default). RynthHost lowers it when the atlas is
+    /// too big to send to its client (RemoteUi.BakeFontsIfDue); a panel whose size isn't baked draws at the nearest one that
+    /// is (<see cref="BakedStepNear"/>).
+    /// </summary>
+    public static int MaxBakedSteps = int.MaxValue;
+
+    /// <summary>The text sizes besides normal in the atlas now.</summary>
+    public static int BakedStepCount => ScaledFonts.Count;
+
     /// <summary>The text size steps any panel uses, and those the self-drawn windows' sizes need.</summary>
     private static List<int> StepsToBake(float scale)
     {
         List<int> steps = RynthCore.Engine.UI.PanelTextScale.StepsInUse();
         foreach (int step in RynthCore.Engine.UI.PanelDrawScale.FontStepsInUse(scale))
             if (!steps.Contains(step)) steps.Add(step);
-        return steps;
+        if (steps.Count <= MaxBakedSteps) return steps;
+        // Over the cap: All Panels and the toolbar keep theirs, the others as many as fit.
+        var kept = new List<int>();
+        foreach (int step in new[] { RynthCore.Engine.UI.PanelTextScale.GetAll(), RynthCore.Engine.UI.PanelTextScale.GetChrome() })
+            if (step > 0 && steps.Contains(step) && !kept.Contains(step) && kept.Count < MaxBakedSteps) kept.Add(step);
+        foreach (int step in steps)
+            if (!kept.Contains(step) && kept.Count < MaxBakedSteps) kept.Add(step);
+        return kept;
     }
 
     /// <summary>A baked font. Before Build (or if it failed) this is ImGui's default font.</summary>

@@ -639,6 +639,76 @@ internal static class AcMainThreadQueue
     // rather than drop after the cap).
     private static readonly GestureDeferRule _gestureDefer = new(DrainDeferMaxMs);
 
+    // The client's two motion queues, logged while they stay busy with no swing (MotionQueueWatch).
+    private static readonly MotionQueueWatch _motionWatch = new();
+    // Attack requests wait out a pending swing or cast (SwingHoldRule).
+    private static readonly SwingHoldRule _swingHold = new();
+    private const long SwingHoldLogEveryMs = 30_000;
+    private static long _swingsHeld;
+    private static long _swingHoldLogAt;
+
+    private const long MotionLookEveryMs = 50;
+    private static long _nextMotionLook;
+
+    /// <summary>
+    /// Main thread, in the world, whether or not anything is queued: tells the gesture defer about
+    /// swings and an emptied list it would miss while the ring is empty, and logs a list that stays busy.
+    /// Reads the list's head and the attack flag; the lists are only walked when a line is due.
+    /// </summary>
+    private static void LookAtMotionQueue(long now)
+    {
+        if (SwingBacklogAction.TakeRequest())
+        {
+            string result = "/rc clearswings: " + SwingBacklogAction.Run();
+            try { RynthLog.Compat(result); } catch { }
+            try { ClientHelperHooks.WriteToChat("[RC] " + result, 1); } catch { }
+        }
+        if (now < _nextMotionLook || !PlayerPhysicsHooks.IsInitialized) return;
+        _nextMotionLook = now + MotionLookEveryMs;
+        if (!PlayerPhysicsHooks.TryGetPendingMotionHead(out IntPtr head))
+        {
+            _motionWatch.Reset();
+            return;
+        }
+        bool? swinging = ClientActionGates.TryReadAttacking(out bool atk) ? atk : null;
+        _gestureDefer.Observe(head, swinging, now);
+        if (head == IntPtr.Zero) _swingHold.Emptied();
+        MotionQueueWatch.Say say = _motionWatch.Look(head != IntPtr.Zero, swinging != false, now);   // unreadable flag: nothing said
+        if (say == MotionQueueWatch.Say.Nothing) return;
+        string line = say == MotionQueueWatch.Say.Emptied
+            ? $"MotionQueue: empty again after {_motionWatch.LastBusyMs} ms busy."
+            : $"MotionQueue: busy {_motionWatch.BusyMs(now)} ms, {_motionWatch.NoSwingMs(now)} ms with no swing. {MotionQueueText()}";
+        try { RynthLog.Compat(line); } catch { }
+    }
+
+    private static string MotionQueueText()
+    {
+        try
+        {
+            if (!PlayerPhysicsHooks.TryReadAnimQueue(out var q)) return "Queues: not readable.";
+            return MotionQueueWatch.Describe(q.Motions, q.MotionActions, q.HeadMotion, q.Anims, q.AnimActions, q.HeadAnim,
+                q.AnimGroups, q.Counter, q.Framerate, q.Forward, q.JumpCharge, PlayerPhysicsHooks.AnimQueueWalkCap);
+        }
+        catch { return "Queues: not readable."; }
+    }
+
+    /// <summary>
+    /// True: the attack is dropped, as the character still has an action motion to play. A queue
+    /// that can't be read holds nothing.
+    /// </summary>
+    private static bool HoldsSwing(long now)
+    {
+        if (!PlayerPhysicsHooks.TryReadAnimQueue(out var q)) return false;
+        if (!_swingHold.Hold(q.MotionActions, now)) return false;
+        _swingsHeld++;
+        if (_swingHoldLogAt == 0 || now - _swingHoldLogAt >= SwingHoldLogEveryMs)
+        {
+            _swingHoldLogAt = now;
+            try { RynthLog.Compat($"AcMainThreadQueue: {_swingsHeld} attack request(s) held so far; {q.MotionActions} swing(s) or cast(s) still to play."); } catch { }
+        }
+        return true;
+    }
+
     public static void Drain()
     {
         // IsDraining: the helpers this dispatches run their AC call directly (MustQueue).
@@ -719,7 +789,12 @@ internal static class AcMainThreadQueue
         // dropped yet. Once it ends, the loop below drops what was queued during it, except
         // stops and cancels, which run in order as one teardown group.
         if (holding)
+        {
+            _motionWatch.Reset();
             return;
+        }
+
+        LookAtMotionQueue(gateNow);
 
         // ── Gesture-phase serialization (extends the 56e6946 anim-walk guard
         // to the whole ring) ─────────────────────────────────────────────────
@@ -751,9 +826,10 @@ internal static class AcMainThreadQueue
                 {
                     string line = _gestureDefer.WedgedBusy
                         ? $"AcMainThreadQueue: the character's motion queue has not emptied for {_gestureDefer.BusyAgeMs(nowDefer)} ms with no swing " +
-                          $"(R-20261211-215744-dd10): taken as stuck, queued actions ({_ring.Count}) no longer wait for it until it empties or a swing starts."
+                          $"(R-20261211-215744-dd10): queued actions ({_ring.Count}) no longer wait for it until it empties or a swing starts."
                         : $"AcMainThreadQueue: the character's motion queue has had the same motion first for {_gestureDefer.HeadAgeMs(nowDefer)} ms " +
                           $"(0x{motionHead.ToInt64():X}): taken as stuck, queued actions ({_ring.Count}) no longer wait for it until it changes.";
+                    line += " " + MotionQueueText();
                     try { RynthLog.Compat(line); } catch { }
                     try { Net.FlightRecorder.Mark(Net.FlightMark.Note, text: line); } catch { }
                 }
@@ -790,6 +866,8 @@ internal static class AcMainThreadQueue
             }
             if (age > LateActionLogMs)
                 NoteStale(Describe(e), age, dropped: false);
+            if (e.Kind is ActionKind.MeleeAttack or ActionKind.MissileAttack or ActionKind.NativeAttack && HoldsSwing(runAt))
+                continue;
 
             try
             {

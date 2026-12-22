@@ -8,8 +8,8 @@
 //    Go      the destination box (searches the Atlas as you type: places,
 //            dungeons, towns, portals, with type and distance; takes
 //            coordinates too), favorites and recent places while it's empty,
-//            Go / Route / Arrow / Stop, the "Use portals and recalls" and
-//            "Recalls" switches, the path markers switches (RynthNav 0.6.6:
+//            Go / Route / Arrow / Stop, the "Use portals and recalls",
+//            "Recalls" and "Town Network by Recall Aphus" switches, the path markers switches (RynthNav 0.6.6:
 //            the trip on the ground, labels, guide line), the route step by
 //            step (the current step highlighted, with the distance left) and
 //            "save as nav route" (a RynthAi .nav in NavProfiles), then two sections that
@@ -18,7 +18,8 @@
 //            folder, the route graph, tiles; Load / Test / Preview and the
 //            movement pad).
 //    Atlas   every place: search by name and type, Nearby, Favorites,
-//            Recent; the star, Arrow and Go per row; details on a click.
+//            Recent; the star, Arrow and Go per row; details on a click; the
+//            "Learn new vendors from their shops" switch.
 //    Arrow   the arrow's target, distance and direction; show or hide the
 //            arrow overlay (RynthNavArrowFace), Go / Stop / Clear / favorite,
 //            set it to a place or coordinates, the arrival radius.
@@ -356,7 +357,8 @@ internal sealed class RynthNavFace : IImGuiPanel
                     Faded(Mute), BtnFill, leftAlign: true);
                 ImGuiNET.ImGui.SetItemTooltip("Recalls are part of routes: turn on \"Use portals and recalls\" first.");
             }
-            NextLine(p, 28);
+            NextLine(p, st.HasAphus ? 26 : 28);
+            if (st.HasAphus) AphusRow(st, w);
             if (st.HasAvoid) AvoidRows(st, w);
             if (st.HasMarkers) MarkerRow(st, w);
             if (st.HasFollow || st.HasInside) WalkRow(st, w);
@@ -488,6 +490,29 @@ internal sealed class RynthNavFace : IImGuiPanel
         InfoShutLabel = PhosphorIcons.CaretRight + "  INFO, LOAD / TEST, MOVEMENT",
         CustomOpenLabel = PhosphorIcons.CaretDown + "  THIS SERVER'S OWN PORTALS",
         CustomShutLabel = PhosphorIcons.CaretRight + "  THIS SERVER'S OWN PORTALS";
+
+    // The Town Network entered only by Recall Aphus Lassel (RynthNav "aphus"): a choice about the recalls routes cast,
+    // so it sits under Recalls and only counts while that and portals are on. Each click sends /rnav aphus on|off.
+    private const string AphusLabel = "Town Network by Recall Aphus";
+
+    private static void AphusRow(RynthNavStatus st, float w)
+    {
+        Vector2 p = ImGuiNET.ImGui.GetCursorScreenPos();
+        if (st.PortalsOn && st.RecallsOn)
+        {
+            if (Toggle("##go_aphus", AphusLabel, st.AphusOn, p, w))
+                RynthNavCommands.Command(st.AphusOn ? "aphus off" : "aphus on");
+            SafeImGui.SetItemTooltip("When you know Recall Aphus Lassel, routes enter the Town Network only by it: its landing is a few yards from a network portal.\n"
+                + "Off: the nearest network portal (/rnav aphus on|off).");
+        }
+        else
+        {
+            Button("##go_aphus_off", (st.AphusOn ? PhosphorIcons.CheckSquare : PhosphorIcons.Square) + " " + AphusLabel, p, new Vector2(w, 22),
+                Faded(Mute), BtnFill, leftAlign: true);
+            SafeImGui.SetItemTooltip("It chooses a recall for routes: turn on \"Use portals and recalls\" and \"Recalls\" first.");
+        }
+        NextLine(p, 28);
+    }
 
     // Walks keep to the trip's path, and a go to someone inside a dungeon walks on to them by RynthAi's dungeon map
     // (RynthNav "follow" / "inside"). Each click sends /rnav follow ... or /rnav inside walk ... (saved by RynthNav).
@@ -999,6 +1024,16 @@ internal sealed class RynthNavFace : IImGuiPanel
         ImGuiNET.ImGui.PushFont(ImGuiFonts.Get(UiFont.Ui9));
         Label(view.Summary.Length > 0 ? view.Summary : RynthNavAtlas.Status.Length > 0 ? RynthNavAtlas.Status : "Loading…", Mute);
         ImGuiNET.ImGui.PopFont();
+        // Vendors the Atlas doesn't have, learned from their shops (RynthNav "vendorLearn"; /rnav vendors on|off).
+        if (st?.HasVendorLearn == true)
+        {
+            Vector2 vp = ImGuiNET.ImGui.GetCursorScreenPos();
+            if (Toggle("##atl_learn", "Learn new vendors from their shops", st.VendorLearnOn, vp, w))
+                RynthNavCommands.Command(st.VendorLearnOn ? "vendors off" : "vendors on");
+            SafeImGui.SetItemTooltip("A shop you open that the map doesn't have is added to the Atlas for this server.\n"
+                + "Off: nothing new is added; the ones already learned stay (/rnav vendors on|off).");
+            NextLine(vp, 26);
+        }
         // Recent: forget them (/rnav recent clear).
         if (_mode == AtlasMode.Recent && view.Rows.Length > 0)
         {

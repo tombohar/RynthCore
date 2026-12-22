@@ -1810,6 +1810,7 @@ internal static partial class PluginManager
         Compatibility.AcKeymapLive.Reset();
         Compatibility.AcPanels.Reset();
         Compatibility.ChatCallbackHooks.ResetOutgoingTarget();
+        UI.Data.ChatModel.ResetTalkTarget();   // the next character starts at Chat to All, as in the client
 
         // Drop the cached PlayerDesc/CACQualities pointer so the next call into the
         // buffed-max inq function can't AV on a freed allocation. Re-seeded on the next

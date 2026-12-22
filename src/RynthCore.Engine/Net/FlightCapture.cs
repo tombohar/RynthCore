@@ -94,8 +94,10 @@ internal static class FlightOp
 /// <summary>The per-second marker's numbers (FlightMark.Summary), packed into the entry's Data.</summary>
 internal struct FlightSummary
 {
-    public const int Size = 40;
+    public const int Size = 60;
+    private const int BaseSize = 40;              // the numbers before the animation queues were added
     public const int Unknown = int.MinValue;
+    public const int QueueCap = 200;              // a queue longer than this is packed as 255 ("over 200")
 
     public int RealBusy;          // AC's m_cBusy; Unknown when unreadable
     public int ShadowBusy;        // the engine's counter
@@ -106,6 +108,12 @@ internal struct FlightSummary
     public ushort InPackets, InMessages, InKept, InRetransmits, InResendRequests;
     public ushort OutPackets, OutMessages, OutKept, OutRetransmits, OutResendRequests;
     public ushort SendErrors;
+    // The player's animation queues (the 12-17 swing backlog, R-20261217-232733-5ad9). AnimRead 0: not read.
+    public byte AnimRead;
+    public byte Motions, Anims;                   // 255: more than QueueCap
+    public uint HeadMotion, HeadAnim;
+    public int AnimCounter;
+    public float Framerate;                       // NaN: nothing playing
 
     public readonly void Write(Span<byte> d)
     {
@@ -118,6 +126,13 @@ internal struct FlightSummary
         W(d, 0, InPackets); W(d, 1, InMessages); W(d, 2, InKept); W(d, 3, InRetransmits); W(d, 4, InResendRequests);
         W(d, 5, OutPackets); W(d, 6, OutMessages); W(d, 7, OutKept); W(d, 8, OutRetransmits); W(d, 9, OutResendRequests);
         W(d, 10, SendErrors);
+        d[40] = AnimRead;
+        d[41] = Motions;
+        d[42] = Anims;
+        BinaryPrimitives.WriteUInt32LittleEndian(d[44..], HeadMotion);
+        BinaryPrimitives.WriteUInt32LittleEndian(d[48..], HeadAnim);
+        BinaryPrimitives.WriteInt32LittleEndian(d[52..], AnimCounter);
+        BinaryPrimitives.WriteSingleLittleEndian(d[56..], Framerate);
     }
 
     private static ushort R(ReadOnlySpan<byte> d, int i) => BinaryPrimitives.ReadUInt16LittleEndian(d[(18 + 2 * i)..]);
@@ -126,7 +141,7 @@ internal struct FlightSummary
     public static FlightSummary Read(ReadOnlySpan<byte> d)
     {
         var s = new FlightSummary();
-        if (d.Length < Size) { s.RealBusy = s.ShadowBusy = Unknown; s.PendingType = 0xFFFFFFFF; s.Attacking = s.Gesture = 255; return s; }
+        if (d.Length < BaseSize) { s.RealBusy = s.ShadowBusy = Unknown; s.PendingType = 0xFFFFFFFF; s.Attacking = s.Gesture = 255; return s; }
         s.RealBusy = BinaryPrimitives.ReadInt32LittleEndian(d);
         s.ShadowBusy = BinaryPrimitives.ReadInt32LittleEndian(d[4..]);
         s.PendingType = BinaryPrimitives.ReadUInt32LittleEndian(d[8..]);
@@ -136,6 +151,14 @@ internal struct FlightSummary
         s.InPackets = R(d, 0); s.InMessages = R(d, 1); s.InKept = R(d, 2); s.InRetransmits = R(d, 3); s.InResendRequests = R(d, 4);
         s.OutPackets = R(d, 5); s.OutMessages = R(d, 6); s.OutKept = R(d, 7); s.OutRetransmits = R(d, 8); s.OutResendRequests = R(d, 9);
         s.SendErrors = R(d, 10);
+        if (d.Length < Size) return s;
+        s.AnimRead = d[40];
+        s.Motions = d[41];
+        s.Anims = d[42];
+        s.HeadMotion = BinaryPrimitives.ReadUInt32LittleEndian(d[44..]);
+        s.HeadAnim = BinaryPrimitives.ReadUInt32LittleEndian(d[48..]);
+        s.AnimCounter = BinaryPrimitives.ReadInt32LittleEndian(d[52..]);
+        s.Framerate = BinaryPrimitives.ReadSingleLittleEndian(d[56..]);
         return s;
     }
 }

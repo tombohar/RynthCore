@@ -112,6 +112,7 @@ internal static class Program
         ("itemtool", "itemtool", "itemtool now"),
         ("resetbar", "barreset", "resetbar now"),
         ("actionstate", "actions", "actionstate now"),
+        ("clearswings", "clearswings", "clearswings now"),
         ("unlockactions", "unlock", "unlockactions now"),
         ("vitals", "hud", "vitals now"),
         ("layout", "layout", "layout frob"),

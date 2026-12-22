@@ -32,11 +32,21 @@ namespace RynthCore.Engine.Compatibility;
 /// ring still waited 2.5 s at a time, then sent the held stops and starts together in one frame
 /// (three "Ready" and a "RunForward" at once). Those put new motions on the list, so its head kept
 /// changing, the stuck-head rule never applied, and the next wait began. The character crept about
-/// 0.2 m/s in lurches, nav's stuck check jumped, and it went on until a lurch happened to carry it
-/// far enough for the list to empty. A list that has stayed non-empty for <see cref="BusyCapMs"/>
-/// with no swing for <see cref="MaxMs"/> isn't playing a gesture either: it is wedged the same way,
-/// until it empties or a swing starts. Back-to-back swings in a fight keep the old waits, and so
-/// does a client whose attack flag can't be read.
+/// 0.2 m/s in lurches and nav's stuck check jumped. A list that has stayed non-empty for
+/// <see cref="BusyCapMs"/> with no swing for <see cref="MaxMs"/> is not waited on until it empties
+/// or a swing starts. Back-to-back swings in a fight keep the old waits, and so does a client whose
+/// attack flag can't be read.
+///
+/// What that rule does and doesn't do (2026-12-21, from the client's own code and the flight dumps):
+/// it only stops the ring's waits. It does not free the character: the three 2026-12-17 reports had
+/// this rule and still stood swinging. The evidence points to a backlog, not to a wedge or to the
+/// ring's bursts refilling the list: the server had sent 127 swings in 33 s, the client queues every
+/// one and never merges actions, and the list emptied, with no portal or jump, 78 s after the last.
+/// Not proven, as nothing recorded the queue lengths then; <see cref="MotionQueueWatch"/> logs them.
+///
+/// The attack flag was also only read while the ring held something, so a fight whose swings fell
+/// between two looks read as "no swing" (22 of 27 firings in the saved dumps came under a second
+/// after a swing from the server). <see cref="Observe"/> is the look in between.
 /// </summary>
 internal sealed class GestureDeferRule
 {
@@ -85,6 +95,21 @@ internal sealed class GestureDeferRule
         bool defer = DeferCore(head, now, swinging, out becameWedged);
         CountHeld(now, defer);
         return defer;
+    }
+
+    /// <summary>
+    /// A look while no entry waits: it notes a swing, and that the list emptied. It can only end a
+    /// wedge or put one off, never start one: how long the list has been busy still counts from the
+    /// first look with an entry queued.
+    /// </summary>
+    public void Observe(nint head, bool? swinging, long now)
+    {
+        if (head == 0) DeferCore(0, now, swinging, out _);
+        else if (swinging == true)
+        {
+            _lastSwingAt = now;
+            if (WedgedBusy) { Wedged = false; WedgedBusy = false; }
+        }
     }
 
     /// <summary>

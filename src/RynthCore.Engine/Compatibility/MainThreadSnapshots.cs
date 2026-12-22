@@ -48,6 +48,9 @@ internal static class MainThreadSnapshots
             catch { }
         }
 
+        // RynthChat's target menu: which chat targets the client allows, while the chat is open (4 Hz).
+        try { UI.Data.ChatModel.PollTalkState(); } catch { }
+
         // Player id cache (off-thread GetPlayerId callers). Two loads, unthrottled.
         try { ClientHelperHooks.GetPlayerId(); } catch { }
 

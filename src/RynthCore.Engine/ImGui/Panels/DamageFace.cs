@@ -586,7 +586,7 @@ internal sealed class DamageFace : IImGuiPanel
             _armedDelete = "";
         }
         ImGuiNET.ImGui.SetItemTooltip("Rules by name: a rule covers every monster whose name contains it, met or not.\n" +
-            "The longest name that fits is used; a rule by expression alone (its name starts with *) comes after\n" +
+            "The longest name that fits is used; a rule by expression alone (no name) comes after\n" +
             "every name rule. A monster's own settings are rules here too.");
         float lw = ImGuiNET.ImGui.CalcTextSize(label).X;
         if (w - lw - 30 > 40)
@@ -628,14 +628,17 @@ internal sealed class DamageFace : IImGuiPanel
         Vector2 p = ImGuiNET.ImGui.GetCursorScreenPos();
         float ty = p.Y + (RowH - ImGuiNET.ImGui.GetFontSize()) * 0.5f;
         dl.AddRectFilled(p, p + new Vector2(iw, RowH), index % 2 == 0 ? RowBg : HeaderBg);
-        ImGuiNET.ImGui.PushID(r.Name);
+        string name = DamageCommands.KeyOf(r);   // a rule with no name goes by its expression
+        bool byExpr = DamageCommands.IsExprKey(name);
+        ImGuiNET.ImGui.PushID(name);
 
-        bool met = _metByName.TryGetValue(r.Name, out uint wcid);
-        string name = r.Name;
-        if (NameLink("##rn", name, new Vector2(p.X + 4, p.Y), nameW - 8, met ? White : Gold, ImGuiFonts.Get(UiFont.Ui11)))
+        uint wcid = 0;
+        bool met = !byExpr && _metByName.TryGetValue(r.Name, out wcid);
+        if (NameLink("##rn", byExpr ? "(any name)" : name, new Vector2(p.X + 4, p.Y), nameW - 8, met ? White : byExpr ? Dim : Gold, ImGuiFonts.Get(UiFont.Ui11)))
             OpenRule(name);
         SafeImGui.SetItemTooltip(met
             ? "This monster's own settings (wcid " + wcid.ToString(CultureInfo.InvariantCulture) + "). Click for its details."
+            : byExpr ? "No name: the match expression alone picks the monsters (those no name rule covers). Click to edit this rule."
             : "Click to edit this rule.");
         float x = p.X + nameW;
 
@@ -667,7 +670,7 @@ internal sealed class DamageFace : IImGuiPanel
             if (armed) { DamageCommands.ResetRule(name); _armedDelete = ""; }
             else _armedDelete = name;
         }
-        SafeImGui.SetItemTooltip(armed ? "Click again to delete " + name : "Delete this rule (click twice)");
+        SafeImGui.SetItemTooltip(armed ? "Click again to delete " + DamageCommands.LabelOf(name) : "Delete this rule (click twice)");
 
         ImGuiNET.ImGui.PopID();
         ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(p.X, p.Y + RowH));

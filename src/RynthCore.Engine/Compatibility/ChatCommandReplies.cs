@@ -206,6 +206,7 @@ internal static class ChatCommandReplies
         V("resetbar", "Usage: /rc resetbar (moves the RynthCore bar back to the top-left corner)", NoArgs, "barreset"),
         V("actionstate", "Usage: /rc actionstate (the client's item-action gates)", NoArgs, "actions"),
         V("unlockactions", "Usage: /rc unlockactions (opens the client's item-action gates now)", NoArgs, "unlock"),
+        V("clearswings", "Usage: /rc clearswings (drops the character's queued swing animations)", NoArgs),
         V("vitals", "Usage: /rc vitals (the old vitals HUD is gone: /rv plates self)", NoArgs, "hud"),
         V("layout", "Usage: /rc layout [status] | default | reset [confirm] | here | save <name> | load <name> | list | delete <name>", LayoutArgs),
         // The extra chat windows (ImGui/Panels/ChatWindowFace); its handler checks the arguments

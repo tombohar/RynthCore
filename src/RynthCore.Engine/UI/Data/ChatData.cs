@@ -1069,6 +1069,87 @@ internal static class ChatModel
         }
     }
 
+    // ── Chat target (the menu left of the input line; ChatTalkTargets.cs) ──
+
+    // RynthChat's own choice, not the client's talk focus: RynthChat sends each line with an explicit
+    // command, so the client's value isn't needed, and setting it behind the hidden retail chat would
+    // leave that box's menu showing something else. Not saved: it starts at All with each login.
+    private static int _talkTarget = (int)TalkTarget.All;
+    private static TalkState _talkState = TalkState.Unknown;
+    private static long _nextTalkPollMs;
+    private static string _talkLogged = "";
+
+    /// <summary>Who plain words typed in RynthChat go to. Any thread.</summary>
+    public static TalkTarget TalkTarget => (TalkTarget)Volatile.Read(ref _talkTarget);
+
+    /// <summary>What can be picked, at most 250 ms old while the chat is open. Any thread.</summary>
+    public static TalkState TalkState => Volatile.Read(ref _talkState);
+
+    /// <summary>A row of the target menu was clicked. Any thread.</summary>
+    public static void PickTalkTarget(TalkTarget target)
+    {
+        if (!ChatTalkTargets.IsEnabled(target, TalkState)) return;
+        if (target == TalkTarget.Squelch) Win32Backend.RequestSquelchSelected();
+        else Volatile.Write(ref _talkTarget, (int)target);
+    }
+
+    public static void ResetTalkTarget()
+    {
+        Volatile.Write(ref _talkTarget, (int)TalkTarget.All);
+        Volatile.Write(ref _talkState, TalkState.Unknown);
+    }
+
+    /// <summary>MainThreadSnapshots, AC's main thread: 4 times a second while the chat is open.</summary>
+    internal static void PollTalkState()
+    {
+        if (!ChatHooks.ChatPanelShown) return;
+        long now = Environment.TickCount64;
+        if (now < _nextTalkPollMs) return;
+        _nextTalkPollMs = now + 250;
+        TalkState state = ReadTalkState();
+        TalkTarget keep = ChatTalkTargets.Keep(TalkTarget, state, Win32Backend.ChatCaptureActive || InputText.Length > 0);
+        if (keep != TalkTarget) Volatile.Write(ref _talkTarget, (int)keep);
+    }
+
+    private static TalkState ReadTalkState()
+    {
+        TalkState old = TalkState;
+        bool known = ClientTalkFocus.TryRead(out uint mask, out uint focus);
+        string name = "";
+        bool player = false;
+        if (LoginLifecycleHooks.HasObservedLoginComplete && TryGetSelectedTellName(out string selected))
+        {
+            name = selected.Trim();
+            // The client's own test for a player's id (HearDirectSpeech).
+            player = SelectedTargetHooks.ReadCurrentSelectedId() is >= 0x50000001 and <= 0x6FFFFFFF;
+        }
+        if (old.Known == known && old.Mask == mask && old.ClientFocus == focus
+            && old.SelectedIsPlayer == player && old.SelectedName == name) return old;
+        var state = new TalkState(known, mask, focus, name, player);
+        Volatile.Write(ref _talkState, state);
+        return state;
+    }
+
+    /// <summary>The target menu opened: one log line with the client's values, when they changed since the last.</summary>
+    public static void NoteTalkMenuOpened()
+    {
+        string line = ChatTalkTargets.Describe(TalkState);
+        if (Interlocked.Exchange(ref _talkLogged, line) != line)
+            RynthLog.UI($"ChatTalkTargets: {line}");
+    }
+
+    /// <summary>
+    /// The menu's Squelch: "/squelch name" in the input line, for the player to send with Enter
+    /// (it is kept by the server, so a click alone doesn't do it). AC's main thread.
+    /// </summary>
+    private static void BeginSquelchSelected()
+    {
+        TalkState state = ReadTalkState();
+        if (!ChatTalkTargets.IsEnabled(TalkTarget.Squelch, state)) return;
+        AddHistory(_input.Text);   // a half-typed line: Up brings it back
+        BeginLine($"/squelch {state.SelectedName}");
+    }
+
     // ── Input line (AC's main thread: the WndProc hook) ──────────────────
 
     private sealed record InputState(string Text, int Cursor, string? Hint, int Anchor = -1);
@@ -1124,6 +1205,7 @@ internal static class ChatModel
         _inputInstalled = true;
         Win32Backend.OnChatCaptureActivated = OnActivated;
         Win32Backend.OnChatTellSelected = () => BeginTellToSelected();
+        Win32Backend.OnChatSquelchSelected = BeginSquelchSelected;
         Win32Backend.OnChatChar = c =>
         {
             // Ctrl+Backspace arrives as WM_CHAR 0x7F (DEL): it used to go into the line
@@ -1221,9 +1303,11 @@ internal static class ChatModel
     }
 
     /// <summary>Starts "/tell &lt;name&gt;, " and keeps typing. AC's main thread.</summary>
-    private static void BeginTellTo(string name)
+    private static void BeginTellTo(string name) => BeginLine($"/tell {name}, ");
+
+    /// <summary>Puts <paramref name="text"/> in the input line and keeps typing. AC's main thread.</summary>
+    private static void BeginLine(string text)
     {
-        string text = $"/tell {name}, ";
         _historyIndex = -1;
         Win32Backend.ChatCaptureActive = true;   // keys now go to this line
         SetInput(text, text.Length, null);
@@ -1279,8 +1363,20 @@ internal static class ChatModel
                 return;
             }
         }
+        // Plain words go to the target picked in the menu; the history keeps them as typed.
+        TalkTarget target = TalkTarget;
+        if (!ChatTalkTargets.TryRoute(text, target, target == TalkTarget.All ? TalkState : ReadTalkState(), out string routed))
+        {
+            // It can't be used any more (left the fellowship, nobody selected). Not said aloud: the
+            // line stays, the target goes back to All, and Enter again says it.
+            Volatile.Write(ref _talkTarget, (int)TalkTarget.All);
+            BeginLine(text);
+            AcMainThreadQueue.EnqueueWriteToChat($"[RynthCore] Not sent: \"{ChatTalkTargets.Label(target)}\" isn't available now. The chat target is back to Chat to All; press Enter to say the line, or pick another target.", 1);
+            return;
+        }
         AddHistory(text);
         SetInput("", 0, null);
+        text = routed;
         IntPtr send = SendLinePtr;
         if (text.Length == 0 || send == IntPtr.Zero) return;
         IntPtr ptr = Marshal.StringToHGlobalAnsi(text);

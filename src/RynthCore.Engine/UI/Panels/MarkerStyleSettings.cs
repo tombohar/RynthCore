@@ -53,6 +53,19 @@ internal sealed class MarkerStyleSettings
         Reset();
     }
 
+    /// <summary>
+    /// Names on for every kind but these, however many kinds there are. A list written out by hand fell one short
+    /// when a kind was added: the Dungeon Map's settings threw at startup and the panels registered after it
+    /// (Monsters, Items, Nav) never were (R-20261222-143912-9dde, R-20261222-144707-edab).
+    /// </summary>
+    public static bool[] AllNamesExcept(params byte[] off)
+    {
+        var names = new bool[RadarKind.Count];
+        Array.Fill(names, true);
+        foreach (byte k in off) names[k] = false;
+        return names;
+    }
+
     /// <summary>Every size and name box back to its default.</summary>
     public void Reset()
     {

@@ -741,7 +741,18 @@ internal static class FlightFormat
             loss = $" | resent in {s.InRetransmits} out {s.OutRetransmits}, resend asks server {s.InResendRequests} client {s.OutResendRequests}" +
                    (s.SendErrors > 0 ? $", SEND ERRORS {s.SendErrors}" : "");
         return $"-- 1s: in {s.InPackets} pk/{s.InMessages} msg ({s.InKept} kept), out {s.OutPackets} pk/{s.OutMessages} msg ({s.OutKept} kept){loss}" +
-               $" | m_cBusy {busy} (engine {s.ShadowBusy}) | item request {req} | attacking {atk} | gesture {ges}";
+               $" | m_cBusy {busy} (engine {s.ShadowBusy}) | item request {req} | attacking {atk} | gesture {ges}" + AnimQueues(s);
+    }
+
+    // The player's animation queues, when they were read (the 12-17 swing backlog, R-20261217-232733-5ad9).
+    private static string AnimQueues(in FlightSummary s)
+    {
+        if (s.AnimRead != 1) return "";
+        static string N(byte n) => n == 255 ? "over 200" : n.ToString(Inv);
+        string fps = float.IsNaN(s.Framerate) ? "nothing playing" : $"playing at {s.Framerate.ToString("0.##", Inv)} fps";
+        return $" | queue: {N(s.Motions)} motion(s)" + (s.Motions > 0 ? $" (first {Hex(s.HeadMotion)})" : "") +
+               $", {N(s.Anims)} anim(s)" + (s.Anims > 0 ? $" (first {Hex(s.HeadAnim)})" : "") +
+               $", counter {s.AnimCounter.ToString(Inv)}, {fps}";
     }
 
     private static string Busy(uint v) => unchecked((int)v) == FlightSummary.Unknown ? "?" : unchecked((int)v).ToString(Inv);

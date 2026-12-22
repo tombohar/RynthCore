@@ -140,6 +140,10 @@ internal sealed class RynthNavStatus
     // The walk inside fights on the way (off: a walk only; "inside" "fight", 2026-11-27; false on an older RynthNav).
     public bool HasInsideFight, InsideFight;
     public bool HasFollow, FollowOn;
+    // The Town Network by Recall Aphus Lassel only ("aphus"; /rnav aphus) and learning the vendors the Atlas doesn't
+    // have from their shops ("vendorLearn"; /rnav vendors): each Has* false on a RynthNav that doesn't send it.
+    public bool HasAphus, AphusOn;
+    public bool HasVendorLearn, VendorLearnOn;
     public bool HasCustom, CustomOn;
     public string CustomServer = "", CustomLast = "";
     public int CustomSaved, CustomRoutable, CustomRange = 250;
@@ -391,6 +395,16 @@ internal sealed class RynthNavStatus
         {
             s.HasFollow = true;
             s.FollowOn = Int(fo, "on", 1) != 0;
+        }
+        if (r.TryGetProperty("aphus", out var ap) && ap.ValueKind == JsonValueKind.Object)
+        {
+            s.HasAphus = true;
+            s.AphusOn = Int(ap, "on", 1) != 0;
+        }
+        if (r.TryGetProperty("vendorLearn", out var vl) && vl.ValueKind == JsonValueKind.Object)
+        {
+            s.HasVendorLearn = true;
+            s.VendorLearnOn = Int(vl, "on", 1) != 0;
         }
         if (r.TryGetProperty("custom", out var cu) && cu.ValueKind == JsonValueKind.Object)
         {

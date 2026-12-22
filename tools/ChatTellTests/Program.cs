@@ -29,6 +29,9 @@ internal static class Program
         SlashEmotes();
         SelectionText();
         ItemInfoOneLine();
+        TalkTargetMenu();
+        TalkTargetEnabled();
+        TalkTargetRoutes();
 
         Console.WriteLine();
         Console.WriteLine($"{_checks - _failed}/{_checks} checks passed.");
@@ -368,6 +371,73 @@ internal static class Program
 
         var orphan = new List<string> { P + "  Slash, 80-120", P + "  Wield 300" };
         Check(ChatTextSelection.ItemRun(orphan, 1, out f, out l) && f == 0 && l == 1, "name line scrolled away: the lines that are there");
+    }
+
+    // ── the chat target menu (ChatTalkTargets.cs) ───────────────────────────
+
+    private static readonly TalkTarget[] Channels = Enum.GetValues<TalkTarget>().Where(t => t >= TalkTarget.Fellows).ToArray();
+
+    private static TalkState State(uint mask, string selected = "", bool player = false) => new(true, mask, 1, selected, player);
+
+    private static void TalkTargetMenu()
+    {
+        Case("chat targets: the menu has each one once, in the client's numbers");
+        var shown = ChatTalkTargets.Rows.SelectMany(r => new[] { r.Left, r.Right }).ToArray();
+        Check(shown.Length == 14 && shown.Distinct().Count() == 14 && Enum.GetValues<TalkTarget>().All(shown.Contains), "all 14 rows");
+        Check(shown.Select(ChatTalkTargets.Label).Distinct().Count() == 14, "each its own label");
+        Check((int)TalkTarget.General == 8 && (int)TalkTarget.Trade == 9 && (int)TalkTarget.Lfg == 10
+              && (int)TalkTarget.Roleplay == 11 && (int)TalkTarget.Society == 12 && (int)TalkTarget.Olthoi == 13, "rooms 8..13");
+        Check(ChatTalkTargets.Describe(State(0x10A)) == "mask=0x0000010A, client focus=1, enabled: 3=Fellows, 8=General", "log line");
+    }
+
+    private static void TalkTargetEnabled()
+    {
+        Case("chat targets: what is greyed");
+        foreach (TalkTarget t in Channels)
+        {
+            Check(ChatTalkTargets.IsEnabled(t, State(1u << (int)t)), $"{t} on by its own bit");
+            Check(!ChatTalkTargets.IsEnabled(t, State(~(1u << (int)t))), $"{t} off without it");
+            Check(!ChatTalkTargets.IsEnabled(t, TalkState.Unknown with { Mask = uint.MaxValue }), $"{t} off when unread");
+        }
+        Check(ChatTalkTargets.IsEnabled(TalkTarget.All, State(0)) && ChatTalkTargets.IsEnabled(TalkTarget.All, TalkState.Unknown), "All always");
+        Check(!ChatTalkTargets.IsEnabled(TalkTarget.Selected, State(1u << 2)), "bit 2 alone (an item selected) isn't someone to tell");
+        Check(ChatTalkTargets.IsEnabled(TalkTarget.Selected, State(0, "Bob")), "Selected by the name");
+        Check(!ChatTalkTargets.IsEnabled(TalkTarget.Squelch, State(0, "Shopkeeper")) && ChatTalkTargets.IsEnabled(TalkTarget.Squelch, State(0, "Bob", true)), "Squelch: players only");
+
+        Case("chat targets: falling back to All");
+        Check(ChatTalkTargets.Keep(TalkTarget.Fellows, State(1u << 3), false) == TalkTarget.Fellows, "still in the fellowship");
+        Check(ChatTalkTargets.Keep(TalkTarget.Fellows, State(0), false) == TalkTarget.All, "left it");
+        Check(ChatTalkTargets.Keep(TalkTarget.Fellows, State(0), true) == TalkTarget.Fellows, "not under a half-typed line");
+        Check(ChatTalkTargets.Keep(TalkTarget.Selected, State(0), false) == TalkTarget.All, "nobody selected");
+    }
+
+    private static void TalkTargetRoutes()
+    {
+        TalkState all = State(uint.MaxValue, "Bob Smith", true);
+        Case("chat targets: plain words go to the target");
+        foreach (var (t, line) in new[]
+        {
+            (TalkTarget.All, "hi all"), (TalkTarget.Selected, "/tell Bob Smith, hi all"), (TalkTarget.Fellows, "/f hi all"),
+            (TalkTarget.Patron, "/patron hi all"), (TalkTarget.Monarch, "/monarch hi all"), (TalkTarget.Vassals, "/vassals hi all"),
+            (TalkTarget.Allegiance, "/a hi all"), (TalkTarget.General, "/general hi all"), (TalkTarget.Trade, "/trade hi all"),
+            (TalkTarget.Lfg, "/lfg hi all"), (TalkTarget.Roleplay, "/roleplay hi all"), (TalkTarget.Society, "/society hi all"),
+            (TalkTarget.Olthoi, "/olthoi hi all"),
+        })
+            Check(ChatTalkTargets.TryRoute("hi all", t, all, out string sent) && sent == line, $"{t}: {line}");
+        Check(ChatTalkTargets.TryRoute("*sigh", TalkTarget.Fellows, all, out string s) && s == "/f *sigh", "one asterisk is no emote");
+
+        Case("chat targets: commands and emotes are left alone, usable target or not");
+        foreach (string typed in new[] { "/f hello", "/ra start", "/wave", "@loc", "@e waves", "; nods", ": nods", "*wave*", "" })
+            foreach (TalkTarget t in new[] { TalkTarget.All, TalkTarget.Selected, TalkTarget.General })
+                Check(ChatTalkTargets.TryRoute(typed, t, TalkState.Unknown, out s) && s == typed, $"{t}: {typed}");
+
+        Case("chat targets: never said aloud when the target is gone");
+        foreach (TalkTarget t in Channels.Append(TalkTarget.Selected))
+            Check(!ChatTalkTargets.TryRoute("secret", t, State(0), out _), $"{t} refused");
+
+        Case("chat targets: their commands are the client's, never sent on as server speech");
+        foreach (TalkTarget t in Channels)
+            Check(ChatTalkTargets.Command(t).Length > 1 && !ServerCommandFallback.TryAsServerCommand(ChatTalkTargets.Command(t) + " hi", out _), $"{t}");
     }
 
     private static void Case(string name)

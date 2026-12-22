@@ -48,6 +48,8 @@
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\AddressSpace.cs" Link="Engine\AddressSpace.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\ActionRing.cs" Link="Engine\ActionRing.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\GestureDeferRule.cs" Link="Engine\GestureDeferRule.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\Compatibility\MotionQueueWatch.cs" Link="Engine\MotionQueueWatch.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\Compatibility\SwingHoldRule.cs" Link="Engine\SwingHoldRule.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\CastStopRules.cs" Link="Engine\CastStopRules.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\MutatorGate.cs" Link="Engine\MutatorGate.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\ReleasedObjectRetention.cs" Link="Engine\ReleasedObjectRetention.cs" />

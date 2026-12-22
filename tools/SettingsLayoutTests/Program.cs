@@ -53,6 +53,7 @@ namespace SettingsLayoutTests
             Moves();
             HuntAndDirtyFighting();
             ChatMessageRows();
+            SwitchesThatWereTypedOnly();
             LootProfileRow();
             NavmeshViewRows();
             ComboSearch();
@@ -356,6 +357,51 @@ namespace SettingsLayoutTests
             Check(Get(details, s) == 0 && Get(casting, s) == 0 && Get(notes, s) == 1, "RynthAi's values read back");
             Set(casting, s, 1);
             Check((bool?)P(s, "ChatCasting") == true, "ticking Show Casting sets it");
+        }
+
+        // ── Switches that could only be typed (2026-12-22): every command has a place in the UI ─────
+        private static void SwitchesThatWereTypedOnly()
+        {
+            Type settings = _engine.GetType("RynthCore.Engine.UI.Data.RynthAiSettings", throwOnError: true)!;
+            Type ctxType = _engine.GetType("RynthCore.Engine.UI.Data.RynthAiSettingsJsonContext", throwOnError: true)!;
+            object ctx = ctxType.GetProperty("Default", All)!.GetValue(null)!;
+            var info = (System.Text.Json.Serialization.Metadata.JsonTypeInfo)ctxType.GetProperty("RynthAiSettings", All)!.GetValue(ctx)!;
+            object Parse(string json) => System.Text.Json.JsonSerializer.Deserialize(json, info)!;
+            object? P(object s, string name) => settings.GetProperty(name, All)!.GetValue(s);
+            bool Visible(object row, object s) => (bool)row.GetType().GetMethod("IsVisible")!.Invoke(row, new[] { s })!;
+            double Get(object row, object s) => (double)((Delegate)row.GetType().GetProperty("Get")!.GetValue(row)!).DynamicInvoke(s)!;
+            void Set(object row, object s, double v) => ((Delegate)row.GetType().GetProperty("Set")!.GetValue(row)!).DynamicInvoke(s, v);
+
+            foreach (var (label, field, key) in new[]
+            {
+                ("Chain buffs on the server's answer", "FastBuffChain", "Buffing//Chain buffs on the server's answer"),
+                ("Nav HUD", "ShowNavHud", "Navigation/Nav Marker Display/Nav HUD"),
+                ("Find A Way Back When Stuck", "NavRecoveryEnabled", "Navigation/Getting Back On Route/Find A Way Back When Stuck"),
+            })
+            {
+                object? row = RowOf(key);
+                Check(row != null && Kind(row) == "Bool" && Label(row) == label, $"{label} is a switch at {key}");
+                if (row == null) continue;
+                object older = Parse("{\"PatrolOnLogin\":true}");
+                Check(!Visible(row, older) && P(older, field) == null, $"{label}: hidden for a RynthAi that doesn't send it, and nothing is claimed");
+                object s = Parse("{\"" + field + "\":false}");
+                Check(Visible(row, s) && Get(row, s) == 0, $"{label}: shown once RynthAi sends it, reading its value");
+                Set(row, s, 1);
+                Check((bool?)P(s, field) == true && System.Text.Json.JsonSerializer.Serialize(s, info).Contains("\"" + field + "\":true"),
+                    $"{label}: ticking it sends {field} back");
+            }
+
+            // The RynthNav window's two (/rnav aphus, /rnav vendors on|off): RynthNav's status says their state, and
+            // the switches hide for a RynthNav that doesn't.
+            Type statusType = _engine.GetType("RynthCore.Engine.UI.Data.RynthNavStatus", throwOnError: true)!;
+            object Status(string j) => statusType.GetMethod("Parse", All)!.Invoke(null, new object[] { j })!;
+            bool F(object status, string name) => (bool)statusType.GetField(name, All)!.GetValue(status)!;
+            object old = Status("{\"hasPose\":1}");
+            Check(!F(old, "HasAphus") && !F(old, "HasVendorLearn"), "an older RynthNav: neither switch shows");
+            object on = Status("{\"hasPose\":1,\"aphus\":{\"on\":1},\"vendorLearn\":{\"on\":0}}");
+            Check(F(on, "HasAphus") && F(on, "AphusOn") && F(on, "HasVendorLearn") && !F(on, "VendorLearnOn"), "Aphus on, learning vendors off, as sent");
+            object off = Status("{\"hasPose\":1,\"aphus\":{\"on\":0},\"vendorLearn\":{\"on\":1}}");
+            Check(F(off, "HasAphus") && !F(off, "AphusOn") && F(off, "VendorLearnOn"), "...and the other way round");
         }
 
         // ── The tabs, in order, and the sidebar's groups ───────────────────────────────
