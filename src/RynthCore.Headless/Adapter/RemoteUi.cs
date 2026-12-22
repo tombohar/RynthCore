@@ -101,8 +101,21 @@ internal sealed unsafe class RemoteUi : IDisposable
         if (!_engineFonts || !HostDashboard.FontsDue(io, _scale)) return;
         io.Fonts.Flags |= ImFontAtlasFlags.NoPowerOfTwoHeight;
         io.Fonts.TexDesiredWidth = 4096;
+        HostDashboard.MaxTextSizes = int.MaxValue;
         HostDashboard.BuildFonts(io, _scale);
         TakeFontPixels(io);
+        // Each text size in use bakes another set of fonts. Three sizes made the atlas 4096x1456, more than one frame
+        // holds, and every connect failed ("frame too large") until panel_text_size.txt was edited (2026-12-21). Fewer
+        // sizes instead: the panels whose size is left out draw at the nearest one that is baked.
+        int wanted = HostDashboard.BakedTextSizes;
+        while (_font.Length + 13 > MaxTextureBytes && HostDashboard.BakedTextSizes > 0)
+        {
+            HostDashboard.MaxTextSizes = HostDashboard.BakedTextSizes - 1;
+            HostDashboard.BuildFonts(io, _scale);
+            TakeFontPixels(io);
+        }
+        if (HostDashboard.BakedTextSizes < wanted)
+            Console.Error.WriteLine($"rynth-host: {wanted} text sizes made the font atlas too big to send; baked {HostDashboard.BakedTextSizes}, and the other panels use the nearest of those.");
         if (_font.Length + 13 > MaxTextureBytes)
             Console.Error.WriteLine($"rynth-host: the font atlas is {_fontWidth}x{_fontHeight}, more than a client takes in one frame.");
     }
