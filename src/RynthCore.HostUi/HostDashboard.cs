@@ -73,6 +73,8 @@ internal static unsafe class HostDashboard
         Engine.ImGuiBackend.Panels.ItemToolFace.Register();
         Engine.ImGuiBackend.Panels.SpellBarFace.Register();
         Engine.ImGuiBackend.Panels.LuaFace.Register();
+        // The Mini Remote: its own window with RynthAi's remote in it (HostMiniRemote.cs), not the stand-in below.
+        Engine.ImGuiBackend.Panels.HostMiniRemoteFace.Register();
         // The Tracker, RynthTracker's session numbers (the engine's spec, P1Faces.Register); its bar button shows
         // while RynthTracker runs for the client (HostBar.EnginePanels).
         ImGuiPanelHost.Register(Engine.ImGuiBackend.Panels.TrackerFace.Title,
