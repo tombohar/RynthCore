@@ -14,6 +14,10 @@
 //  Threads: rynth-host draws every client's frame on one thread; a lock keeps it safe anyway.
 //  Decoding is synchronous, at most MaxDecodesPerFrame a frame (the rest draw a placeholder until
 //  a later frame), and a picture that couldn't be made is tried again after RetryMs.
+//
+//  Plugin pictures (CreateTexture, plugin API v104): a plugin's own RGBA (RynthAi's ACMAPS map tiles), kept
+//  here like an icon but pinned (never evicted) until ReleaseTexture. A released id is listed for RemoteUi,
+//  which tells each client it was sent to that it can drop it (UI_TEXTURE op 0).
 // ============================================================================
 
 using System;
@@ -28,6 +32,8 @@ internal static class HostIcons
     /// <summary>The first id an icon gets (the font atlas is 1).</summary>
     public const ulong FirstId = 0x10000;
     public const int MaxTextures = 512, MaxDecodesPerFrame = 16;
+    /// <summary>The most a plugin picture may hold: one UI_TEXTURE (RemoteUi.MaxTextureBytes) with its 13-byte head.</summary>
+    public const long MaxPictureBytes = 16 * 1024 * 1024 - 13;
     private const long RetryMs = 5000;
     private const int UiPictureMaxSide = 1024;
 
@@ -38,6 +44,8 @@ internal static class HostIcons
         public ulong Id;
         public AcIconImage? Image;
         public long LastUsed, FailedAt = -1;
+        /// <summary>A plugin's picture (AddPicture): never evicted, gone only by RemovePicture.</summary>
+        public bool Pinned;
     }
 
     private static readonly object Sync = new();
@@ -48,6 +56,7 @@ internal static class HostIcons
     private static AcDatFile? _dat;
     private static string? _datPath;
     private static long _datTriedAt = -1;
+    private static readonly List<ulong> ReleasedIds = new();
 
     /// <summary>Pictures made so far (diagnostics).</summary>
     public static int Count { get { lock (Sync) return ById.Count; } }
@@ -135,6 +144,45 @@ internal static class HostIcons
         }
     }
 
+    /// <summary>A plugin's picture (CreateTexture, v104): its RGBA kept under a new id until RemovePicture; Zero if too big.</summary>
+    public static IntPtr AddPicture(int width, int height, byte[] rgba)
+    {
+        if (width <= 0 || height <= 0 || width > ushort.MaxValue || height > ushort.MaxValue
+            || rgba.Length != width * height * 4 || rgba.Length > MaxPictureBytes) return IntPtr.Zero;
+        lock (Sync)
+        {
+            var p = new Picture
+            {
+                Id = _next++, Pinned = true, LastUsed = Environment.TickCount64,
+                Image = new AcIconImage { Width = width, Height = height, Pixels = rgba },
+            };
+            ById[p.Id] = p;
+            return (IntPtr)(long)p.Id;
+        }
+    }
+
+    /// <summary>Lets a plugin's picture go (ReleaseTexture); the clients sent it are told by RemoteUi.</summary>
+    public static void RemovePicture(IntPtr texture)
+    {
+        ulong id = (ulong)(long)texture;
+        lock (Sync)
+        {
+            if (!ById.TryGetValue(id, out Picture? p) || !p.Pinned) return;
+            ById.Remove(id);
+            ReleasedIds.Add(id);
+        }
+    }
+
+    /// <summary>Plugin pictures let go from index <paramref name="from"/> on, into <paramref name="into"/>; returns where the list ends now.</summary>
+    public static int CopyReleased(int from, List<ulong> into)
+    {
+        lock (Sync)
+        {
+            for (int i = Math.Max(0, from); i < ReleasedIds.Count; i++) into.Add(ReleasedIds[i]);
+            return ReleasedIds.Count;
+        }
+    }
+
     /// <summary>The RGBA of a texture id this cache made (RemoteUi sends it to a client); false for any other id.</summary>
     public static bool TryRgba(ulong id, out int width, out int height, out byte[] rgba)
     {
@@ -200,9 +248,10 @@ internal static class HostIcons
     private static void Evict()
     {
         var order = new List<(long LastUsed, ulong Id)>(ById.Count);
-        foreach (var (id, p) in ById) order.Add((p.LastUsed, id));
+        foreach (var (id, p) in ById)
+            if (!p.Pinned) order.Add((p.LastUsed, id));   // a plugin's picture stays until it lets it go
         order.Sort();
-        int drop = ById.Count - MaxTextures * 3 / 4;
+        int drop = order.Count - MaxTextures * 3 / 4;
         for (int i = 0; i < drop; i++)
         {
             Picture p = ById[order[i].Id];

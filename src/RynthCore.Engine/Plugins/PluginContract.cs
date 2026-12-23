@@ -1131,6 +1131,16 @@ internal struct RynthCoreAPI
     /// bytes the whole path needs (without the NUL), 0 when unknown. The engine answers acclient.exe's folder.
     /// Any thread. Requires API v103+.</summary>
     public IntPtr GetClientDataFolderFn;
+
+    /// <summary>v104: <c>void* CreateTexture(byte* rgba, int width, int height)</c>: a picture from the plugin's own
+    /// pixels (RGBA, width x height x 4 bytes) as an ImGui texture id for ImGui.Image; null when it can't be made
+    /// (too big for one UI_TEXTURE, 16 MB). rynth-host only: it keeps the pixels and sends them to each client with
+    /// the first frame that draws the id, as GetIconTexture's pictures. The engine leaves this null (a plugin makes
+    /// D3D textures on D3DDevice there). The plugin's draw thread. Requires API v104+.</summary>
+    public IntPtr CreateTextureFn;
+    /// <summary>v104: <c>void ReleaseTexture(void* texture)</c>: lets a CreateTexture picture go; the clients that
+    /// were sent it drop it too. Requires API v104+.</summary>
+    public IntPtr ReleaseTextureFn;
 }
 
 /// <summary>v94 WebPanelOpen argument (Pack 4; 48 bytes on x86). Mirrors RynthCore.PluginSdk/WebPanelTypes.cs.</summary>

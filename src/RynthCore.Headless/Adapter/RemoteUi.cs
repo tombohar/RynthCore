@@ -406,10 +406,24 @@ internal sealed unsafe class RemoteUi : IDisposable
     // Icons (HostIcons) this client has been sent, and those the frame being built uses for the first time.
     private readonly HashSet<ulong> _iconsSent = new();
     private readonly List<ulong> _iconsDue = new();
+    // Plugin pictures released (HostIcons.CopyReleased): how far this client has read, and the ids read.
+    private int _releasedRead;
+    private readonly List<ulong> _released = new();
 
     /// <summary>Each icon the frame uses for the first time goes to the client before the frame (UI_TEXTURE, op 1).</summary>
     private void SendIcons()
     {
+        // Plugin pictures let go (ReleaseTexture): the client drops each one it was sent (UI_TEXTURE, op 0).
+        _released.Clear();
+        _releasedRead = RynthCore.HostUi.HostIcons.CopyReleased(_releasedRead, _released);
+        foreach (ulong gone in _released)
+        {
+            if (!_iconsSent.Remove(gone)) continue;
+            var drop = new byte[9];
+            BinaryPrimitives.WriteUInt64LittleEndian(drop, gone);
+            drop[8] = 0;
+            _link.Send(Frames.UiTexture, drop);
+        }
         foreach (ulong id in _iconsDue)
         {
             if (!_iconsSent.Add(id)) continue;

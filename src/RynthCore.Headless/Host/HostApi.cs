@@ -24,7 +24,7 @@ internal static unsafe partial class HostApi
     // zeroed, and the SDK's Has* checks the slot too: v93 monster health, v94 web panel, v99 camera, v100 pick and
     // attributes, v102 SetMotionSpeed) or one a plugin can't tell apart here (v95 barMenu, v98 LootSdk, v101 the Appraise
     // hotkey; v97's sticky confirmation flag is refused as bad arguments, as by an engine before v97). v103: GetClientDataFolder.
-    public const uint ApiVersion = 103;
+    public const uint ApiVersion = 104;
 
     // Client hook flags the engine reports (bits 0..16); everything this host implements.
     private const uint AllClientHooks = 0x1FFFF;

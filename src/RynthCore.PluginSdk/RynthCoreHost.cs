@@ -2044,6 +2044,31 @@ public readonly unsafe struct RynthCoreHost
         return string.Empty;
     }
 
+    /// <summary>
+    /// v104: <see cref="CreateTexture"/> / <see cref="ReleaseTexture"/>. True only on a host at API 104 or newer that
+    /// fills them: rynth-host. In acclient.exe there is <see cref="D3DDevice"/> instead (it is zero in rynth-host).
+    /// </summary>
+    public bool HasCreateTexture => _api.Version >= 104 && _api.CreateTextureFn != IntPtr.Zero && _api.ReleaseTextureFn != IntPtr.Zero;
+
+    /// <summary>
+    /// A picture from RGBA pixels (<paramref name="width"/> x <paramref name="height"/> x 4 bytes) as an ImGui texture id
+    /// for ImGui.Image, or IntPtr.Zero (no <see cref="HasCreateTexture"/>, or too big: 16 MB at most). Keep it and
+    /// <see cref="ReleaseTexture"/> it when done. The draw thread.
+    /// </summary>
+    public IntPtr CreateTexture(ReadOnlySpan<byte> rgba, int width, int height)
+    {
+        if (!HasCreateTexture || width <= 0 || height <= 0 || rgba.Length < (long)width * height * 4) return IntPtr.Zero;
+        fixed (byte* p = rgba)
+            return ((delegate* unmanaged[Cdecl]<byte*, int, int, IntPtr>)_api.CreateTextureFn)(p, width, height);
+    }
+
+    /// <summary>Lets a <see cref="CreateTexture"/> picture go.</summary>
+    public void ReleaseTexture(IntPtr texture)
+    {
+        if (!HasCreateTexture || texture == IntPtr.Zero) return;
+        ((delegate* unmanaged[Cdecl]<IntPtr, void>)_api.ReleaseTextureFn)(texture);
+    }
+
     // ── v94: a web panel over the game window (number provisional) ───────────
 
     /// <summary>

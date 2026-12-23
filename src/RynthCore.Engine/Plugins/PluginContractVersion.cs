@@ -120,5 +120,14 @@ internal static class PluginContractVersion
     /// <summary>The API version with GetClientDataFolder.</summary>
     public const uint ClientDataFolder = 103;
 
-    public const uint Current = 103;
+    // v104: CreateTexture(rgba, width, height) -> texture id, ReleaseTexture(id): a picture from the plugin's own pixels
+    //       for ImGui.Image. rynth-host fills them: it keeps the pixels with its icons (HostIcons) and sends them to each
+    //       client the first time a frame uses the id (UI_TEXTURE op 1), and drops them there when released (op 0).
+    //       The engine leaves them null: in acclient.exe a plugin makes D3D textures on D3DDevice, which rynth-host
+    //       has none of (RynthAi's ACMAPS window drew nothing there, "Drawing the map..." for ever, 2026-12-23).
+    //       The SDK's HasCreateTexture / CreateTexture / ReleaseTexture. Their slots follow GetClientDataFolderFn (v103).
+    /// <summary>The API version with CreateTexture / ReleaseTexture.</summary>
+    public const uint PluginTextures = 104;
+
+    public const uint Current = 104;
 }

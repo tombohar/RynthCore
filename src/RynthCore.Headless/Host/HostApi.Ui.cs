@@ -36,6 +36,31 @@ internal static unsafe partial class HostApi
         api->UiPollEventsFn = (IntPtr)(delegate* unmanaged[Cdecl]<byte*, int, int*, int>)&UiPollEvents;
         api->UiGetInfoFn = (IntPtr)(delegate* unmanaged[Cdecl]<UiInfoNative*, int>)&UiGetInfo;
         api->GetIconTextureFn = (IntPtr)(delegate* unmanaged[Cdecl]<int, uint, IntPtr>)&UiGetIconTexture;
+        // v104: pictures from a plugin's own pixels (there is no D3D device here for it to make them on).
+        api->CreateTextureFn = (IntPtr)(delegate* unmanaged[Cdecl]<byte*, int, int, IntPtr>)&UiCreateTexture;
+        api->ReleaseTextureFn = (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, void>)&UiReleaseTexture;
+    }
+
+    /// <summary>v104 CreateTexture: the plugin's RGBA as a texture id (HostIcons.AddPicture); null when it can't be.</summary>
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static IntPtr UiCreateTexture(byte* rgba, int width, int height)
+    {
+        try
+        {
+            if (rgba == null || width <= 0 || height <= 0 || (long)width * height * 4 > RynthCore.HostUi.HostIcons.MaxPictureBytes) return IntPtr.Zero;
+            var pixels = new byte[width * height * 4];
+            new ReadOnlySpan<byte>(rgba, pixels.Length).CopyTo(pixels);
+            return RynthCore.HostUi.HostIcons.AddPicture(width, height, pixels);
+        }
+        catch { return IntPtr.Zero; }
+    }
+
+    /// <summary>v104 ReleaseTexture: a CreateTexture picture let go (HostIcons.RemovePicture).</summary>
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void UiReleaseTexture(IntPtr texture)
+    {
+        try { RynthCore.HostUi.HostIcons.RemovePicture(texture); }
+        catch { }
     }
 
     /// <summary>
