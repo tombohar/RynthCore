@@ -1264,6 +1264,7 @@ internal static partial class InventoryModel
         {
             if (item != null && (item.Type & UI.Data.WeaponSpecialsText.WeaponTypeMask) != 0)
                 AddWeaponSpecials(id, lines);
+            AddRatingLines(id, lines);
             beforeSpells = lines.Count;
             bool hasCur = ClientObjectHooks.TryGetObjectIntProperty(id, StypeItemCurMana, out int cur);
             bool hasMax = ClientObjectHooks.TryGetObjectIntProperty(id, StypeItemMaxMana, out int max);
@@ -1287,6 +1288,47 @@ internal static partial class InventoryModel
         if (identifying) lines.Add("Identifying...");
         else if (!appraised) lines.Add("Not identified yet.");
         return new InventoryTooltip { Id = id, Lines = lines.ToArray(), Identifying = identifying };
+    }
+
+    // The ratings an item carries (PropertyInt 370-379: a pet essence's pet, armor and jewelry with ratings), and what a
+    // pet essence asks to be used (366/367 UseRequiresSkill / Level). A player's report, 2026-12-23: picking the good
+    // summons out of a pack of essences that all read "Acid Grievver Essence (80), 50 of 50 uses" needs their pets' ratings.
+    private const uint StypeGearDamage = 370, StypeGearDamageResist = 371, StypeGearCrit = 372, StypeGearCritResist = 373,
+        StypeGearCritDamage = 374, StypeGearCritDamageResist = 375, StypeGearHealingBoost = 376, StypeGearNetherResist = 377,
+        StypeGearLifeResist = 378, StypeGearMaxHealth = 379, StypeUseRequiresSkill = 366, StypeUseRequiresSkillLevel = 367;
+    private const int SkillSummoning = 54;
+
+    /// <summary>
+    /// "Damage 10 · Crit 8 · Crit Damage 3", "Resist: Damage 7 · Crit 10 · Crit Damage 8", the other ratings, and
+    /// "Needs Summoning 370"; only the ratings the item has. From its appraisal. AC's main thread.
+    /// </summary>
+    private static void AddRatingLines(uint id, List<string> lines)
+    {
+        static string Join(List<string> parts) => string.Join(" · ", parts);
+        void Add(List<string> parts, uint stype, string name)
+        {
+            if (ClientObjectHooks.TryGetObjectIntProperty(id, stype, out int v) && v != 0) parts.Add(name + " " + v.ToString(CultureInfo.InvariantCulture));
+        }
+        var hit = new List<string>(3);
+        Add(hit, StypeGearDamage, "Damage");
+        Add(hit, StypeGearCrit, "Crit");
+        Add(hit, StypeGearCritDamage, "Crit Damage");
+        if (hit.Count > 0) lines.Add(Join(hit));
+        var resist = new List<string>(3);
+        Add(resist, StypeGearDamageResist, "Damage");
+        Add(resist, StypeGearCritResist, "Crit");
+        Add(resist, StypeGearCritDamageResist, "Crit Damage");
+        if (resist.Count > 0) lines.Add("Resist: " + Join(resist));
+        var other = new List<string>(4);
+        Add(other, StypeGearHealingBoost, "Healing Boost");
+        Add(other, StypeGearMaxHealth, "Max Health");
+        Add(other, StypeGearNetherResist, "Nether Resist");
+        Add(other, StypeGearLifeResist, "Life Resist");
+        if (other.Count > 0) lines.Add(Join(other));
+        if (ClientObjectHooks.TryGetObjectIntProperty(id, StypeUseRequiresSkill, out int skill) && skill > 0
+            && ClientObjectHooks.TryGetObjectIntProperty(id, StypeUseRequiresSkillLevel, out int level) && level > 0)
+            lines.Add("Needs " + (skill == SkillSummoning ? "Summoning" : "skill " + skill.ToString(CultureInfo.InvariantCulture))
+                      + " " + level.ToString(CultureInfo.InvariantCulture));
     }
 
     /// <summary>"Imbues: ..." and "Slayer: ..." for an identified weapon (InventoryModel.WeaponSpecials.cs,
