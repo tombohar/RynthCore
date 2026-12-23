@@ -80,6 +80,7 @@ internal static unsafe class HostDashboard
         Engine.ImGuiBackend.Panels.ItemToolFace.Register();
         Engine.ImGuiBackend.Panels.SpellBarFace.Register();
         Engine.ImGuiBackend.Panels.LuaFace.Register();
+        Engine.ImGuiBackend.Panels.RynthNavFace.Register();   // and its arrow (RynthNavArrowFace)
         Engine.ImGuiBackend.Panels.SenseFace.Register();
         // The Mini Remote: its own window with RynthAi's remote in it (HostMiniRemote.cs), not the stand-in below.
         Engine.ImGuiBackend.Panels.HostMiniRemoteFace.Register();

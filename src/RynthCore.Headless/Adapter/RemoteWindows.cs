@@ -178,10 +178,10 @@ internal sealed class RemoteWindows
     {
         var buttons = new List<RynthCore.HostUi.HostBar.Button>();
         List<Hosted> bar = _windows.Where(h => Listed(h) && h.Decl.Bar).ToList();
-        bool rynthAi = Runs("RynthAi"), rynthLua = Runs("RynthLua"), rynthTracker = Runs("RynthTracker");
+        bool rynthAi = Runs("RynthAi"), rynthLua = Runs("RynthLua"), rynthTracker = Runs("RynthTracker"), rynthNav = Runs("RynthNav");
         bool TakenByPlugin(string title) => _windows.Any(h => Listed(h) && h.Decl.Title.Equals(title, StringComparison.OrdinalIgnoreCase));
         foreach (string title in RynthCore.HostUi.HostBar.EnginePanels(rynthAi, rynthLua,
-                     RynthCore.Engine.ImGuiBackend.Panels.SkillsRouting.ShowSkillsBarIcon, TakenByPlugin, rynthTracker))
+                     RynthCore.Engine.ImGuiBackend.Panels.SkillsRouting.ShowSkillsBarIcon, TakenByPlugin, rynthTracker, rynthNav))
             buttons.Add(new("e:" + title, title, "", RynthCore.HostUi.HostDashboard.FaceOpen(title)));
         foreach (Hosted h in bar)
         {

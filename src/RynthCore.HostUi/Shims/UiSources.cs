@@ -17,6 +17,10 @@ internal static class UiSources
     public static readonly NavSource Nav = new();
     public static readonly ItemsSource Items = new();
     public static readonly RynthNavSource RynthNav = new();
+    // The RynthNav panel and its arrow (RynthNavFace, RynthNavArrowFace): the Atlas, the mob locations, the arrow watch.
+    public static readonly RynthNavAtlasSource RynthNavAtlas = new();
+    public static readonly MobLocationSource MobLocations = new();
+    public static readonly RynthNavArrowWatch RynthNavArrowWatch = new();
     public static readonly RynthSortWatch RynthSortWatch = new();
     public static readonly DamageSource Damage = new();
     public static readonly MonsterRulesSource MonsterRules = new();
@@ -37,6 +41,9 @@ internal static class UiSources
         UiDataHub.Register(Nav);
         UiDataHub.Register(Items);
         UiDataHub.Register(RynthNav);
+        UiDataHub.Register(RynthNavAtlas);
+        UiDataHub.Register(MobLocations);
+        UiDataHub.Register(RynthNavArrowWatch);
         UiDataHub.Register(RynthSortWatch);
         UiDataHub.Register(Damage);
         UiDataHub.Register(MonsterRules);
@@ -53,3 +60,6 @@ internal static class UiSources
     /// <summary>Runs the static constructor, so the sources are registered before the first hub step.</summary>
     internal static void EnsureRegistered() { }
 }
+
+/// <summary>The engine's ChatSpan (UI/Data/ChatRouting.cs): a coloured run of chat text. ChatCoords (the RynthNav panel's coordinates) needs only this.</summary>
+internal readonly record struct ChatSpan(int Start, int Length, uint Argb);

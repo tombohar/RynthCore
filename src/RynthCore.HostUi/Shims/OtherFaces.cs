@@ -35,6 +35,7 @@ namespace RynthCore.Engine.ImGuiBackend.Panels
     }
 
     internal static class WorldMapFace { public const string Title = "World Map"; }
+    internal static class MiniMapFace { public const string Title = "Mini Map"; }
 
 
 
