@@ -1393,32 +1393,29 @@ internal static partial class InventoryModel
         StypeGearLifeResist = 378, StypeGearMaxHealth = 379, StypeUseRequiresSkill = 366, StypeUseRequiresSkillLevel = 367;
 
     /// <summary>
-    /// "Damage 10 · Crit 8 · Crit Damage 3", "Resist: Damage 7 · Crit 10 · Crit Damage 8", the other ratings, and
-    /// "Needs Summoning 370"; only the ratings the item has. From its appraisal. AC's main thread.
+    /// The ratings as players write them, on one line in the usual order: "D4 · DR4 · CR14 · CD19 · CDR1" (damage, damage
+    /// resist, crit, crit resist, crit damage, crit damage resist; 2026-12-23: words made Crit Damage and its resist read
+    /// as the same thing twice), then healing boost, max health, nether and life resist; and "Needs Summoning 370". Only
+    /// the ratings the item has. From its appraisal. AC's main thread.
     /// </summary>
     private static void AddRatingLines(uint id, List<string> lines)
     {
-        static string Join(List<string> parts) => string.Join(" · ", parts);
-        void Add(List<string> parts, uint stype, string name)
+        var parts = new List<string>(10);
+        void Add(uint stype, string tag)
         {
-            if (ClientObjectHooks.TryGetObjectIntProperty(id, stype, out int v) && v != 0) parts.Add(name + " " + v.ToString(CultureInfo.InvariantCulture));
+            if (ClientObjectHooks.TryGetObjectIntProperty(id, stype, out int v) && v != 0) parts.Add(tag + v.ToString(CultureInfo.InvariantCulture));
         }
-        var hit = new List<string>(3);
-        Add(hit, StypeGearDamage, "Damage");
-        Add(hit, StypeGearCrit, "Crit");
-        Add(hit, StypeGearCritDamage, "Crit Damage");
-        if (hit.Count > 0) lines.Add(Join(hit));
-        var resist = new List<string>(3);
-        Add(resist, StypeGearDamageResist, "Damage");
-        Add(resist, StypeGearCritResist, "Crit");
-        Add(resist, StypeGearCritDamageResist, "Crit Damage");
-        if (resist.Count > 0) lines.Add("Resist: " + Join(resist));
-        var other = new List<string>(4);
-        Add(other, StypeGearHealingBoost, "Healing Boost");
-        Add(other, StypeGearMaxHealth, "Max Health");
-        Add(other, StypeGearNetherResist, "Nether Resist");
-        Add(other, StypeGearLifeResist, "Life Resist");
-        if (other.Count > 0) lines.Add(Join(other));
+        Add(StypeGearDamage, "D");
+        Add(StypeGearDamageResist, "DR");
+        Add(StypeGearCrit, "C");
+        Add(StypeGearCritResist, "CR");
+        Add(StypeGearCritDamage, "CD");
+        Add(StypeGearCritDamageResist, "CDR");
+        Add(StypeGearHealingBoost, "Heal ");
+        Add(StypeGearMaxHealth, "Health ");
+        Add(StypeGearNetherResist, "Nether Res ");
+        Add(StypeGearLifeResist, "Life Res ");
+        if (parts.Count > 0) lines.Add(string.Join(" · ", parts));
         if (ClientObjectHooks.TryGetObjectIntProperty(id, StypeUseRequiresSkill, out int skill) && skill > 0
             && ClientObjectHooks.TryGetObjectIntProperty(id, StypeUseRequiresSkillLevel, out int level) && level > 0)
             lines.Add("Needs " + SkillWord(skill) + " " + level.ToString(CultureInfo.InvariantCulture));
