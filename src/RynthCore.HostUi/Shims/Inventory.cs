@@ -32,6 +32,7 @@ namespace RynthCore.HostUi
         bool TryGetInt(uint id, uint stype, out int value);
         bool TryGetBool(uint id, uint stype, out bool value);
         bool TryGetFloat(uint id, uint stype, out double value);
+        bool TryGetString(uint id, uint stype, out string value);
         bool TryGetItemType(uint id, out uint type);
         /// <summary>The player's attribute (1..6): buffed (raw 0) or base (raw 1).</summary>
         bool TryGetAttribute(uint id, uint stype, int raw, out uint value);
@@ -83,6 +84,18 @@ namespace RynthCore.Engine.Compatibility
         {
             value = 0;
             return Inv?.TryGetInt(objectId, stype, out value) == true;
+        }
+
+        public static bool TryGetObjectDoubleProperty(uint objectId, uint stype, out double value)
+        {
+            value = 0;
+            return Inv?.TryGetFloat(objectId, stype, out value) == true;
+        }
+
+        public static bool TryGetObjectStringProperty(uint objectId, uint stype, out string value)
+        {
+            value = string.Empty;
+            return Inv?.TryGetString(objectId, stype, out value) == true;
         }
 
         public static bool TryGetObjectName(uint objectId, out string name) => TryGetSnapshotName(objectId, out name);

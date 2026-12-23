@@ -162,6 +162,7 @@
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\InventorySelection.cs" Link="Engine\InventorySelection.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\InventoryModel.cs" Link="Engine\InventoryModel.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\InventoryModel.Batch.cs" Link="Engine\InventoryModel.Batch.cs" />
+    <Compile Include="..\RynthCore.Engine\Compatibility\InventoryModel.WeaponSpecials.cs" Link="Engine\InventoryModel.WeaponSpecials.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\ContainerModel.cs" Link="Engine\ContainerModel.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\PanelDrops.cs" Link="Engine\PanelDrops.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\InventoryAttributeFilter.cs" Link="Engine\InventoryAttributeFilter.cs" />
