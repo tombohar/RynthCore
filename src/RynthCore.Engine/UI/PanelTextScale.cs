@@ -207,7 +207,7 @@ internal static class PanelTextScale
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
             var lines = new List<string>();
             foreach (var kv in Sizes) lines.Add($"{kv.Key}={kv.Value.ToString(CultureInfo.InvariantCulture)}");
-            File.WriteAllLines(FilePath, lines);
+            AtomicFile.WriteAllLines(FilePath, lines);
         }
         catch { }
     }

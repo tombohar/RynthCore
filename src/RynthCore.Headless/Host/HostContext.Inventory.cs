@@ -78,6 +78,7 @@ public sealed partial class HostContext
         private WorldState World => _c.World;
 
         public uint PlayerId => _c.ActInWorld && _c.PlayerKnown ? World.Player.Id : 0;
+        public uint GroundContainer => _c.ActInWorld ? _c.GroundContainer : 0;
 
         public int CollectOwned(uint container, Span<uint> dest)
         {

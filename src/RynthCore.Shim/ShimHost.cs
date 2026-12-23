@@ -54,7 +54,10 @@ public static unsafe class ShimHost
     private static string s_runtimeDir = "";
 
     private static EngineLoadContext? s_alc;
-    private static readonly Dictionary<string, nint> s_exports = new(StringComparer.Ordinal);
+    // EngineExport can run on another thread while a reload
+    // fills or UnloadEngine clears the table. The table is never changed after it is published:
+    // a load builds a new one and swaps the reference in, an unload swaps in an empty one.
+    private static volatile Dictionary<string, nint> s_exports = new(StringComparer.Ordinal);
     private static int s_generation;
     private static int s_leakedGenerations;
     // Generations that outlived their unload wait (e.g. AC's main thread was inside one of
@@ -110,13 +113,14 @@ public static unsafe class ShimHost
         var alc = new EngineLoadContext($"RynthCore.Engine gen{generation}", s_loaderDir, s_runtimeDir);
         Assembly engine = alc.LoadFromAssemblyPath(stagedPath);
         Type entry = engine.GetType(EngineEntryType, throwOnError: true)!;
-        s_exports.Clear();
+        var exports = new Dictionary<string, nint>(StringComparer.Ordinal);
         foreach (MethodInfo m in entry.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static))
         {
             var uco = m.GetCustomAttribute<UnmanagedCallersOnlyAttribute>();
             if (uco?.EntryPoint is { Length: > 0 } name)
-                s_exports[name] = m.MethodHandle.GetFunctionPointer();
+                exports[name] = m.MethodHandle.GetFunctionPointer();
         }
+        s_exports = exports;
         s_alc = alc;
         s_generation = generation;
     }
@@ -124,8 +128,16 @@ public static unsafe class ShimHost
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
     private static nint EngineExport(byte* nameUtf8)
     {
-        string name = Marshal.PtrToStringUTF8((nint)nameUtf8) ?? "";
-        return s_exports.TryGetValue(name, out nint fn) ? fn : 0;
+        try
+        {
+            string name = Marshal.PtrToStringUTF8((nint)nameUtf8) ?? "";
+            var exports = s_exports;   // one read: the table it names never changes
+            return exports.TryGetValue(name, out nint fn) ? fn : 0;
+        }
+        catch
+        {
+            return 0;
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
@@ -133,7 +145,7 @@ public static unsafe class ShimHost
     {
         try
         {
-            s_exports.Clear();
+            s_exports = new Dictionary<string, nint>(StringComparer.Ordinal);
             ReportLateUnloads();
             if (s_alc == null) return 1;
             int gen = s_generation;

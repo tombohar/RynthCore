@@ -132,6 +132,11 @@ internal sealed class InventoryView
     /// <summary>The main pack's pack slots (side packs + pack-slot items): 7, +1 with the extra-pack-slot augmentation.</summary>
     public int ContainerSlots = 7;
     public InventoryItem[] Worn = Array.Empty<InventoryItem>();
+    /// <summary>
+    /// The house storage open on the ground (a chest or vault with a house owner), or null: a Move to and drop target (the panel's Chest
+    /// zone). Its contents aren't read here; on Mattekar AC's chest window is the client's, out of a drag's reach.
+    /// </summary>
+    public InventoryPack? OpenChest;
     public int ItemCount;
     public int Burden, BurdenCapacity;
     public long Pyreals;
@@ -334,6 +339,8 @@ internal static partial class InventoryModel
     private static long _lastCapture, _lastWatch, _lastTarget, _lastTooltip, _lastIdentify;
     private static ulong _lastSignature;
     private static uint _lastPlayer;
+    private static uint _chestId;                      // the open house storage at the last capture
+    private static string _chestName = string.Empty;
     private static string _playerName = string.Empty;
     private static readonly Dictionary<uint, long> _identified = new();
     private static readonly uint[] _spellBuf = new uint[64];
@@ -401,6 +408,7 @@ internal static partial class InventoryModel
                 Volatile.Write(ref _dirty, 0);
                 _lastCapture = now;
                 Capture();
+                ContainerModel.Capture(ClientHelperHooks.GetPlayerId());   // the Chest window's container
             }
             if (now - _lastTarget >= TargetTicks)
             {
@@ -520,6 +528,11 @@ internal static partial class InventoryModel
         }
         sig = Mix(sig, (uint)burden, (uint)pyreals, (uint)capacity, (uint)(pyreals >> 32), (uint)_scratchItems.Count,
             aetheria, (uint)_playerName.Length, (uint)containerSlots, Net.InventoryOrder.ListHash(player, true));
+        // The open house storage too: opening or closing it changes nothing carried, and the Chest zone
+        // showed only after the next item change.
+        _chestId = OpenChestId(player);
+        _chestName = _chestId != 0 && ClientObjectHooks.TryGetObjectName(_chestId, out string cn) && cn.Length > 0 ? cn : "Chest";
+        sig = Mix(sig, _chestId, (uint)_chestName.Length, 0, 0, 0, 0, 0, 0, 0);
 
         if (sig == _lastSignature && _current.PlayerId == player) return;
         _lastSignature = sig;
@@ -588,6 +601,7 @@ internal static partial class InventoryModel
         if (Net.InventoryOrder.TryGetOrder(player, true, out uint[] column))
             Net.InventoryOrder.SortByColumn(packs, 1, static p => p.Id, column);
         view.Packs = packs;
+        view.OpenChest = _chestId == 0 ? null : new InventoryPack { Id = _chestId, Name = _chestName };
         view.SlotItems = slotItems.ToArray();
         view.Worn = worn.ToArray();
         view.ItemCount = count;
@@ -838,6 +852,8 @@ internal static partial class InventoryModel
         }
         bool worn = f.Wielder == player;
         bool carried = worn || (f.Wielder == 0 && (f.Container == player || OwnedPack(f.Container, player)));
+        // A move out of the open house storage (the Chest window) takes it from there.
+        if (!carried && r.Kind == InventoryActionKind.Move && f.Wielder == 0 && ContainerModel.InOpenChest(f.Container, player)) carried = true;
         if (!carried)
         {
             Finish($"{r.ItemName} is no longer in your packs.", false, now);
@@ -855,7 +871,7 @@ internal static partial class InventoryModel
 
             case InventoryActionKind.Move:
             {
-                if (r.TargetId != player && !OwnedPack(r.TargetId, player))
+                if (r.TargetId != player && !OwnedPack(r.TargetId, player) && !ContainerModel.InOpenChest(r.TargetId, player))
                 {
                     Finish("That pack is gone.", false, now);
                     return;
@@ -1276,6 +1292,18 @@ internal static partial class InventoryModel
     /// <summary>"Imbues: ..." and "Slayer: ..." for an identified weapon (InventoryModel.WeaponSpecials.cs,
     /// in acclient only: RynthCore.HostUi doesn't compile it, and the call drops out there).</summary>
     static partial void AddWeaponSpecials(uint id, List<string> lines);
+
+    /// <summary>
+    /// The container open on the ground (ClientHelperHooks.GetGroundContainerId) when it is house storage: one with a
+    /// house owner (PropertyInstanceId 32, which ACE gives a house's storage chests and hooks, and a server's vaults when it sets one).
+    /// Not a dungeon chest, not a corpse. 0 when none.
+    /// </summary>
+    internal static uint OpenChestId(uint player)
+    {
+        uint id = ClientHelperHooks.GetGroundContainerId();
+        if (id == 0 || id == player) return 0;
+        return ClientObjectHooks.TryGetObjectInstanceIdProperty(id, 32, out uint owner) && owner != 0 ? id : 0;
+    }
 
     private static string SpellName(uint spellId)
     {

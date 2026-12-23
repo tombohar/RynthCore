@@ -319,7 +319,7 @@ internal static unsafe class RetailToolbarHooks
             }
             lines.Add($"{HideToolbarKey}={(_hide ? 1 : 0)}");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllLines(path, lines);
+            AtomicFile.WriteAllLines(path, lines);
         }
         catch (Exception ex)
         {

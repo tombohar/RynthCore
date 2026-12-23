@@ -110,7 +110,7 @@ internal static class PanelFaceStore
             sb.AppendLine("# RynthCore docked panel face (avalonia|imgui|both). Set with /rc ui <Panel> <face>.");
             foreach (var (title, face) in Faces)
                 sb.Append(title).Append('=').AppendLine(FaceName(face));
-            File.WriteAllText(path, sb.ToString());
+            AtomicFile.WriteAllText(path, sb.ToString());
         }
         catch (Exception ex)
         {

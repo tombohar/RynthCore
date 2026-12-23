@@ -113,7 +113,7 @@ internal static class LootWindowSettings
             lines.Add($"{EnabledKey}={(_enabled ? 1 : 0)}");
             lines.Add($"{HideKey}={(_hide ? 1 : 0)}");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllLines(path, lines);
+            AtomicFile.WriteAllLines(path, lines);
         }
         catch (Exception ex)
         {

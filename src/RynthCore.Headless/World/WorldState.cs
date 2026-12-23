@@ -349,7 +349,9 @@ public sealed class WorldState
                 {
                     for (int i = 0; i < n; i++)
                         if (r.U32(out uint cid) && r.U32(out _)) GetOrStub(cid).ContainerId = vc;
-                    OpenContainer = vc;
+                    // A pack inside the open container (a vault's packs: ACE sends each one's contents right after
+                    // the container's, and closes only the container) leaves the container the open one.
+                    if (OpenContainer == 0 || Get(vc)?.ContainerId != OpenContainer) OpenContainer = vc;
                     ContainerOpened?.Invoke(vc);
                 }
                 break;

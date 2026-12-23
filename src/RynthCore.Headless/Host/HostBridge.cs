@@ -43,7 +43,10 @@ public sealed class HostBridge
         {
             if (!IsOurs(id))
             {
-                ctx.GroundContainer = id;
+                // A pack inside the open container (a vault's packs: ACE sends each one's contents right after the
+                // container's, and closes only the container) leaves the container the open one.
+                if (ctx.GroundContainer == 0 || _ctx.World.Get(id)?.ContainerId != ctx.GroundContainer)
+                    ctx.GroundContainer = id;
                 ev.Enqueue(new PluginEvent.ViewContents(id));
             }
             ev.Enqueue(new PluginEvent.UpdateObjectInventory(id));

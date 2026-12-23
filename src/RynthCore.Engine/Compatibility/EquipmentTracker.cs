@@ -55,7 +55,7 @@ internal static class EquipmentTracker
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var lines = new List<string>(_wielded.Count + 1) { $"player {_playerId:X8}" };
             foreach (var kv in _wielded) lines.Add($"{kv.Key:X8} {kv.Value:X8}");
-            File.WriteAllLines(path, lines);
+            AtomicFile.WriteAllLines(path, lines);
         }
         catch { }
     }

@@ -18,6 +18,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\RynthCore.Engine\AtomicFile.cs" Link="Engine\AtomicFile.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\UI\TrackerSettings.cs" Link="Engine\TrackerSettings.cs" />
   </ItemGroup>
 

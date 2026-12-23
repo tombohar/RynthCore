@@ -1301,7 +1301,7 @@ internal static class DungeonMapSettingsStore
                     string path = FilePath;
                     string? dir = Path.GetDirectoryName(path);
                     if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                    File.WriteAllText(path, text);
+                    AtomicFile.WriteAllText(path, text);
                 }
                 catch { /* non-fatal */ }
             }

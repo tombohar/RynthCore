@@ -75,6 +75,7 @@ internal static unsafe class HostDashboard
         Engine.ImGuiBackend.Panels.DamageDetailFace.Register();
         Engine.ImGuiBackend.Panels.SkillsFace.Register();
         Engine.ImGuiBackend.Panels.InventoryFace.Register();
+        Engine.ImGuiBackend.Panels.InventoryFace.RegisterChest();   // the Chest window: what an open container holds
         Engine.ImGuiBackend.Panels.ItemCountFace.Register();
         Engine.ImGuiBackend.Panels.ItemToolFace.Register();
         Engine.ImGuiBackend.Panels.SpellBarFace.Register();

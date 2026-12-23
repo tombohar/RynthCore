@@ -49,6 +49,8 @@ namespace RynthCore.HostUi
         bool OwnedContainerFull(uint container);
         /// <summary>Select an object in the game (the client shows it as selected).</summary>
         bool Select(uint id);
+        /// <summary>The container open on the ground (ViewContents, 0 when none or closed).</summary>
+        uint GroundContainer { get; }
 
         int UseDoneSeq { get; }
         (int Seq, uint Error) LastUseDone { get; }
@@ -105,6 +107,8 @@ namespace RynthCore.Engine.Compatibility
         private static IHostInventory? Inv => HostBridge.Inventory;
 
         public static uint GetPlayerId() => Inv?.PlayerId ?? 0;
+        /// <summary>The engine's: the container open on the ground (the Inventory's Chest zone and Move to).</summary>
+        public static uint GetGroundContainerId() => Inv?.GroundContainer ?? 0;
         public static bool HasWieldItem => Inv != null;
         public static bool HasPutItemInContainer => Inv != null;
         public static bool HasGiveObjectTo => Inv != null;

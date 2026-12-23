@@ -134,7 +134,7 @@ internal static class WorldMapSettings
                 {
                     string? dir = Path.GetDirectoryName(FilePath);
                     if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                    File.WriteAllText(FilePath, text);
+                    AtomicFile.WriteAllText(FilePath, text);
                 }
                 catch { /* non-fatal */ }
             }

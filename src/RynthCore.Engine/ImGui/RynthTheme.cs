@@ -566,7 +566,7 @@ internal static class RynthTheme
                         sb.Append(ThemePalette.Key(i)).Append('=').Append((_custom.P[i] & 0xFFFFFF).ToString("X6")).Append('\n');
             }
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, sb.ToString());
+            AtomicFile.WriteAllText(FilePath, sb.ToString());
         }
         catch { /* best-effort */ }
     }

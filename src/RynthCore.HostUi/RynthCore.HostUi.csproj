@@ -155,12 +155,15 @@
          Shims\Inventory.cs answers from rynth-host's world and sends through HostContext's Act* methods. -->
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\InventoryFace.cs" Link="Engine\InventoryFace.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\InventoryFace.AttrFilter.cs" Link="Engine\InventoryFace.AttrFilter.cs" />
+    <Compile Include="..\RynthCore.Engine\AtomicFile.cs" Link="Engine\AtomicFile.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\InventoryFace.Classic.cs" Link="Engine\InventoryFace.Classic.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\InventoryFace.MultiSelect.cs" Link="Engine\InventoryFace.MultiSelect.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\InventoryFace.VendorBuy.cs" Link="Engine\InventoryFace.VendorBuy.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\InventorySelection.cs" Link="Engine\InventorySelection.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\InventoryModel.cs" Link="Engine\InventoryModel.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\InventoryModel.Batch.cs" Link="Engine\InventoryModel.Batch.cs" />
+    <Compile Include="..\RynthCore.Engine\Compatibility\ContainerModel.cs" Link="Engine\ContainerModel.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\PanelDrops.cs" Link="Engine\PanelDrops.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\InventoryAttributeFilter.cs" Link="Engine\InventoryAttributeFilter.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\InventoryFilterFacts.cs" Link="Engine\InventoryFilterFacts.cs" />
     <Compile Include="..\RynthCore.Engine\Net\InventoryOrder.cs" Link="Engine\InventoryOrder.cs" />

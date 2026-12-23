@@ -25,6 +25,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\RynthCore.Engine\AtomicFile.cs" Link="Engine\AtomicFile.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\ImGui\RynthTheme.cs" Link="Engine\RynthTheme.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\ImGui\ThemeSchemes.cs" Link="Engine\ThemeSchemes.cs" />
   </ItemGroup>

@@ -463,7 +463,7 @@ internal static unsafe class VideoPatch
         {
             string path = SettingPath;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllLines(path, VideoPatchPolicy.Serialize(_file!));
+            AtomicFile.WriteAllLines(path, VideoPatchPolicy.Serialize(_file!));
         }
         catch (Exception ex)
         {

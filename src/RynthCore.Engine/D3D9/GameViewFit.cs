@@ -100,7 +100,7 @@ internal static class GameViewFit
     {
         string folder = LayoutFolder(out string from);
         string path = Path.Combine(folder, GameViewFitPolicy.LayoutName + ".txt");
-        File.WriteAllText(path, GameViewFitPolicy.LayoutText(frameW, frameH), Encoding.ASCII);
+        AtomicFile.WriteAllText(path, GameViewFitPolicy.LayoutText(frameW, frameH), Encoding.ASCII);
         bool sent = ChatCallbackHooks.TryDispatchDirect(GameViewFitPolicy.Command);
         _awaitingResult = sent;
         RynthLog.Info($"GameViewFit: AC's 3D view was {viewW}x{viewH} in a {frameW}x{frameH} frame; wrote {path} " +

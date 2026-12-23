@@ -400,7 +400,7 @@ internal static class RynthAiDashboardState
         {
             string path = CachePath;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, (_minimized ? "minimized" : "expanded") + "\nadvanced\n"
+            AtomicFile.WriteAllText(path, (_minimized ? "minimized" : "expanded") + "\nadvanced\n"
                 + (_showTargetBar ? "target" : "notarget") + "\n" + (_showVitals ? "vitals" : "novitals") + "\n"
                 + (_filesOpen ? "filesopen" : "nofiles") + "\n" + (_barCollapsed ? "barcollapsed" : "bar") + "\n"
                 + _line7 + "\n" + _line8 + "\n"

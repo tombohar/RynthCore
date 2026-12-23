@@ -248,8 +248,16 @@ internal static class EndSceneHook
         int status = MinHook.MH_DisableHook(_endSceneAddr);
         RynthLog.D3D9($"EndSceneHook: Disable = {MinHook.StatusString(status)}");
 
-        // Let the render thread return through the trampoline.
-        Thread.Sleep(80);
+        // Let the render thread return through the trampoline: wait until no call is inside
+        // the detour (the old fixed 80 ms sleep was a guess), with a cap
+        // so a wedged render thread can't hang the unload. A short grace after zero covers
+        // the few instructions between the counter and the trampoline's return.
+        long drainStart = Environment.TickCount64;
+        while (Volatile.Read(ref _inDetour) > 0 && Environment.TickCount64 - drainStart < 1000)
+            Thread.Sleep(5);
+        if (Volatile.Read(ref _inDetour) > 0)
+            RynthLog.D3D9($"EndSceneHook: {Volatile.Read(ref _inDetour)} EndScene call(s) still inside the detour after 1 s; going on.");
+        Thread.Sleep(10);
 
         DeviceResetHook.Uninstall();
         EngineFrameController.Shutdown();
@@ -306,7 +314,17 @@ internal static class EndSceneHook
         return _originalEndScene!(pDevice);
     }
 
+    // Calls currently inside EndSceneDetour (Uninstall waits for zero).
+    private static int _inDetour;
+
     private static int EndSceneDetour(IntPtr pDevice)
+    {
+        Interlocked.Increment(ref _inDetour);
+        try { return EndSceneDetourBody(pDevice); }
+        finally { Interlocked.Decrement(ref _inDetour); }
+    }
+
+    private static int EndSceneDetourBody(IntPtr pDevice)
     {
         // Liveness beacon for MainThreadHangWatchdog — this detour runs on AC's
         // main/render thread every frame (even with the ImGui backend disabled),

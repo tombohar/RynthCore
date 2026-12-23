@@ -143,7 +143,7 @@ internal static class ThemeSchemes
             sb.Append("name=").Append(name).Append('\n');
             for (int i = 0; i < ThemePalette.Primaries; i++)
                 sb.Append(ThemePalette.Key(i)).Append('=').Append((palette.P[i] & 0xFFFFFF).ToString("X6")).Append('\n');
-            File.WriteAllText(file, sb.ToString());
+            AtomicFile.WriteAllText(file, sb.ToString());
             Invalidate();
             RynthLog.UI($"ThemeSchemes: saved \"{name}\" ({file}).");
             return true;

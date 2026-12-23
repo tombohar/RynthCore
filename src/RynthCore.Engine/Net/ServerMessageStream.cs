@@ -146,7 +146,7 @@ internal static unsafe class ServerMessageStream
             }
             int v = InventoryOrder.Version;
             if (v == _orderSavedVersion || nowMs - _orderSavedMs < 1500) return;
-            File.WriteAllBytes(OrderFile, InventoryOrder.Serialize());
+            AtomicFile.WriteAllBytes(OrderFile, InventoryOrder.Serialize());
             _orderSavedVersion = v;
             _orderSavedMs = nowMs;
         }

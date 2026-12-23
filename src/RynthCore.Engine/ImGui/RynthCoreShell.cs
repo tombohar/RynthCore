@@ -471,7 +471,7 @@ internal static class RynthCoreShell
         {
             lock (BarCfgLock)
             {
-                File.WriteAllText(BarPositionPath,
+                AtomicFile.WriteAllText(BarPositionPath,
                     $"{pos.X.ToString(CultureInfo.InvariantCulture)},{pos.Y.ToString(CultureInfo.InvariantCulture)}");
             }
         }

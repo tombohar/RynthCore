@@ -498,7 +498,8 @@ internal static class PlayerVitalsHooks
     {
         var original = (delegate* unmanaged[Thiscall]<IntPtr, byte, uint, uint, SecondaryAttributeNative*, uint>)_originalUpdateAttribute2ndPtr;
         uint result = original(thisPtr, wts, sender, stype, val);
-        UpdateCacheFromAttribute(sender, stype, val, isPrivate: false);
+        try { UpdateCacheFromAttribute(sender, stype, val, isPrivate: false); }
+        catch (Exception ex) { NoteDetourError("UpdateAttribute2nd", ex); }
         return result;
     }
 
@@ -507,8 +508,12 @@ internal static class PlayerVitalsHooks
     {
         var original = (delegate* unmanaged[Thiscall]<IntPtr, byte, uint, uint, int, uint>)_originalUpdateAttribute2ndLevelPtr;
         uint result = original(thisPtr, wts, sender, stype, val);
-        UpdateCache(sender, stype, val, isPrivate: false);
-        ForwardCreatureHealth(sender, stype, val);
+        try
+        {
+            UpdateCache(sender, stype, val, isPrivate: false);
+            ForwardCreatureHealth(sender, stype, val);
+        }
+        catch (Exception ex) { NoteDetourError("UpdateAttribute2ndLevel", ex); }
         return result;
     }
 
@@ -517,7 +522,8 @@ internal static class PlayerVitalsHooks
     {
         var original = (delegate* unmanaged[Thiscall]<IntPtr, byte, uint, SecondaryAttributeNative*, uint>)_originalPrivateUpdateAttribute2ndPtr;
         uint result = original(thisPtr, wts, stype, val);
-        UpdateCacheFromAttribute(0, stype, val, isPrivate: true);
+        try { UpdateCacheFromAttribute(0, stype, val, isPrivate: true); }
+        catch (Exception ex) { NoteDetourError("PrivateUpdateAttribute2nd", ex); }
         return result;
     }
 
@@ -526,8 +532,24 @@ internal static class PlayerVitalsHooks
     {
         var original = (delegate* unmanaged[Thiscall]<IntPtr, byte, uint, int, uint>)_originalPrivateUpdateAttribute2ndLevelPtr;
         uint result = original(thisPtr, wts, stype, val);
-        UpdateCache(0, stype, val, isPrivate: true);
+        try { UpdateCache(0, stype, val, isPrivate: true); }
+        catch (Exception ex) { NoteDetourError("PrivateUpdateAttribute2ndLevel", ex); }
         return result;
+    }
+
+    // An exception escaping an [UnmanagedCallersOnly]
+    // detour kills the client. The original has already run; our cache work is best
+    // effort, so a failure is logged (a few times, not every packet) and swallowed.
+    private static int _detourErrors;
+
+    private static void NoteDetourError(string where, Exception ex)
+    {
+        try
+        {
+            if (System.Threading.Interlocked.Increment(ref _detourErrors) <= 5)
+                RynthLog.Compat($"PlayerVitalsHooks: {where} detour threw {ex.GetType().Name}: {ex.Message}");
+        }
+        catch { }
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvThiscall) })]

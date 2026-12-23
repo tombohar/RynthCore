@@ -255,7 +255,7 @@ internal static unsafe class RetailSpellbarHooks
             }
             lines.Add($"{HideKey}={(_hide ? 1 : 0)}");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllLines(path, lines);
+            AtomicFile.WriteAllLines(path, lines);
             _settingWriteUtc = File.GetLastWriteTimeUtc(path);
         }
         catch (Exception ex)

@@ -60,6 +60,124 @@ internal sealed partial class InventoryFace : IImGuiPanel
             Background: 0, Rounding: 0, EdgeToEdge: true),
         () => new InventoryFace());
 
+    // ── The Chest window (2026-12-22) ───────────────────────────────────
+    // A second copy of this window for the house storage open on the ground (a house's storage chest, a
+    // vault; not a dungeon chest or a corpse: ContainerModel), drawn the same way with its tabs and search; the
+    // container is its "main pack" and a vault's packs are its packs. It opens next to the Inventory when house
+    // storage opens (the Inventory's FollowChest) and closes with it. Items go between the two by drag
+    // (PanelDrops), the right-click menu or a double-click (take). Registered by rynth-host only.
+    internal const string ChestTitle = "Chest";
+
+    public static void RegisterChest() => ImGuiPanelHost.Register(ChestTitle,
+        new PanelSpec(new Vector2(302, 426), new Vector2(140, 300), PanelChrome.None,
+            Background: 0, Rounding: 0, EdgeToEdge: true),
+        () => new InventoryFace(chest: true));
+
+    private readonly bool _chest;
+
+    public InventoryFace() { }
+
+    private InventoryFace(bool chest) => _chest = chest;
+
+    private string MyTitle => _chest ? ChestTitle : Title;
+
+    /// <summary>What this window shows: your packs, or (the Chest window) the open container's.</summary>
+    private InventoryView CurrentView => _chest ? ContainerModel.Current ?? InventoryView.Empty : InventoryModel.Current;
+
+    /// <summary>Your main pack, or the open container itself: where foci and packs can go.</summary>
+    private static bool IsMainPack(uint id) =>
+        id == InventoryModel.Current.PlayerId || (ContainerModel.Current is { } c && id == c.PlayerId);
+
+    // The item each window's mouse is over: the model identifies one at a time (the Inventory's first).
+    private static uint s_hoverInv, s_hoverChest;
+
+    private void SetHover(uint id)
+    {
+        if (_chest) s_hoverChest = id; else s_hoverInv = id;
+        InventoryModel.Hover(s_hoverInv != 0 ? s_hoverInv : s_hoverChest);
+    }
+
+    // The Inventory: the container it last opened the Chest window for (closing the Chest window keeps it shut
+    // for that container), and the grid's place (a drag from the Chest window onto "All packs" lands in the main pack).
+    private uint _chestShownFor;
+    private Vector2 _gridMin, _gridMax;
+
+    /// <summary>The Inventory, each frame: opens the Chest window next to itself when house storage opens.</summary>
+    private void FollowChest(Vector2 origin, Vector2 size)
+    {
+        uint id = ContainerModel.Current?.PlayerId ?? 0;
+        if (id == _chestShownFor) return;
+        _chestShownFor = id;
+        if (id == 0 || !ImGuiPanelHost.HasFace(ChestTitle)) return;
+        Vector2 display = ImGuiNET.ImGui.GetIO().DisplaySize;
+        float x = origin.X + 2 * size.X + 4 <= display.X ? origin.X + size.X + 4 : Math.Max(0f, origin.X - size.X - 4);
+        float s = ImGuiPanelHost.PlacementScale();
+        ImGuiPanelHost.RequestSize(ChestTitle, size / s);
+        ImGuiPanelHost.RequestPos(ChestTitle, new Vector2(x, origin.Y) / s);
+        ImGuiPanelHost.Open(ChestTitle);
+    }
+
+    /// <summary>Offers this window's packs to a drag out of the other window (PanelDrops), and notes this one's drag.</summary>
+    private void PublishDrops(InventoryView view)
+    {
+        PanelDrops.NoteDrag(MyTitle, _dragItem?.Id ?? 0);
+        PanelDrops.Begin(MyTitle);
+        foreach (Target t in _targets)
+            if (t.Kind == DropKind.Pack) PanelDrops.Add(MyTitle, t.Min, t.Max, t.Id, t.Name);
+        if (_pack == AllPacks && !_vaultOpen && _gridMax.X > _gridMin.X && view.Packs.Length > 0)
+            PanelDrops.Add(MyTitle, _gridMin, _gridMax, view.Packs[0].Id, view.Packs[0].Name);
+    }
+
+    /// <summary>The Chest window: into your main pack (a double-click, the menu's Take).</summary>
+    private void Take(InventoryItem item)
+    {
+        InventoryView inv = InventoryModel.Current;
+        if (inv.PlayerId != 0 && inv.Packs.Length > 0) DropOnSelection(DropKind.Pack, inv.PlayerId, inv.Packs[0].Name, item);
+    }
+
+    /// <summary>The Chest window's title row: the container's name, the count, close.</summary>
+    private void ChestHeader(InventoryView view, float w)
+    {
+        Vector2 p = ImGuiNET.ImGui.GetCursorScreenPos();
+        var dl = ImGuiNET.ImGui.GetWindowDrawList();
+        float ty = p.Y + (RowH - ImGuiNET.ImGui.GetFontSize()) * 0.5f;
+        PhosphorIcons.DrawCentered(dl, ImGuiFonts.Get(UiFont.Ui14), PhosphorIcons.TreasureChest, p, new Vector2(18, RowH), Amber);
+        float x = p.X + 20, closeX = p.X + w - 22;
+        float countX = closeX - 6 - ImGuiNET.ImGui.CalcTextSize(_countText).X;
+        dl.PushClipRect(new Vector2(x, p.Y), new Vector2(Math.Max(x, countX - 6), p.Y + RowH), true);
+        dl.AddText(new Vector2(x, ty), Text, view.PlayerName);
+        dl.PopClipRect();
+        dl.AddText(new Vector2(countX, ty), Mute, _countText);
+        if (IconButton("##chest_close", PhosphorIcons.X, new Vector2(closeX, p.Y + 1), new Vector2(22, 22), Amber, BtnFill, font: UiFont.Ui11))
+            ImGuiPanelHost.Close(ChestTitle);
+        ImGuiNET.ImGui.SetItemTooltip("Close (the storage stays open in the game)");
+        if (countX - 6 > p.X)
+        {
+            ImGuiNET.ImGui.SetCursorScreenPos(p);
+            ImGuiNET.ImGui.InvisibleButton("##chest_drag", new Vector2(countX - 6 - p.X, RowH));
+            ImGuiPanelHost.DragWindowWithLastItem();
+            SafeImGui.SetItemTooltip("Drag to move. Double-click an item, or drag it to your Inventory, to take it.");
+        }
+        NextLine(p, RowH + 2);
+    }
+
+    /// <summary>The Chest window's right-click menu: take the item (or the group) into one of your packs.</summary>
+    private void ChestMenu(InventoryItem it)
+    {
+        bool idle = InventoryModel.Pending == null && !InventoryModel.BatchRunning;
+        SafeImGui.TextDisabled(IsGroup(it) ? _multi.Count.ToString(CultureInfo.InvariantCulture) + " items" : it.Name);
+        ImGuiNET.ImGui.Separator();
+        InventoryView inv = InventoryModel.Current;
+        for (int i = 0; i < inv.Packs.Length; i++)
+        {
+            InventoryPack p = inv.Packs[i];
+            ImGuiNET.ImGui.PushID(i);
+            if (ImGuiNET.ImGui.MenuItem("Take to " + p.Name, i == 0 ? "double-click" : "", false, idle))
+                DropOnSelection(DropKind.Pack, p.Id, p.Name, it);
+            ImGuiNET.ImGui.PopID();
+        }
+    }
+
     // ── Layout (px, like the other faces) ───────────────────────────────
     private const float Cell = 38, Icon = 32, RowH = 24, PackRowH = 38, ZoneH = 30, StatusH = 20;
     private const uint AllPacks = 0, WornPacks = 1;     // pseudo pack ids (real ids are never 0 or 1)
@@ -112,7 +230,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
     // Slot: one paperdoll slot (Id = its equip mask, Name = the slot's name).
     // PackSlots: the Classic side column's pack slots (Id = the main pack): only a
     // pack-slot item (a focus) goes there, which moves it to the main pack.
-    private enum DropKind : byte { None, Pack, Equip, Drop, Give, Slot, PackSlots }
+    private enum DropKind : byte { None, Pack, Equip, Drop, Give, Slot, PackSlots, Chest }
     private struct Target { public Vector2 Min, Max; public DropKind Kind; public uint Id; public string Name; public int Slot; }
     private readonly List<Target> _targets = new(16);
 
@@ -140,7 +258,8 @@ internal sealed partial class InventoryFace : IImGuiPanel
 
     public void OnHidden()
     {
-        InventoryModel.Hover(0);
+        SetHover(0);
+        PanelDrops.Clear(MyTitle);
         InventoryModel.Unsubscribe();
         _dragItem = _pressItem = null;
         _pressNarrow = false;
@@ -155,26 +274,28 @@ internal sealed partial class InventoryFace : IImGuiPanel
 
     public void Draw()
     {
-        InventoryView view = InventoryModel.Current;
+        InventoryView view = CurrentView;
         _targets.Clear();
         _hover = null;
+        _gridMin = _gridMax = default;
 
         float w = Begin(out Vector2 origin, out Vector2 size);
         if (view.PlayerId == 0)
         {
-            Label("Waiting for your character's inventory...", Mute);
+            Label(_chest ? "No house storage open." : "Waiting for your character's inventory...", Mute);
             End(origin, size);
-            InventoryModel.Hover(0);
+            SetHover(0);
+            if (_chest) ImGuiPanelHost.Close(ChestTitle);   // the container closed: so does its window
             return;
         }
 
         _hoverLabel = _hoverLabel2 = null;
         // Text follows the panel's size setting (the - / + in the Classic title bar).
         ImGuiNET.ImGui.SetWindowFontScale(InventorySettingsStore.SizeFactor);
-        if (InventorySettingsStore.Classic) ClassicBody(view, origin, size);
+        if (InventorySettingsStore.Classic && !_chest) ClassicBody(view, origin, size);
         else ModernBody(view, origin, size, w);
 
-        InventoryModel.Hover(_dragItem == null ? _hover?.Id ?? 0 : 0);
+        SetHover(_dragItem == null ? _hover?.Id ?? 0 : 0);
         FinishDrag();
         // An item dragged out of the loot window: this window's packs take it too (LootWindowFace).
         if (LootDropTargets.Dragging != 0)
@@ -183,8 +304,13 @@ internal sealed partial class InventoryFace : IImGuiPanel
             foreach (Target t in _targets)
                 if (t.Kind is DropKind.Pack or DropKind.PackSlots) LootDropTargets.Add(t.Min, t.Max, t.Id, t.Name);
         }
-        UiDropTargets.EngineDragObject = _dragItem?.Id ?? 0;
-        AcceptVendorDrops(origin, size);
+        PublishDrops(view);
+        if (!_chest)
+        {
+            UiDropTargets.EngineDragObject = _dragItem?.Id ?? 0;
+            AcceptVendorDrops(origin, size);
+            FollowChest(origin, size);
+        }
         End(origin, size);
 
         Tooltip();
@@ -205,13 +331,14 @@ internal sealed partial class InventoryFace : IImGuiPanel
         ImGuiNET.ImGui.GetWindowDrawList().AddRectFilled(origin, origin + size, RynthTheme.PanelGlass, 6);
         ImGuiNET.ImGui.GetWindowDrawList().AddRect(origin, origin + size, RynthTheme.PanelBorder, 6);
         RebuildIfNeeded(view, _pack);   // the header shows the count
-        Header(view, w);
+        if (_chest) ChestHeader(view, w);
+        else Header(view, w);
         Tools(w);
         Chips(w);
         RebuildIfNeeded(view, _pack);
 
         // Body: pack column | grid, then zones and the status row at the bottom.
-        float bottomH = ZoneH + StatusH + 8;
+        float bottomH = _chest ? StatusH + 4 : ZoneH + StatusH + 8;   // the Chest window has no zones
         Vector2 bodyPos = ImGuiNET.ImGui.GetCursorScreenPos();
         float bodyH = Math.Max(60, origin.Y + size.Y - 6 - bottomH - bodyPos.Y);
         float colW = w >= 380 ? 128 : 46;
@@ -221,7 +348,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
         if (_vaultOpen) ModernVault(new Vector2(bodyPos.X + colW + 4, bodyPos.Y), new Vector2(w - colW - 4, bodyH));
         else Grid(new Vector2(bodyPos.X + colW + 4, bodyPos.Y), new Vector2(w - colW - 4, bodyH));
         ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(bodyPos.X, bodyPos.Y + bodyH + 4));
-        Zones(view, w);
+        if (!_chest) Zones(view, w);
         StatusRow(w);
     }
 
@@ -668,11 +795,11 @@ internal sealed partial class InventoryFace : IImGuiPanel
         {
             InventoryPack p = view.Packs[i];
             ImGuiNET.ImGui.PushID(i);
-            PackRow("##p", p.Id, p.IsMain ? PhosphorIcons.Backpack : string.Empty, p.IsMain ? 0 : p.Id, p.Name, p.FillText,
-                iw, wide, DropKind.Pack, p.Name);
+            PackRow("##p", p.Id, p.IsMain ? (_chest ? PhosphorIcons.TreasureChest : PhosphorIcons.Backpack) : string.Empty,
+                p.IsMain ? 0 : p.Id, p.Name, p.FillText, iw, wide, DropKind.Pack, p.Name);
             ImGuiNET.ImGui.PopID();
         }
-        PackRow("##p_worn", WornPacks, PhosphorIcons.Shield, 0, "Worn", view.WornCountText, iw, wide, DropKind.Equip, "Worn");
+        if (!_chest) PackRow("##p_worn", WornPacks, PhosphorIcons.Shield, 0, "Worn", view.WornCountText, iw, wide, DropKind.Equip, "Worn");
 
         ImGuiNET.ImGui.EndChild();
         ImGuiNET.ImGui.PopStyleColor();
@@ -693,7 +820,8 @@ internal sealed partial class InventoryFace : IImGuiPanel
             EndScaledTooltip();
         }
         bool on = _pack == packId;
-        bool dropHot = (_dragItem != null && drop != DropKind.None || LootDropTargets.Dragging != 0 && drop == DropKind.Pack) && hot;
+        bool dropHot = (_dragItem != null && drop != DropKind.None
+            || (LootDropTargets.Dragging != 0 || PanelDrops.Dragging != 0 && PanelDrops.DragOwner != MyTitle) && drop == DropKind.Pack) && hot;
 
         var dl = ImGuiNET.ImGui.GetWindowDrawList();
         dl.AddRectFilled(p, p + sz, dropHot ? DropHot : on ? Selected : hot ? CellHot : BtnFill, 3);
@@ -730,6 +858,8 @@ internal sealed partial class InventoryFace : IImGuiPanel
         ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(3, 3));
         ImGuiNET.ImGui.BeginChild("##inv_grid", size, ImGuiChildFlags.AlwaysUseWindowPadding);
         ImGuiNET.ImGui.PopStyleVar();
+        _gridMin = ImGuiNET.ImGui.GetWindowPos();
+        _gridMax = _gridMin + ImGuiNET.ImGui.GetWindowSize();
 
         // Showing one pack: dropping on the grid moves the item into that pack.
         if (_pack != AllPacks && _pack != WornPacks && _builtFor?.PackOf(_pack) is InventoryPack shownPack)
@@ -780,7 +910,8 @@ internal sealed partial class InventoryFace : IImGuiPanel
             if (hot != null && ImGuiNET.ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
             {
                 _pressItem = null;
-                Act(InventoryActionKind.Use, hot, 0, "", 0);
+                if (_chest) Take(hot);   // the Chest window: a double-click takes it
+                else Act(InventoryActionKind.Use, hot, 0, "", 0);
             }
             if (hot != null && ImGuiNET.ImGui.IsMouseClicked(ImGuiMouseButton.Right))
                 RightClickItem(hot);
@@ -950,7 +1081,10 @@ internal sealed partial class InventoryFace : IImGuiPanel
         InventoryTarget? target = InventoryModel.Target;
         InventoryItem? sel = SelectedItem(view);
         RefreshSelectionLabels(target);
-        float zw = (w - 8) / 3f;
+        // A fourth zone, Chest, while house storage is open on the ground (InventoryView.OpenChest).
+        InventoryPack? chest = view.OpenChest;
+        int zones = chest != null ? 4 : 3;
+        float zw = (w - 4 * (zones - 1)) / zones;
         var sz = new Vector2(zw, ZoneH);
 
         Zone("##z_equip", DropKind.Equip, PhosphorIcons.Shield, "Equip", new Vector2(p.X, p.Y), sz, 0, "",
@@ -961,8 +1095,14 @@ internal sealed partial class InventoryFace : IImGuiPanel
         Zone("##z_give", DropKind.Give, PhosphorIcons.Gift, _giveLabel, new Vector2(p.X + 2 * (zw + 4), p.Y), sz,
             target?.Id ?? 0, target?.Name ?? "", InventoryModel.GiveAvailable && target != null, sel,
             target?.ZoneTip ?? "Select a creature, NPC or player in the game to give to.");
+        if (chest != null)
+            Zone("##z_chest", DropKind.Chest, PhosphorIcons.TreasureChest, "Chest", new Vector2(p.X + 3 * (zw + 4), p.Y), sz,
+                chest.Id, chest.Name, true, sel, ChestTip(chest));
         NextLine(p, ZoneH + 4);
     }
+
+    private static string ChestTip(InventoryPack chest) =>
+        "Into " + chest.Name + ": drag an item here, or click to put the selected item(s) in.";
 
     private const string DropTip = "Drop on the ground: drag an item here, or click to drop the selected item(s).\n"
         + "Ctrl+click or Shift+click items to drop several.";
@@ -1110,12 +1250,16 @@ internal sealed partial class InventoryFace : IImGuiPanel
                     break;
                 }
                 if (item.Container == targetId && item.Wielder == 0) return;   // same pack: nothing to do
-                if (item.RequiresPackSlot && targetId != InventoryModel.Current.PlayerId)
+                if (item.RequiresPackSlot && !IsMainPack(targetId))
                 {
                     // A side pack has no pack slots (ACE: ContainerCapacity 0); the server would refuse.
                     Refuse(item.Name + " uses a pack slot: it can only go in the main pack.");
                     return;
                 }
+                Act(InventoryActionKind.Move, item, targetId, targetName, 0);
+                break;
+            case DropKind.Chest:
+                if (item.Container == targetId && item.Wielder == 0) return;   // already in it
                 Act(InventoryActionKind.Move, item, targetId, targetName, 0);
                 break;
             case DropKind.PackSlots:
@@ -1199,6 +1343,12 @@ internal sealed partial class InventoryFace : IImGuiPanel
             {
                 if (m.X < t.Min.X || m.Y < t.Min.Y || m.X >= t.Max.X || m.Y >= t.Max.Y) continue;
                 DropOnSelection(t.Kind, t.Id, t.Name, item, t.Slot);
+                return;
+            }
+            // Let go over the other window (the Inventory and its Chest copy): into the pack there.
+            if (PanelDrops.TryHit(m, MyTitle, out PanelDrops.Spot spot))
+            {
+                DropOnSelection(DropKind.Pack, spot.Id, spot.Name, item);
                 return;
             }
             // Let go outside this panel: another engine panel that takes items (Item Count,
@@ -1347,6 +1497,7 @@ internal sealed partial class InventoryFace : IImGuiPanel
         {
             InventoryItem? it = _ctxItem;
             if (it == null) { ImGuiNET.ImGui.CloseCurrentPopup(); return; }
+            if (_chest) { ChestMenu(it); return; }
             if (IsGroup(it)) { GroupMenu(view, it); return; }
             bool idle = InventoryModel.Pending == null && !InventoryModel.BatchRunning;
             SafeImGui.TextDisabled(it.Name);
@@ -1374,6 +1525,13 @@ internal sealed partial class InventoryFace : IImGuiPanel
                     if (ImGuiNET.ImGui.MenuItem(p.Name, p.FillText, here, !here && fits))
                         Act(InventoryActionKind.Move, it, p.Id, p.Name, 0);
                     ImGuiNET.ImGui.PopID();
+                }
+                if (view.OpenChest is InventoryPack chest)
+                {
+                    // The chest or storage open on the ground: AC's own window for it is out of a drag's reach on Mattekar.
+                    ImGuiNET.ImGui.Separator();
+                    if (ImGuiNET.ImGui.MenuItem(chest.Name + "##inv_chest", "open"))
+                        Act(InventoryActionKind.Move, it, chest.Id, chest.Name, 0);
                 }
                 ImGuiNET.ImGui.EndMenu();
             }

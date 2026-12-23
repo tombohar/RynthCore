@@ -568,7 +568,7 @@ internal static class AcWindowChrome
         {
             string? dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            File.WriteAllText(path, FormatPlacement(r));
+            AtomicFile.WriteAllText(path, FormatPlacement(r));
         }
         catch (Exception ex)
         {

@@ -41,7 +41,7 @@ internal static class PanelColumnStore
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
                 var lines = new List<string>();
                 foreach (var kv in Values) lines.Add($"{kv.Key}={kv.Value.ToString("0.###", CultureInfo.InvariantCulture)}");
-                File.WriteAllLines(FilePath, lines);
+                AtomicFile.WriteAllLines(FilePath, lines);
             }
             catch { }
         }

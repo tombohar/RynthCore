@@ -332,18 +332,26 @@ internal static unsafe class UiElementHooks
     private static void ResetTooltipDetour(IntPtr mgr)
     {
         ((delegate* unmanaged[Thiscall]<IntPtr, void>)_origResetTooltip)(mgr);
-        if (!_dead && mgr != IntPtr.Zero) _mgr = mgr;
-        if (ResetTooltipSlot.Enabled)
-            AfterTooltipCheck(mgr, ResetTooltipSlot);
+        try   // nothing may escape an UnmanagedCallersOnly detour
+        {
+            if (!_dead && mgr != IntPtr.Zero) _mgr = mgr;
+            if (ResetTooltipSlot.Enabled)
+                AfterTooltipCheck(mgr, ResetTooltipSlot);
+        }
+        catch (Exception ex) { LogOnce("ResetTooltip", ex); }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvThiscall)])]
     private static void CheckTooltipDetour(IntPtr mgr)
     {
         ((delegate* unmanaged[Thiscall]<IntPtr, void>)_origCheckTooltip)(mgr);
-        if (!_dead && mgr != IntPtr.Zero) _mgr = mgr;   // the manager for AcMouseOver, every frame
-        if (CheckTooltipSlot.Enabled)
-            AfterTooltipCheck(mgr, CheckTooltipSlot);
+        try   // nothing may escape an UnmanagedCallersOnly detour
+        {
+            if (!_dead && mgr != IntPtr.Zero) _mgr = mgr;   // the manager for AcMouseOver, every frame
+            if (CheckTooltipSlot.Enabled)
+                AfterTooltipCheck(mgr, CheckTooltipSlot);
+        }
+        catch (Exception ex) { LogOnce("CheckTooltip", ex); }
     }
 
     // A tooltip we reported is gone when AC's tooltip element pointer is clear again.

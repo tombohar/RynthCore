@@ -273,7 +273,7 @@ internal static class TrackerSettings
         {
             string path = SettingsPath;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, ToJson(_bgAlpha, _textOnly, _clickThrough, _hidden));
+            AtomicFile.WriteAllText(path, ToJson(_bgAlpha, _textOnly, _clickThrough, _hidden));
         }
         catch { }
     }

@@ -235,7 +235,7 @@ internal static class StickyVitals
             {
                 string path = CachePath;
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.WriteAllText(path, text);
+                AtomicFile.WriteAllText(path, text);
             }
             catch { }
         });

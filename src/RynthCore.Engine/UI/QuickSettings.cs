@@ -233,7 +233,7 @@ internal static class QuickSettings
             string[] lines;
             lock (Sync) lines = _pins.ToArray();
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllLines(FilePath, lines);
+            AtomicFile.WriteAllLines(FilePath, lines);
         }
         catch { /* best-effort */ }
     }
