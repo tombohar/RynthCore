@@ -31,7 +31,7 @@ internal sealed class MarkerStyleSettings
     public static readonly string[] Keys =
     {
         "monster", "npc", "portal", "door", "player", "fellow",
-        "pet", "vendor", "corpse", "ownCorpse", "lifestone", "groundItem", "killer",
+        "pet", "vendor", "corpse", "ownCorpse", "lifestone", "groundItem", "killer", "ally",
     };
 
     /// <summary>Marker scale per kind.</summary>

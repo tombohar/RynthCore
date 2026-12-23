@@ -1281,6 +1281,8 @@ internal static partial class InventoryModel
     {
         // Spell ids in an appraisal can carry the layer in the high word.
         uint sid = spellId & 0xFFFF;
-        return PortalSpellTable.TryGetName(sid, out string name) ? name : "spell " + sid.ToString(CultureInfo.InvariantCulture);
+        if (PortalSpellTable.TryGetName(sid, out string name)) return name;
+        PortalSpellTable.EnsureLoadQueued();   // not read yet (RynthHost reads it only when asked): the next tooltip names it
+        return "spell " + sid.ToString(CultureInfo.InvariantCulture);
     }
 }

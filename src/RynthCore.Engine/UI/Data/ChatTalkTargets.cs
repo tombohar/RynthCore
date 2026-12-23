@@ -12,6 +12,7 @@
 // ============================================================================
 
 using System;
+using System.Numerics;
 using RynthCore.Engine.Compatibility;
 
 namespace RynthCore.Engine.UI.Data;
@@ -58,6 +59,10 @@ internal static class ChatTalkTargets
         (TalkTarget.Lfg, TalkTarget.Roleplay),
         (TalkTarget.Society, TalkTarget.Olthoi),
     };
+
+    /// <summary>The mouse is on the target button (min to max as last drawn; both zero: not drawn yet).</summary>
+    public static bool OverButton(Vector2 mouse, Vector2 min, Vector2 max) =>
+        max.X > min.X && mouse.X >= min.X && mouse.X < max.X && mouse.Y >= min.Y && mouse.Y < max.Y;
 
     /// <summary>The menu's text.</summary>
     public static string Label(TalkTarget t) => t switch

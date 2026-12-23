@@ -381,6 +381,11 @@ internal static class Program
 
     private static void TalkTargetMenu()
     {
+        Case("chat targets: the button takes its click where it was drawn");
+        System.Numerics.Vector2 V(float x, float y) => new(x, y);
+        Check(ChatTalkTargets.OverButton(V(10, 20), V(10, 20), V(50, 40)) && ChatTalkTargets.OverButton(V(49, 39), V(10, 20), V(50, 40)), "on it");
+        Check(!ChatTalkTargets.OverButton(V(50, 30), V(10, 20), V(50, 40)) && !ChatTalkTargets.OverButton(V(30, 41), V(10, 20), V(50, 40)), "beside it");
+        Check(!ChatTalkTargets.OverButton(V(0, 0), V(0, 0), V(0, 0)), "not drawn yet");
         Case("chat targets: the menu has each one once, in the client's numbers");
         var shown = ChatTalkTargets.Rows.SelectMany(r => new[] { r.Left, r.Right }).ToArray();
         Check(shown.Length == 14 && shown.Distinct().Count() == 14 && Enum.GetValues<TalkTarget>().All(shown.Contains), "all 14 rows");

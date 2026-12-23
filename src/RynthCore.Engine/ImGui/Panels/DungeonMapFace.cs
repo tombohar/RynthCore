@@ -454,7 +454,7 @@ internal sealed class DungeonMapFace : IImGuiPanel
         RadarKind.Portal => true,
         RadarKind.Door => doors,
         RadarKind.Monster or RadarKind.Npc => creatures,
-        RadarKind.Player or RadarKind.Killer or RadarKind.Fellow or RadarKind.Pet or RadarKind.Vendor =>
+        RadarKind.Player or RadarKind.Killer or RadarKind.Ally or RadarKind.Fellow or RadarKind.Pet or RadarKind.Vendor =>
             creatures && UI.Panels.RadarSettingsStore.ShowKind(kind),
         RadarKind.Corpse or RadarKind.OwnCorpse => corpses && UI.Panels.RadarSettingsStore.ShowKind(kind),
         _ => UI.Panels.RadarSettingsStore.ShowKind(kind),

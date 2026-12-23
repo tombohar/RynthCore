@@ -40,7 +40,7 @@ internal sealed class RadarSnapshot
         RadarSnapshot? snap = JsonSerializer.Deserialize(json, RadarJsonContext.Default.RadarSnapshot);
         if (snap?.Markers != null)
             foreach (RadarMarker m in snap.Markers)
-                if (m.Pk && m.Kind == RadarKind.Player) m.Kind = RadarKind.Killer;
+                if (m.Kind == RadarKind.Player) m.Kind = m.Ally ? RadarKind.Ally : m.Pk ? RadarKind.Killer : m.Kind;
         return snap;
     }
 }
@@ -100,11 +100,12 @@ internal static class RadarKind
     public const byte Lifestone  = 10;
     public const byte GroundItem = 11;  // an item lying on the ground
     public const byte Killer     = 12;  // a player killer (PK or PK Lite) outside your fellowship; RynthAi sends a Player with "pk"
-    public const int Count = 13;
+    public const byte Ally       = 13;  // a member of your allegiance outside your fellowship, player killer or not; a Player with "ally"
+    public const int Count = 14;
 
     /// <summary>A creature (has health, can be hovered for a health reading).</summary>
     public static bool IsCreature(byte kind) =>
-        kind is Monster or Npc or Player or Fellow or Pet or Vendor or Killer;
+        kind is Monster or Npc or Player or Fellow or Pet or Vendor or Killer or Ally;
 
     /// <summary>Singular name, for the hover tooltip when a marker has no label.</summary>
     public static string Name(byte kind) => kind switch
@@ -122,6 +123,7 @@ internal static class RadarKind
         Lifestone => "Lifestone",
         GroundItem => "Item",
         Killer => "Player killer",
+        Ally => "Allegiance member",
         _ => "Object",
     };
 }
@@ -134,6 +136,8 @@ internal sealed class RadarMarker
     /// <summary>With kind 4: a player killer (RynthAi 2026-12-21 and later). A field, not a new kind on the
     /// wire: an engine from before draws the player as it always did instead of dropping it.</summary>
     [JsonPropertyName("pk")]    public bool    Pk    { get; set; }
+    /// <summary>With kind 4: a member of your allegiance (RynthAi 2026-12-22 and later), a field for the same reason.</summary>
+    [JsonPropertyName("ally")]  public bool    Ally  { get; set; }
     [JsonPropertyName("x")]     public float   X     { get; set; }
     [JsonPropertyName("y")]     public float   Y     { get; set; }
     [JsonPropertyName("z")]     public float   Z     { get; set; }

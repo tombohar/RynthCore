@@ -41,6 +41,7 @@ internal static class RadarSettingsStore
     public static bool ShowPlayers = true;
     public static bool ShowFellows = true;
     public static bool ShowKillers = true;
+    public static bool ShowAllies = true;
     public static bool ShowPets = true;
     public static bool ShowVendors = true;
     public static bool ShowCorpses = true;
@@ -108,6 +109,7 @@ internal static class RadarSettingsStore
         false, // lifestone
         false, // item on the ground
         true,  // player killer
+        true,  // allegiance member
     });
 
     /// <summary>
@@ -130,6 +132,7 @@ internal static class RadarSettingsStore
         0xFF99D1FF, // lifestone: light blue
         0xFFD9C78C, // item on the ground: pale tan
         0xFFFF4DC4, // player killer: hot pink
+        0xFF4D7DFF, // allegiance member: royal blue, a square
     };
 
     /// <summary>Marker colour per <see cref="RadarKind"/> (ARGB); the user's picks, else the defaults.</summary>
@@ -155,6 +158,7 @@ internal static class RadarSettingsStore
             case RadarKind.OwnCorpse:  return ref ShowOwnCorpses;
             case RadarKind.Lifestone:  return ref ShowLifestones;
             case RadarKind.Killer:     return ref ShowKillers;
+            case RadarKind.Ally:       return ref ShowAllies;
             default:                   return ref ShowGroundItems;
         }
     }
@@ -235,6 +239,7 @@ internal static class RadarSettingsStore
                         case "showPlayers":     ShowPlayers     = val == "1"; break;
                         case "showFellows":     ShowFellows     = val == "1"; break;
                         case "showKillers":     ShowKillers     = val == "1"; break;
+                        case "showAllies":      ShowAllies      = val == "1"; break;
                         case "showPets":        ShowPets        = val == "1"; break;
                         case "showVendors":     ShowVendors     = val == "1"; break;
                         case "showCorpses":     ShowCorpses     = val == "1"; break;
@@ -311,6 +316,7 @@ internal static class RadarSettingsStore
                 sw.WriteLine($"showPlayers={(ShowPlayers ? "1" : "0")}");
                 sw.WriteLine($"showFellows={(ShowFellows ? "1" : "0")}");
                 sw.WriteLine($"showKillers={(ShowKillers ? "1" : "0")}");
+                sw.WriteLine($"showAllies={(ShowAllies ? "1" : "0")}");
                 sw.WriteLine($"showPets={(ShowPets ? "1" : "0")}");
                 sw.WriteLine($"showVendors={(ShowVendors ? "1" : "0")}");
                 sw.WriteLine($"showCorpses={(ShowCorpses ? "1" : "0")}");

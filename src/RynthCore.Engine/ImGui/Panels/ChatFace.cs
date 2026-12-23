@@ -93,7 +93,19 @@ internal sealed class ChatFace : IImGuiPanel
     /// <summary>The Player chat history slider's value while it's held (0: not held).</summary>
     private int _playerHistoryEdit;
 
-    public bool ClickThrough => (ChatModel.CtrlGatedClickThrough && !ImGuiNET.ImGui.GetIO().KeyCtrl) || _top.ClickThrough;
+    public bool ClickThrough => (ChatModel.CtrlGatedClickThrough && !ImGuiNET.ImGui.GetIO().KeyCtrl && !OverTargetButton()) || _top.ClickThrough;
+
+    // The chat target button takes its click without Ctrl, click-through or not (asked for in #rynthsuite 2026-12-22).
+    private Vector2 _targetMin, _targetMax;
+    private bool _overTarget;
+
+    /// <summary>The mouse is on the chat target button (as last drawn). A press keeps what it began with, so a drag from the game over it stays the game's.</summary>
+    private bool OverTargetButton()
+    {
+        if (!ImGuiNET.ImGui.IsAnyMouseDown())
+            _overTarget = ChatTalkTargets.OverButton(ImGuiNET.ImGui.GetIO().MousePos, _targetMin, _targetMax);
+        return _overTarget;
+    }
 
     // Minimal mode (ChatMinimalTop): no top unless Ctrl is held; the lines and the input line stay.
     private readonly ChatMinimalTop _top = new(Title);
@@ -354,6 +366,8 @@ internal sealed class ChatFace : IImGuiPanel
         }
         if (ImGuiNET.ImGui.IsItemHovered())
             ImGuiNET.ImGui.SetTooltip(TargetTip(target));
+        _targetMin = p;
+        _targetMax = p + new Vector2(targetW, h);
         p.X += targetW + 4;
         w -= targetW + 4;
 
@@ -633,7 +647,7 @@ internal sealed class ChatFace : IImGuiPanel
         if (ImGuiNET.ImGui.Checkbox("Click-through (hold Ctrl to interact)", ref through))
             ChatModel.SetCtrlGatedClickThrough(through);
         ImGuiNET.ImGui.SetItemTooltip("Docked chat only; popped out it's always interactive.\n" +
-            "On: clicks pass through to the game; hold Ctrl to use the chat.");
+            "On: clicks pass through to the game; hold Ctrl to use the chat.\nThe chat target button (left of the chat box) always takes its click.");
         DrawMinimalOptions(Title);
 
         ImGuiNET.ImGui.Separator();

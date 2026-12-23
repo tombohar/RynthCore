@@ -26,7 +26,7 @@ namespace RadarSettingsTests
         private static readonly string[] FileKeys =
         {
             "showMonsters", "showNpcs", "showPortals", "showDoors", "showPlayers", "showFellows",
-            "showPets", "showVendors", "showCorpses", "showOwnCorpses", "showLifestones", "showGroundItems", "showKillers",
+            "showPets", "showVendors", "showCorpses", "showOwnCorpses", "showLifestones", "showGroundItems", "showKillers", "showAllies",
         };
 
         private static int Main()
@@ -84,8 +84,8 @@ namespace RadarSettingsTests
         {
             Check(RadarKind.Monster == 0 && RadarKind.Npc == 1 && RadarKind.Portal == 2 && RadarKind.Door == 3, "kinds 0-3");
             Check(RadarKind.Player == 4 && RadarKind.Fellow == 5 && RadarKind.Pet == 6 && RadarKind.Vendor == 7, "kinds 4-7");
-            Check(RadarKind.Corpse == 8 && RadarKind.OwnCorpse == 9 && RadarKind.Lifestone == 10 && RadarKind.GroundItem == 11 && RadarKind.Killer == 12, "kinds 8-12");
-            Check(RadarKind.Count == 13, "13 kinds");
+            Check(RadarKind.Corpse == 8 && RadarKind.OwnCorpse == 9 && RadarKind.Lifestone == 10 && RadarKind.GroundItem == 11 && RadarKind.Killer == 12 && RadarKind.Ally == 13, "kinds 8-13");
+            Check(RadarKind.Count == 14, "14 kinds");
         }
 
         // Turning one box off hides that kind and nothing else (your corpses aside: they sit under Corpses).
@@ -120,7 +120,7 @@ namespace RadarSettingsTests
 
         private static void UnknownKindsHidden()
         {
-            foreach (byte k in new byte[] { 13, 14, 100, 255 })
+            foreach (byte k in new byte[] { 14, 15, 100, 255 })
                 Check(!RadarSettingsStore.ShowKind(k), $"kind {k} hidden");
         }
 
@@ -138,6 +138,8 @@ namespace RadarSettingsTests
             // A player killer comes as a player with "pk" (an older engine then still draws the player).
             RadarSnapshot? pk = RadarSnapshot.Parse("{\"mapVersion\":1,\"markers\":[{\"kind\":4,\"pk\":true},{\"kind\":4,\"pk\":false},{\"kind\":4},{\"kind\":5,\"pk\":true}]}");
             Check(pk != null && string.Join(",", pk.Markers.Select(m => m.Kind)) == "12,4,4,5", "pk: only a player outside the fellowship turns into a player killer");
+            RadarSnapshot? ally = RadarSnapshot.Parse("{\"mapVersion\":1,\"markers\":[{\"kind\":4,\"ally\":true},{\"kind\":4,\"pk\":true,\"ally\":true},{\"kind\":4,\"ally\":false},{\"kind\":5,\"ally\":true}]}");
+            Check(ally != null && string.Join(",", ally.Markers.Select(m => m.Kind)) == "13,13,4,5", "ally: a player outside the fellowship, player killer or not");
 
             RadarSettingsStore.ShowMonsters = false;
             RadarSettingsStore.ShowPlayers = false;
@@ -189,7 +191,7 @@ namespace RadarSettingsTests
         {
             RadarSettingsStore.ResetSizes();
             MarkerStyleSettings st = RadarSettingsStore.Markers;
-            byte[] named = { RadarKind.Monster, RadarKind.Npc, RadarKind.Portal, RadarKind.Player, RadarKind.Fellow, RadarKind.Vendor, RadarKind.Killer };
+            byte[] named = { RadarKind.Monster, RadarKind.Npc, RadarKind.Portal, RadarKind.Player, RadarKind.Fellow, RadarKind.Vendor, RadarKind.Killer, RadarKind.Ally };
             for (byte k = 0; k < RadarKind.Count; k++)
             {
                 Check(st.NameShown(k) == named.Contains(k), $"{RadarKind.Name(k)} name default {st.NameShown(k)}");
@@ -514,7 +516,7 @@ namespace RadarSettingsTests
             var noIds = new List<RadarMarker> { Mk(RadarKind.Monster, 0), Mk(RadarKind.Npc, 0) };
             Check(RadarSelection.Find(noIds, 0) == null && RadarSelection.Find(noIds, 0x80000001) == null, "markers without ids never match");
             // A kind this engine doesn't know (a newer RynthAi's): never highlighted (no shape or colour for it).
-            Check(RadarSelection.Find(new List<RadarMarker> { Mk(13, 0x80000009) }, 0x80000009) == null, "an unknown kind: none");
+            Check(RadarSelection.Find(new List<RadarMarker> { Mk(14, 0x80000009) }, 0x80000009) == null, "an unknown kind: none");
 
             // The setting off: nothing is highlighted.
             Check(RadarSelection.Highlighted(false, markers, 0x80000001) == null, "setting off: none");
