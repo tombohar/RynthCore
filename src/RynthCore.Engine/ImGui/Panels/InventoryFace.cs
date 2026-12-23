@@ -701,9 +701,10 @@ internal sealed partial class InventoryFace : IImGuiPanel
             3 => static (a, b) => b.Burden != a.Burden ? b.Burden.CompareTo(a.Burden) : ByName(a, b),
             4 => static (a, b) => a.Category != b.Category ? a.Category.CompareTo(b.Category) : ByName(a, b),
             5 => static (a, b) => b.Stack != a.Stack ? b.Stack.CompareTo(a.Stack) : ByName(a, b),
-            _ => null,   // pack order: as captured (packs in order, ascending id inside each)
+            _ => null,   // pack order: the server's (each pack's own slot list; all packs: one pack after another)
         };
         if (cmp != null) _shown.Sort(cmp);
+        else if (pack == AllPacks) AllPacksInServerOrder(view);
         else ApplyServerOrder(one);
 
         int total = pack == WornPacks ? view.Worn.Length : one == null ? view.ItemCount
@@ -742,6 +743,38 @@ internal sealed partial class InventoryFace : IImGuiPanel
             return ra != rb ? ra.CompareTo(rb) : a.Id.CompareTo(b.Id);
         });
         _orderKnown = true;
+    }
+
+    /// <summary>
+    /// All packs in Pack order: the packs one after another as the column lists them, each pack's items in the server's
+    /// order (its list from Net/InventoryOrder, as one pack shows it), so /sort and drags inside a pack show here too
+    /// (a player's report, 2026-12-23: the server's /sort showed in one pack but not in All packs). A pack whose list was
+    /// never seen keeps its items in id order. A cell here is no one pack's slot: <see cref="_orderKnown"/> stays false.
+    /// </summary>
+    private void AllPacksInServerOrder(InventoryView view)
+    {
+        _orderKnown = false;
+        _rank.Clear();
+        var packAt = new Dictionary<uint, int>(view.Packs.Length);
+        for (int pi = 0; pi < view.Packs.Length; pi++)
+        {
+            uint id = view.Packs[pi].Id;
+            packAt[id] = pi;
+            int start = pi * 4_000_000;
+            if (Net.InventoryOrder.TryGetOrder(id, false, out uint[] items))
+                for (int i = 0; i < items.Length; i++) _rank[items[i]] = start + i;
+            if (Net.InventoryOrder.TryGetOrder(id, true, out uint[] slots))
+                for (int i = 0; i < slots.Length; i++) _rank[slots[i]] = start + 1_000_000 + i;
+        }
+        int Rank(InventoryItem it) =>
+            _rank.TryGetValue(it.Id, out int r) ? r
+            : packAt.TryGetValue(it.Container, out int pi) ? pi * 4_000_000 + 3_000_000   // its pack's list not seen: after it, by id
+            : int.MaxValue;
+        _shown.Sort((a, b) =>
+        {
+            int ra = Rank(a), rb = Rank(b);
+            return ra != rb ? ra.CompareTo(rb) : a.Id.CompareTo(b.Id);
+        });
     }
 
     /// <summary>A grid cell is a slot only while the list is the server's, whole and in pack order, and the item is an ordinary one.</summary>
