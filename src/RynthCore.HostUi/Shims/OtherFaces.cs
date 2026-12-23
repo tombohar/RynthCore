@@ -34,6 +34,26 @@ namespace RynthCore.Engine.ImGuiBackend.Panels
         }
     }
 
+    /// <summary>
+    /// The World Map on rynth-host: RynthRadar is the map there (it wheels out to the world), so opening it (RynthNav's
+    /// Map button, the dashboard's) shows or hides the radar instead, by "/radar" (RynthRadar's toggle, as typed), and
+    /// closes again at once.
+    /// </summary>
+    internal sealed class RadarMapFace : IImGuiPanel
+    {
+        private readonly string _title;
+
+        private RadarMapFace(string title) => _title = title;
+
+        public static void Register(string title) =>
+            ImGuiPanelHost.Register(title, new PanelSpec(new Vector2(1, 1), new Vector2(1, 1), PanelChrome.None, Background: 0),
+                () => new RadarMapFace(title));
+
+        public void OnShown() => RynthCore.HostUi.HostBridge.RunCommand("/radar");
+
+        public void Draw() => ImGuiPanelHost.Close(_title);
+    }
+
     internal static class WorldMapFace { public const string Title = "World Map"; }
     internal static class MiniMapFace { public const string Title = "Mini Map"; }
 
