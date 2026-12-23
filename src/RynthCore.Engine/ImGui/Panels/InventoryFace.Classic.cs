@@ -873,12 +873,18 @@ internal sealed partial class InventoryFace
         float zh = h - 4, giveW = Math.Min(128 * s, w * 0.42f), dropW = 62 * s;
         var give = new Vector2(p.X + w - giveW - 2, p.Y + 2);
         var drop = new Vector2(give.X - dropW - 3, p.Y + 2);
+        // Chest, left of Drop, while house storage is open on the ground (InventoryView.OpenChest).
+        InventoryPack? chest = view.OpenChest;
+        var chestAt = new Vector2(drop.X - (chest != null ? dropW + 3 : 0), p.Y + 2);
+        if (chest != null)
+            Zone("##z_chest", DropKind.Chest, PhosphorIcons.TreasureChest, "Chest", chestAt, new Vector2(dropW, zh),
+                chest.Id, chest.Name, true, sel, ChestTip(chest));
         Zone("##z_drop", DropKind.Drop, PhosphorIcons.ArrowFatDown, _dropLabel, drop, new Vector2(dropW, zh), 0, "",
             InventoryModel.DropAvailable, sel, DropTip);
         Zone("##z_give", DropKind.Give, PhosphorIcons.Gift, _giveLabel, give, new Vector2(giveW, zh),
             target?.Id ?? 0, target?.Name ?? "", InventoryModel.GiveAvailable && target != null, sel,
             target?.ZoneTip ?? "Select a creature, NPC or player in the game to give to.");
-        StatusLine(new Vector2(p.X + 3, p.Y), Math.Max(10, drop.X - p.X - 6), h, view);
+        StatusLine(new Vector2(p.X + 3, p.Y), Math.Max(10, chestAt.X - p.X - 6), h, view);
     }
 
     // ── Pieces ──────────────────────────────────────────────────────────
