@@ -5,6 +5,8 @@
 //    bare text, and '@' server commands      -> Talk (0x0015) as typed
 //    /say /s, /emote, /me, /tell /t Name, msg -> Talk, Emote (0x01DF), SoulEmote (0x01E1),
 //                                               Tell (0x005D)
+//    /ls, /lifestone                          -> TeleToLifestone (0x0063), the retail client's
+//                                               own command (ACE has no @ls)
 //    any other "/command args"                -> Talk "@command args": ACE runs Talk text
 //                                               that starts with '@' as a server command
 //                                               (GameActionTalk), and a server command typed
@@ -16,7 +18,7 @@
 
 namespace RynthCore.Headless.Host.Actions;
 
-public enum ChatRouteKind { None, Say, Emote, SoulEmote, Tell, Unsupported }
+public enum ChatRouteKind { None, Say, Emote, SoulEmote, Tell, Unsupported, Lifestone }
 
 public readonly record struct ChatRoute(ChatRouteKind Kind, string Text, string Target = "", string Why = "");
 
@@ -52,6 +54,9 @@ public static class ChatLineRouter
                 return rest.Length > 0 ? new ChatRoute(ChatRouteKind.Emote, rest) : new ChatRoute(ChatRouteKind.None, "");
             case "me":
                 return rest.Length > 0 ? new ChatRoute(ChatRouteKind.SoulEmote, rest) : new ChatRoute(ChatRouteKind.None, "");
+            case "ls":
+            case "lifestone":
+                return new ChatRoute(ChatRouteKind.Lifestone, "");
             case "tell":
             case "t":
             {
