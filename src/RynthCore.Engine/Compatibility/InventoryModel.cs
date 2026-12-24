@@ -1295,7 +1295,7 @@ internal static partial class InventoryModel
     // keep or give decision needs (a player's report, 2026-12-23: "we have to be able to see what they have"). From the
     // appraisal; the weapon profile's damage, speed, variance, damage mod and attack come in as properties (PropertyWire).
     private const uint StypeArmorLevel = 28, StypeDamage = 44, StypeWeaponTime = 49, StypeMaterialType = 131,
-        StypeNumTimesTinkered = 171, StypeElementalDamageBonus = 204;
+        StypeNumTimesTinkered = 171, StypeElementalDamageBonus = 204, StypeEquipmentSetId = 265;
     private const uint FloatDamageVariance = 22, FloatWeaponDefense = 29, FloatWeaponOffense = 62, FloatDamageMod = 63,
         FloatManaConversionMod = 144, FloatWeaponMissileDefense = 149, FloatWeaponMagicDefense = 150, FloatElementalDamageMod = 152;
     // WieldRequirements, WieldSkillType, WieldDifficulty, then the 2nd to 4th sets.
@@ -1338,6 +1338,10 @@ internal static partial class InventoryModel
         if (parts.Count > 0) lines.Add(string.Join(" · ", parts));
 
         if (Int(StypeArmorLevel, out int armor)) lines.Add("Armor " + armor.ToString(ci));
+
+        // Its set: a cloak's skill weave ("Weave of Alchemy", EquipmentSet CloakAlchemy; 2026-12-23), else the armor set.
+        if (Int(StypeEquipmentSetId, out int setId) && InventoryAttributeFilter.SetName(setId) is { Length: > 0 } setName)
+            lines.Add(setName.StartsWith("Cloak ", StringComparison.Ordinal) ? "Weave of " + setName[6..] : "Set: " + setName);
 
         parts.Clear();
         foreach (uint[] set in WieldSets)
