@@ -62,6 +62,8 @@ internal static class Program
         PortalTests.Run(Check);
         Case("server messages to the plugins that ask (v78)");
         ServerMessageTests.Run(Check);
+        Case("evade notices as the retail client's chat lines for the plugins");
+        EvadeChatTests.Run(Check);
 
         Console.WriteLine();
         Console.WriteLine($"{_checks - _failed}/{_checks} checks passed.");

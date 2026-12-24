@@ -75,6 +75,14 @@ public sealed class HostBridge
                 case WorldEvent.KillerNotification when c.Name.Length > 0:
                     ev.Enqueue(new PluginEvent.KillNotification(c.Name));
                     break;
+                // The retail client writes these lines itself from the evasion events; plugins read them (RynthAi's
+                // no-damage count takes an evade as a swing that reached the monster, so 3 evades don't skip it).
+                case WorldEvent.EvasionAttacker when c.Name.Length > 0:
+                    ev.Enqueue(new PluginEvent.ChatWindowText($"{c.Name} evaded your attack.", 0x16));   // CombatSelf
+                    break;
+                case WorldEvent.EvasionDefender when c.Name.Length > 0:
+                    ev.Enqueue(new PluginEvent.ChatWindowText($"You evaded {c.Name}!", 0x15));           // CombatEnemy
+                    break;
             }
         };
         w.EnchantmentAdded += e => ev.Enqueue(new PluginEvent.EnchantmentAdded(e.SpellId, e.Duration));
