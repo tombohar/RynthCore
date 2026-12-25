@@ -20,6 +20,7 @@ internal static partial class Program
         SwingHoldWaitsForThePendingSwing();
         RingRefusesStartsDuringATransition();
         RingStopRunsFirstAfterTheWindow();
+        CancelGoesAtOnceAndTakesBackQueuedAttacks();
         CastStopFindsAnOutOfOrderStop();
 
         GateTruthTable();
@@ -343,6 +344,46 @@ internal static partial class Program
         Check(heldClean, "nothing leaves the ring while held");
         Check(ran.Count > 0 && ran[0] == "stop", $"the stop runs first after the window (ran [{string.Join(",", ran.Take(3))}])");
         Check(ran.Count == 1 && dropped == 224, $"the 224 stale starts are dropped, nothing else runs (ran {ran.Count}, dropped {dropped})");
+    }
+
+    /// <summary>
+    /// A cancel waited in the ring: behind the attack queued before it, a swing, and all of portal space,
+    /// while the server went on shooting a bow at a wall (2026-12-24, the wall test).
+    /// </summary>
+    private static void CancelGoesAtOnceAndTakesBackQueuedAttacks()
+    {
+        _case = "cancel slot";
+        var c = new AttackCancelSlot();
+        Check(!c.Take(1000, 1, out _), "nothing asked for: nothing to send");
+        int before = c.Generation;
+        c.Request(1000, 1);
+        int after = c.Generation;
+        Check(c.Withdrawn(before), "the attack queued before the cancel is not sent");
+        Check(!c.Withdrawn(after), "the one queued after it is");
+        c.Request(1200, 1);
+        Check(c.Withdrawn(after), "a second cancel takes that one back too");
+        Check(c.Take(1500, 1, out long age) && age == 500, $"one cancel is sent for both, aged from the first ({age})");
+        Check(!c.Take(1501, 1, out _), "and only once");
+        int queued = c.Generation;
+        c.WithdrawQueued();
+        Check(c.Withdrawn(queued) && !c.Take(1600, 1, out _), "a cancel sent straight from the main thread takes back the queued ones and leaves none to send");
+        c.Request(2000, 1);
+        Check(!c.Take(2100, 2, out _) && !c.Take(2100, 2, out _), "one asked for before a new login is forgotten");
+        c.Request(2200, 1);
+        c.Request(2300, 2);
+        Check(c.Take(2400, 2, out age) && age == 100, "one from the new login replaces it");
+
+        // The queue itself: the cancel is drained before the early return that holds the ring in portal space
+        // or behind a swing, and a withdrawn attack never reaches the client.
+        string? compat = FindRepoDir(Path.Combine("src", "RynthCore.Engine", "Compatibility"));
+        string src = compat == null ? "" : File.ReadAllText(Path.Combine(compat, "AcMainThreadQueue.cs"));
+        int drain = src.IndexOf("private static void DrainCore()", StringComparison.Ordinal);
+        int cancel = drain < 0 ? -1 : src.IndexOf("DrainCancel();", drain, StringComparison.Ordinal);
+        int held = drain < 0 ? -1 : src.IndexOf("if (holding)", drain, StringComparison.Ordinal);
+        int withdrawn = drain < 0 ? -1 : src.IndexOf("_cancel.Withdrawn(e.Cancels)", drain, StringComparison.Ordinal);
+        int dispatch = drain < 0 ? -1 : src.IndexOf("switch (e.Kind)", drain, StringComparison.Ordinal);
+        Check(cancel > drain && held > cancel, "the drain sends the cancel before it holds the ring");
+        Check(withdrawn > held && dispatch > withdrawn, "and drops a withdrawn attack before the dispatch");
     }
 
     // ---- the cast drain's stop check (the real CastStopRules over the real ActionRing) ------

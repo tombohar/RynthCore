@@ -127,15 +127,8 @@ internal static class AcMainThreadQueue
         SalvageOpen,
         SalvageAddItem,
         SalvageExecute,
-        // CancelAttack marshalled 2026-09-29: CM_Combat::Event_CancelAttack (0x1B7) is
-        // the same CM_Combat game-action sender class as Melee/Missile/ChangeCombatMode
-        // but was called straight from the plugin pump. It rides the RING (not a side
-        // queue) on purpose: every RynthAi caller pairs it with ring actions
-        // (StopCompletely, ChangeCombatMode, MoveItemInternal) and it must land after
-        // any attack already queued, so FIFO order with those is what matters. When a
-        // gesture defers the ring, the paired actions wait too, so the teardown stays
-        // one ordered group.
-        CancelAttack,
+        // (CancelAttack rode the ring here until 2026-12-24: it waited behind what was queued
+        // before it and through portal space, while the server went on shooting. AttackCancelSlot.)
         // SetAutonomyLevel marshalled 2026-09-29: CM_Movement::Event_AutonomyLevel
         // (0xF752 game-action send) is exported to plugins as SetAutonomyLevelFn and
         // was the only movement sender still called straight from the plugin pump.
@@ -167,7 +160,7 @@ internal static class AcMainThreadQueue
     // Four payload slots cover every routed action (the 4th was added for
     // MoveItemInternal/SplitStackInternal: id, container, slot, amount). Floats are
     // carried as their IEEE bit pattern in a uint slot (BitConverter round-trip).
-    private readonly struct Entry(AcMainThreadQueue.ActionKind kind, uint a, uint b, uint c, uint d, long at, int epoch, long heldAt)
+    private readonly struct Entry(AcMainThreadQueue.ActionKind kind, uint a, uint b, uint c, uint d, long at, int epoch, long heldAt, int cancels)
     {
         public readonly ActionKind Kind = kind;
         public readonly uint A = a;
@@ -180,6 +173,8 @@ internal static class AcMainThreadQueue
         public readonly int Epoch = epoch;
         /// <summary>The gesture defer's held-time total when it was queued (GestureDeferRule.HeldTotalMs).</summary>
         public readonly long HeldAt = heldAt;
+        /// <summary>The cancels asked for when it was queued: an attack from before the latest is not sent (AttackCancelSlot).</summary>
+        public readonly int Cancels = cancels;
     }
 
     // ── Age and login epoch of queued work (2026-10-06) ──────────────────────────
@@ -246,7 +241,7 @@ internal static class AcMainThreadQueue
 
     /// <summary>
     /// An attack, a stance change or a movement start: dropped when older than StaleActionMs at
-    /// run time. Stops (autorun off, a motion off, StopMovement, StopCompletely, CancelAttack) and
+    /// run time. Stops (autorun off, a motion off, StopMovement, StopCompletely) and
     /// item actions are never dropped.
     /// </summary>
     private static bool DropsWhenStale(in Entry e) => e.Kind switch
@@ -277,8 +272,7 @@ internal static class AcMainThreadQueue
         ActionKind.SetAutoRun => a == 0,
         ActionKind.SetMotion => b == 0,
         ActionKind.SetMotionSpeed => b == 0,
-        ActionKind.StopMovement or ActionKind.StopCompletely or ActionKind.CancelAttack
-            or ActionKind.CloseContainer => true,
+        ActionKind.StopMovement or ActionKind.StopCompletely or ActionKind.CloseContainer => true,
         _ => false,
     };
 
@@ -362,7 +356,7 @@ internal static class AcMainThreadQueue
         // Dead / portaling / settling: a start queued now would be dropped when the window
         // ends anyway (WorldTransitionState), so it is refused here and never takes a slot a
         // stop needs. Stops and cancels are always taken (the reserve keeps room for them).
-        var r = _ring.TryEnqueue(new Entry(kind, a, b, c, d, NowMs, Volatile.Read(ref _loginEpoch), _gestureDefer.HeldTotalMs),
+        var r = _ring.TryEnqueue(new Entry(kind, a, b, c, d, NowMs, Volatile.Read(ref _loginEpoch), _gestureDefer.HeldTotalMs, _cancel.Generation),
                                  teardown, PlayerLifecycleLog.InWorldTransition);
         if (r == ActionRing<Entry>.Admit.Queued) return true;
         // Full: drop rather than block or fall back to an off-thread AC mutation - a dropped
@@ -386,8 +380,32 @@ internal static class AcMainThreadQueue
         Enqueue(ActionKind.MissileAttack, targetId, unchecked((uint)attackHeight),
                 BitConverter.SingleToUInt32Bits(accuracyLevel));
 
-    public static bool EnqueueCancelAttack() =>
-        Enqueue(ActionKind.CancelAttack, 0, 0, 0);
+    // Its own slot, not the ring: sent at the next drain whatever holds the ring, and the attack
+    // requests queued before it are not sent at all (AttackCancelSlot).
+    private static readonly AttackCancelSlot _cancel = new();
+    private static long _attacksWithdrawn;
+
+    /// <summary>Queued attack requests a cancel took back before they were sent.</summary>
+    public static long AttacksWithdrawnCount => Interlocked.Read(ref _attacksWithdrawn);
+
+    public static bool EnqueueCancelAttack()
+    {
+        _cancel.Request(NowMs, Volatile.Read(ref _loginEpoch));
+        return true;
+    }
+
+    /// <summary>A cancel is being sent straight from AC's main thread: attacks still queued go with it.</summary>
+    public static void WithdrawQueuedAttacks()
+    {
+        if (!IsDraining) _cancel.WithdrawQueued();   // the drain's own cancel already took back those before it
+    }
+
+    private static void DrainCancel()
+    {
+        if (!_cancel.Take(NowMs, Volatile.Read(ref _loginEpoch), out long age)) return;
+        if (age > LateActionLogMs) NoteStale("CancelAttack", age, dropped: false);
+        try { CombatActionHooks.CancelAttack(); } catch { }
+    }
 
     public static bool EnqueueDoMovement(uint motion, float speed, int holdKey) =>
         Enqueue(ActionKind.DoMovement, motion, unchecked((uint)holdKey),
@@ -742,6 +760,10 @@ internal static class AcMainThreadQueue
         // Keep the off-thread combat-mode cache true to the client (stale after a hot reload).
         CombatModeHooks.MainThreadRefresh();
 
+        // A cancel goes first, through a gesture and a world transition: a bare message to the
+        // server, which repeats the attack by itself until it comes (AttackCancelSlot).
+        DrainCancel();
+
         // Deep-audit finding #22 (2026-06-18): these three queues are
         // documented as deliberately separate from the gesture-gated action
         // ring below specifically so appraisals/chat "can never get
@@ -848,6 +870,11 @@ internal static class AcMainThreadQueue
             if (gestureSafeOnly && !RunsDuringGesture(e.Kind)) break;
             _ring.Pop();
             long age = runAt - e.At;
+            if (e.Kind is ActionKind.MeleeAttack or ActionKind.MissileAttack or ActionKind.NativeAttack && _cancel.Withdrawn(e.Cancels))
+            {
+                Interlocked.Increment(ref _attacksWithdrawn);
+                continue;
+            }
             if (PlayerLifecycleLog.DecideQueued(runAt, e.At, KeptThroughTransition(e)) == WorldTransitionState.Verdict.Drop)
             {
                 NoteTransitionDrop(Describe(e), age);
@@ -883,9 +910,6 @@ internal static class AcMainThreadQueue
                     case ActionKind.MissileAttack:
                         CombatActionHooks.MissileAttack(e.A, unchecked((int)e.B),
                             BitConverter.UInt32BitsToSingle(e.C));
-                        break;
-                    case ActionKind.CancelAttack:
-                        CombatActionHooks.CancelAttack();
                         break;
                     case ActionKind.DoMovement:
                         MovementActionHooks.DoMovement(e.A,
@@ -1016,14 +1040,14 @@ internal static class AcMainThreadQueue
     /// Entries that run while a gesture is in flight (2026-10-14). Each is what the retail
     /// client does from a key press at any moment, swing or not: the target select, the
     /// keyboard attack (ClientCombatSystem StartAttackRequest/EndAttackRequest, which the client
-    /// itself holds until the motion allows) and the 0x1B7 cancel. With a crossbow or bow a
+    /// itself holds until the motion allows). With a crossbow or bow a
     /// gesture is in flight nearly all the time, so these waited up to DrainDeferMaxMs every
     /// cycle (Silentkelpie: target select and attacks 1.0-1.9 s late, stale attacks dropped).
     /// Stance changes, movement, raw attack packets and item moves stay deferred.
     /// </summary>
     internal static bool RunsDuringGesture(ActionKind kind) => kind switch
     {
-        ActionKind.SetSelectedObject or ActionKind.NativeAttack or ActionKind.CancelAttack => true,
+        ActionKind.SetSelectedObject or ActionKind.NativeAttack => true,
         _ => false,
     };
 

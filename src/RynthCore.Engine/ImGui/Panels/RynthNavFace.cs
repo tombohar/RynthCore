@@ -141,7 +141,9 @@ internal sealed class RynthNavFace : IImGuiPanel
             if (Button("##rnav_worldmap", PhosphorIcons.GlobeHemisphereWest + " Map", new Vector2(p.X + w - 62, p.Y - 1), new Vector2(62, 22),
                     mapOpen ? Teal : Text, mapOpen ? Selected : BtnFill, border: mapOpen ? Teal : 0))
                 UI.PanelRouter.Toggle(WorldMapFace.Title);
-            if (Button("##rnav_minimap", "Mini", new Vector2(p.X + w - 62 - 4 - 40, p.Y - 1), new Vector2(40, 22),
+            // Only where there is a Mini Map (rynth-host has none: its Map button opens RynthRadar).
+            if (ImGuiPanelHost.HasFace(MiniMapFace.Title)
+                && Button("##rnav_minimap", "Mini", new Vector2(p.X + w - 62 - 4 - 40, p.Y - 1), new Vector2(40, 22),
                     miniOpen ? Teal : Text, miniOpen ? Selected : BtnFill, border: miniOpen ? Teal : 0))
                 UI.PanelRouter.Toggle(MiniMapFace.Title);
         }

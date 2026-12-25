@@ -80,6 +80,7 @@ internal static unsafe class HostDashboard
         Engine.ImGuiBackend.Panels.ItemToolFace.Register();
         Engine.ImGuiBackend.Panels.SpellBarFace.Register();
         Engine.ImGuiBackend.Panels.LuaFace.Register();
+        Engine.ImGuiBackend.Panels.RynthNavFace.Register();   // and its arrow (RynthNavArrowFace)
         Engine.ImGuiBackend.Panels.SenseFace.Register();
         // The Mini Remote: its own window with RynthAi's remote in it (HostMiniRemote.cs), not the stand-in below.
         Engine.ImGuiBackend.Panels.HostMiniRemoteFace.Register();
@@ -91,6 +92,7 @@ internal static unsafe class HostDashboard
         // RynthAi's dashboard face, the engine's (and with it the Loot Editor and Dungeon Map stand-ins): it
         // draws the Classic look in place of RynthAi's window while the look is Classic (StandsIn).
         Engine.ImGuiBackend.Panels.RynthAiFace.Register();
+        Engine.ImGuiBackend.Panels.RadarMapFace.Register(Engine.ImGuiBackend.Panels.WorldMapFace.Title);   // the radar is the map here
         foreach (string title in EnginePanels)
             if (!ImGuiPanelHost.HasFace(title)) Engine.ImGuiBackend.Panels.PlaceholderFace.Register(title);
     }

@@ -144,6 +144,12 @@
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\SenseFace.cs" Link="Engine\SenseFace.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\RynthNavAtlas.cs" Link="Engine\RynthNavAtlas.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\RynthNavAtlasRecalls.cs" Link="Engine\RynthNavAtlasRecalls.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\RynthNavAtlasData.cs" Link="Engine\RynthNavAtlasData.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\RynthNavLearnedVendors.cs" Link="Engine\RynthNavLearnedVendors.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\MobLocationSource.cs" Link="Engine\MobLocationSource.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\ChatCoords.cs" Link="Engine\ChatCoords.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\RynthNavFace.cs" Link="Engine\RynthNavFace.cs" />
+    <Compile Include="..\RynthCore.Engine\ImGui\Panels\RynthNavArrowFace.cs" Link="Engine\RynthNavArrowFace.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\MobLocationData.cs" Link="Engine\MobLocationData.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\HeadingMath.cs" Link="Engine\HeadingMath.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\PlayerProgressHooks.cs" Link="Engine\PlayerProgressHooks.cs" />
@@ -162,6 +168,7 @@
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\InventorySelection.cs" Link="Engine\InventorySelection.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\InventoryModel.cs" Link="Engine\InventoryModel.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\InventoryModel.Batch.cs" Link="Engine\InventoryModel.Batch.cs" />
+    <Compile Include="..\RynthCore.Engine\Compatibility\InventoryModel.WeaponSpecials.cs" Link="Engine\InventoryModel.WeaponSpecials.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\ContainerModel.cs" Link="Engine\ContainerModel.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\Panels\PanelDrops.cs" Link="Engine\PanelDrops.cs" />
     <Compile Include="..\RynthCore.Engine\Compatibility\InventoryAttributeFilter.cs" Link="Engine\InventoryAttributeFilter.cs" />

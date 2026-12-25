@@ -50,7 +50,7 @@ internal static class SettingsPanel
         // Hub snapshot version last applied (replaces the old raw-JSON gate).
         public long SeenVersion = -1;
         // Companion fix (SettingsPanel.cs:501 finding): visibility-gating
-        // controls (EnableFPSLimit, UseArcs, meleeAuto, missileAuto,
+        // controls (EnableFPSLimit, meleeAuto, missileAuto,
         // OpenDoors, MovementMode, EnableMissileCrafting, LootJumpEnabled)
         // call this right after Push() so their dependent rows appear/
         // disappear immediately instead of waiting up to 5s for the poll —

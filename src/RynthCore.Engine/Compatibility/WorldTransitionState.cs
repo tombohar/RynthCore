@@ -17,12 +17,15 @@
 //    - once it ends, work queued at or before the last moment a drain saw the
 //      transition is DROPPED (casts, selects, uses, moves, appraisals: the plugins
 //      re-send what they still want), EXCEPT teardown work: stops and cancels (autorun
-//      off, a motion off, StopMovement, StopCompletely, CancelAttack, a container close),
+//      off, a motion off, StopMovement, StopCompletely, a container close),
 //      which still run, in queue order, as one group. A dropped stop can leave the
 //      character running or turning, and AcMainThreadQueue never drops stops.
 //      Raises (AcMainThreadQueue's Train: the player's own click on a Skills window, a
 //      CM_Train game action that touches no world object) are kept the same way: held,
 //      then sent (2026-11-20: dropped, a raise clicked in portal space was lost unseen).
+//
+//    - a CancelAttack isn't held (2026-12-24): it is only a message to the server, which
+//      repeats the attack until it comes (AttackCancelSlot).
 //
 //  Walking across a landblock boundary is not a transition: it happens constantly in a
 //  fight, AC streams the neighbour in without tearing the player's world down, and a 5 s

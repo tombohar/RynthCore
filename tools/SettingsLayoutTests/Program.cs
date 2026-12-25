@@ -459,6 +459,7 @@ namespace SettingsLayoutTests
                 "Recharge/Helper Settings (%) — NOT WIRED YET/Heal Others",    // the old sliders: Heal Others section since 2026-12-14
                 "Recharge/Helper Settings (%) — NOT WIRED YET/Re-stam Others",
                 "Recharge/Helper Settings (%) — NOT WIRED YET/Infuse Others",
+                "Misc/Missile Arc Velocities (m/s)/Use Arcs for Missile LoS",   // the setting is gone since 2026-12-23: an arrow always flies its arc
             };
             int moved = 0;
             foreach (string key in old)

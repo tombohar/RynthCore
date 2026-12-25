@@ -20,11 +20,12 @@ namespace RynthCore.Headless.Host;
 
 internal static unsafe partial class HostApi
 {
-    // The version plugins are told. Each change between 92 and 103 is either a slot this host leaves empty (the table is
+    // The version plugins are told. Each change between 92 and 105 is either a slot this host leaves empty (the table is
     // zeroed, and the SDK's Has* checks the slot too: v93 monster health, v94 web panel, v99 camera, v100 pick and
-    // attributes, v102 SetMotionSpeed) or one a plugin can't tell apart here (v95 barMenu, v98 LootSdk, v101 the Appraise
+    // attributes, v102 SetMotionSpeed, v104 textures,
+    // v105 an object's size and the character's options: a plugin then uses what it did before) or one a plugin can't tell apart here (v95 barMenu, v98 LootSdk, v101 the Appraise
     // hotkey; v97's sticky confirmation flag is refused as bad arguments, as by an engine before v97). v103: GetClientDataFolder.
-    public const uint ApiVersion = 103;
+    public const uint ApiVersion = 105;
 
     // Client hook flags the engine reports (bits 0..16); everything this host implements.
     private const uint AllClientHooks = 0x1FFFF;

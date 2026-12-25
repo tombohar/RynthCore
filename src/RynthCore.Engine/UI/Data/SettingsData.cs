@@ -65,7 +65,7 @@ internal sealed class RynthAiSettings
     // an older RynthAi doesn't send it, and a missing field must not read as "off".
     public bool YieldToVTank { get; set; } = true;
     public bool EnableRaycasting { get; set; } = true;   // RynthAi's own default (2026-11-05)
-    public bool UseArcs { get; set; }
+    public bool UseArcs { get => true; set { } }   // no setting since 2026-12-23: arrows fly an arc. Still sent, for an older RynthAi
     public float BowArcVelocity { get; set; } = 25f;
     public float MissileArcClearance { get; set; } = 0.5f;
     // Vendoring (RynthAi AutoVendor; defaults match LegacyUiSettings)

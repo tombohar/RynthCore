@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using RynthCore.Engine.Compatibility;
 
 namespace IltTests;
@@ -22,6 +23,7 @@ internal static class Program
         Wildcards();
         PluginVerdict();
         WorldNameAcrossReload();
+        ClientsOwnWorldName();
 
         Console.WriteLine();
         Console.WriteLine($"{_checks - _failed}/{_checks} checks passed.");
@@ -79,6 +81,39 @@ internal static class Program
             Check(WorldNameCarry.Read() == "Aelrynth", "a later login overwrites it");
         }
         finally { Environment.SetEnvironmentVariable(WorldNameCarry.VariableName, before); }
+    }
+
+    // Client::m_worldName laid out as the client does it (PStringBase<unsigned short>::allocate_ref_buffer): a 0x14-byte
+    // header, its last field the length with the terminator, then the text, which is what the pointer points at.
+    private static void ClientsOwnWorldName()
+    {
+        Case("world name from the client");
+        IntPtr client = Marshal.AllocHGlobal(0x138), buffer = Marshal.AllocHGlobal(0x14 + 600);
+        try
+        {
+            string? Read(string text, int? length = null, bool terminated = true, Func<IntPtr, int, bool>? readable = null)
+            {
+                for (int i = 0; i < 0x14 + 600; i++) Marshal.WriteByte(buffer, i, 0xCD);
+                Marshal.WriteInt32(buffer, 0x10, length ?? text.Length + 1);
+                for (int i = 0; i < text.Length; i++) Marshal.WriteInt16(buffer, 0x14 + i * 2, (short)text[i]);
+                if (terminated) Marshal.WriteInt16(buffer, 0x14 + text.Length * 2, 0);
+                Marshal.WriteIntPtr(client, 0xA8, buffer + 0x14);
+                return ClientWorldName.Read(client, readable ?? ((_, _) => true));
+            }
+            Check(Read("Test World") == "Test World", "the name the server said");
+            Check(Read("Infinite Leaftide") == "Infinite Leaftide", "a name with a space");
+            Check(Read("") == null, "no name yet (the client's empty string)");
+            Check(Read("Test World", length: 5) == null, "a length that isn't the text's reads null");
+            Check(Read("Test World", length: 100000) == null && Read("Test World", length: -1) == null, "a length out of range reads null");
+            Check(Read("Test World", terminated: false) == null, "text that doesn't end reads null");
+            Check(Read("This\u0001dawn") == null, "text with control characters reads null");
+            Check(Read("Test World", readable: (p, _) => p != buffer + 0x14) == null, "text that can't be read reads null");
+            Check(Read("Test World", readable: (p, _) => p != client + 0xA8) == null, "a client that can't be read reads null");
+            Marshal.WriteIntPtr(client, 0xA8, IntPtr.Zero);
+            Check(ClientWorldName.Read(client, (_, _) => true) == null, "no text at all");
+            Check(ClientWorldName.Read(IntPtr.Zero, (_, _) => true) == null, "no client yet");
+        }
+        finally { Marshal.FreeHGlobal(buffer); Marshal.FreeHGlobal(client); }
     }
 
     private static void Hosts()

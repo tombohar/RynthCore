@@ -48,6 +48,8 @@ internal static class Program
             Run("the host's lifetime (--ensure, idle exit, plugins beside it)", HostLifetime);
             Run("optional plugins", OptionalPlugins);
             Run("the Rynth bar's engine panels", BarEnginePanels);
+            Run("lifestone recall as typed", LifestoneRoute);
+            Run("an identified item's tooltip", ItemTooltips.Run);
             Run("the player's plugin switch", PluginSwitch);
             Run("server plugins by world name, and the switch file", ServerPluginsAndSwitchFile);
             Run("windows snap together (HostSnap)", WindowsSnap);
@@ -296,6 +298,18 @@ internal static class Program
         string withTracker = string.Join(",", RynthCore.HostUi.HostBar.EnginePanels(true, true, false, _ => false, rynthTracker: true));
         T.Eq(withTracker, "Lua,Tracker,Inventory,Sense,Item Tool", "RynthTracker running: the Tracker gets its button (the engine's face, linked)");
         T.Check(RynthCore.HostUi.HostDashboard.EngineCommand("/rc tracker") != null, "and /rc tracker is the host's");
+        string withNav = string.Join(",", RynthCore.HostUi.HostBar.EnginePanels(true, true, false, _ => false, rynthNav: true));
+        T.Eq(withNav, "Lua,Inventory,Sense,Item Tool,RynthNav", "RynthNav running: its panel gets a button");
+    }
+
+    // /ls and /lifestone are the retail client's own commands, with '/' or '@'; ACE has none of them.
+    private static void LifestoneRoute()
+    {
+        static RynthCore.Headless.Host.Actions.ChatRouteKind Kind(string s) => RynthCore.Headless.Host.Actions.ChatLineRouter.Route(s).Kind;
+        foreach (string s in new[] { "/ls", "/lifestone", "/LS", "@ls", "@lifestone", " /ls " })
+            T.Eq(Kind(s), RynthCore.Headless.Host.Actions.ChatRouteKind.Lifestone, $"'{s}' recalls to the lifestone");
+        foreach (string s in new[] { "ls", "@lsx", "/lsx", "@telepoi Holtburg" })
+            T.Eq(Kind(s), RynthCore.Headless.Host.Actions.ChatRouteKind.Say, $"'{s}' is said");
     }
 
     private static void OptionalPlugins()
@@ -713,9 +727,24 @@ internal static class Program
             T.Check(Vertices() > beforeSense, "and it draws");
             T.Check(RynthCore.HostUi.HostDashboard.EngineCommand("/rc sense sideways")?.StartsWith("Usage", StringComparison.Ordinal) == true
                 || !RynthCore.Engine.UI.Data.SenseStore.Loaded, "/rc sense with a word it doesn't take says how");
+            // RynthNav: the engine's face, waiting for the plugin; its Map button is RynthRadar's switch here.
+            int beforeNav = Vertices();
+            T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("RynthNav", 1), 1, "RynthNav opens");
+            T.Check(Vertices() > beforeNav, "and it draws");
+            Action<string> commandBefore = RynthCore.HostUi.HostBridge.RunCommand;
+            var ran = new List<string>();
+            try
+            {
+                RynthCore.HostUi.HostBridge.RunCommand = ran.Add;
+                RynthCore.HostUi.HostDashboard.PanelOpen("World Map", 1);
+                Vertices();
+                T.Eq(string.Join(",", ran), "/radar", "the World Map runs /radar, once");
+                T.Eq(RynthCore.HostUi.HostDashboard.PanelOpen("World Map", -1), 0, "and is closed again, ready for the next click");
+            }
+            finally { RynthCore.HostUi.HostBridge.RunCommand = commandBefore; }
             string? threw = said.FirstOrDefault(l => l.Contains(" threw ", StringComparison.Ordinal));
             T.Check(threw == null, $"none of them threw ({threw})");
-            foreach (string title in new[] { "Sense", "Items", "Monsters", "Monster Detail", "Skills", "Inventory", "Item Count", "Item Tool", "Spell Bar", "Lua" })
+            foreach (string title in new[] { "Sense", "Items", "Monsters", "Monster Detail", "Skills", "Inventory", "Item Count", "Item Tool", "Spell Bar", "Lua", "RynthNav" })
                 RynthCore.HostUi.HostDashboard.PanelOpen(title, 0);
         }
         finally
@@ -1294,6 +1323,21 @@ internal static class Program
             T.Check(!client.Printed.Contains("pressed 2"), "a button press with the pointer away reaches nothing");
             link.UiMouseMove(600, 500);
             For(150);
+
+            // A picture from the plugin's own pixels (API v104): sent once, before the frame that draws it, and the
+            // client is told to drop it when the plugin lets it go.
+            T.Check(link.TryCommand("/ra picture on"), "asking the plugin for a picture");
+            T.Check(Until(() => client.Printed.Contains("picture True True"), Tick), $"the host makes it ({string.Join(" | ", client.Printed.TakeLast(2))})");
+            T.Check(Until(() => client.Textures.Any(t => t.Key != RemoteUi.FontTexture && t.Value.Width == 8 && t.Value.Height == 8), Tick), "its pixels reach the client");
+            ulong pictureId = client.Textures.FirstOrDefault(t => t.Key != RemoteUi.FontTexture && t.Value.Width == 8).Key;
+            T.Check(Until(() => client.LastFrame!.Lists.Any(l => l.Commands.Any(c => c.Texture == pictureId)), Tick), "and a frame draws them");
+            var withPicture = new UiRaster(800, 600);
+            withPicture.Draw(client.LastFrame!, client.Textures);
+            T.Eq(withPicture.At(340, 130), ((byte)250, (byte)40, (byte)10), "in the plugin's own colours");
+            T.Check(link.TryCommand("/ra picture off"), "and to let it go");
+            T.Check(Until(() => !client.Textures.ContainsKey(pictureId), Tick), "the client is told to drop it");
+            For(100);
+            T.Check(client.LastFrame!.Lists.All(l => l.Commands.All(c => client.Textures.ContainsKey(c.Texture))), "and no frame uses it any more");
 
             // Nothing changed, nothing sent.
             For(100);

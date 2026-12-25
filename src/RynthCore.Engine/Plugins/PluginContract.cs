@@ -1131,6 +1131,26 @@ internal struct RynthCoreAPI
     /// bytes the whole path needs (without the NUL), 0 when unknown. The engine answers acclient.exe's folder.
     /// Any thread. Requires API v103+.</summary>
     public IntPtr GetClientDataFolderFn;
+
+    /// <summary>v104: <c>void* CreateTexture(byte* rgba, int width, int height)</c>: a picture from the plugin's own
+    /// pixels (RGBA, width x height x 4 bytes) as an ImGui texture id for ImGui.Image; null when it can't be made
+    /// (too big for one UI_TEXTURE, 16 MB). rynth-host only: it keeps the pixels and sends them to each client with
+    /// the first frame that draws the id, as GetIconTexture's pictures. The engine leaves this null (a plugin makes
+    /// D3D textures on D3DDevice there). The plugin's draw thread. Requires API v104+.</summary>
+    public IntPtr CreateTextureFn;
+    /// <summary>v104: <c>void ReleaseTexture(void* texture)</c>: lets a CreateTexture picture go; the clients that
+    /// were sent it drop it too. Requires API v104+.</summary>
+    public IntPtr ReleaseTextureFn;
+
+    /// <summary>v105: <c>int GetObjectBody(uint objectId, uint* setupId, float* height, float* radius)</c>: an object's
+    /// model (setup id, 0x02......; 0 when the client made it around a single part) and its height and radius in metres,
+    /// scale included, as the client's physics has them (Compatibility\ObjectBody.cs). Up to 0.5 s old. 1 known, 0 not
+    /// (not seen yet, or it has no body). Any thread. Requires API v105+.</summary>
+    public IntPtr GetObjectBodyFn;
+    /// <summary>v105: <c>int GetCharacterOptions(uint* options1, uint* options2)</c>: the character's option flags as the
+    /// client has them (Use Fast Missiles is 0x10000 of the second). Up to 0.5 s old. 1 known, 0 not in the world.
+    /// Any thread. Requires API v105+.</summary>
+    public IntPtr GetCharacterOptionsFn;
 }
 
 /// <summary>v94 WebPanelOpen argument (Pack 4; 48 bytes on x86). Mirrors RynthCore.PluginSdk/WebPanelTypes.cs.</summary>
@@ -2076,6 +2096,12 @@ internal delegate int SetMotionSpeedCallbackDelegate(uint motion, int enabled, f
 // RynthAi started (2026.12.15.1 and .2). x64 (rynth-host, the tests) has one convention, so only x86 showed it.
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal unsafe delegate int GetClientDataFolderCallbackDelegate(byte* buffer, int length);
+
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal unsafe delegate int GetObjectBodyCallbackDelegate(uint objectId, uint* setupId, float* height, float* radius);
+
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal unsafe delegate int GetCharacterOptionsCallbackDelegate(uint* options1, uint* options2);
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal unsafe delegate uint VendorBuyCallbackDelegate(uint vendorId, VendorTradeEntryNative* entries, int count);

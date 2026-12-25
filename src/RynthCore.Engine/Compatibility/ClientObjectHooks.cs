@@ -205,6 +205,10 @@ internal static class ClientObjectHooks
     // promoted to attackable creatures and the bot cast war magic at them.
     private static readonly object _attackableCacheLock = new();
     private static readonly Dictionary<uint, bool> _attackableCache = new();
+    // Each object's model id and size, and the character's option flags, from the same walk (ObjectBody.cs).
+    private static readonly Dictionary<uint, ObjectBody.Size> _bodyCache = new();
+    private static uint _characterOptions1, _characterOptions2;
+    private static bool _characterOptionsKnown;
     private static DateTime _lastAttackablePrefetchUtc = DateTime.MinValue;
     private static bool _loggedAttackableServe;
     // 2026-05-18 DIAGNOSTIC: raised 1000→8000 to 8x-reduce this per-cycle
@@ -3377,15 +3381,21 @@ internal static class ClientObjectHooks
             // dictionary and closure every 500 ms on AC's thread, growing with the object count.
             var snapshot = _attackableScratch;
             snapshot.Clear();
+            _bodyScratch.Clear();
             int n = CObjectMaintHooks.EnumerateLiveWeenieObjectIds(_captureAttackableDelegate);
             if (n <= 0)
                 return; // walk failed/empty — keep the last good snapshot
+            var options = ReadCharacterOptionsLive();
 
             lock (_attackableCacheLock)
             {
                 _attackableCache.Clear();
                 foreach (var kv in snapshot)
                     _attackableCache[kv.Key] = kv.Value;
+                _bodyCache.Clear();
+                foreach (var kv in _bodyScratch)
+                    _bodyCache[kv.Key] = kv.Value;
+                (_characterOptionsKnown, _characterOptions1, _characterOptions2) = options;
             }
 
             if (!_loggedAttackableServe)
@@ -3417,7 +3427,54 @@ internal static class ClientObjectHooks
     private static readonly Action<uint> _captureAttackableDelegate = CaptureAttackableForId;
     private static readonly Action<uint> _captureIdentityDelegate = CaptureIdentityForId;
 
-    private static void CaptureAttackableForId(uint id) => _attackableScratch[id] = ComputeAttackableOnMainThread(id);
+    private static readonly Dictionary<uint, ObjectBody.Size> _bodyScratch = new(1024);
+
+    private static void CaptureAttackableForId(uint id)
+    {
+        _attackableScratch[id] = ComputeAttackableOnMainThread(id);
+        if (TryReadObjectBodyLive(id, out ObjectBody.Size body)) _bodyScratch[id] = body;
+    }
+
+    private static readonly ObjectBody.CanRead _bodyCanRead = static (address, length) => IsReadableSpan(new IntPtr(unchecked((int)address)), length);
+    private static readonly ObjectBody.Read32 _bodyRead = static address => unchecked((uint)Marshal.ReadInt32(new IntPtr(unchecked((int)address))));
+
+    // MAIN THREAD ONLY (the walk above): the object's own CPhysicsObj, found as its position is.
+    private static bool TryReadObjectBodyLive(uint id, out ObjectBody.Size body)
+    {
+        body = default;
+        IntPtr weenie = _getWeenieObjectNative != null ? _getWeenieObjectNative(id) : IntPtr.Zero;
+        if (weenie == IntPtr.Zero || _weeniePhysicsObjOffset < 0 || !IsReadableSpan(weenie + _weeniePhysicsObjOffset, 4)) return false;
+        IntPtr physicsObj = Marshal.ReadIntPtr(weenie + _weeniePhysicsObjOffset);
+        if (physicsObj == IntPtr.Zero || !IsReadablePointer(physicsObj) || !SmartBoxLocator.IsPointerInModule(Marshal.ReadIntPtr(physicsObj))) return false;
+        return ObjectBody.TryRead(unchecked((uint)physicsObj.ToInt32()), _bodyCanRead, _bodyRead, out body);
+    }
+
+    // MAIN THREAD ONLY: CPlayerSystem + 0x34 is the PlayerModule (as AcShortcuts). Unknown until the character is in the world.
+    private static (bool Known, uint Options1, uint Options2) ReadCharacterOptionsLive()
+    {
+        if (!LoginLifecycleHooks.HasObservedLoginComplete) return default;
+        IntPtr system = CharacterManagementHooks.PlayerSystemOnMainThread();
+        if (system == IntPtr.Zero) return default;
+        return ObjectBody.TryReadOptions(unchecked((uint)(system + 0x34).ToInt32()), _bodyCanRead, _bodyRead, out uint one, out uint two)
+            ? (true, one, two) : default;
+    }
+
+    /// <summary>An object's model id, height and radius in metres (its scale included), up to 0.5 s old. Any thread: never AC memory.</summary>
+    public static bool TryGetObjectBody(uint objectId, out ObjectBody.Size body)
+    {
+        lock (_attackableCacheLock)
+            return _bodyCache.TryGetValue(objectId, out body);
+    }
+
+    /// <summary>The character's option words (ACE's CharacterOptions1 and 2), up to 0.5 s old. Any thread.</summary>
+    public static bool TryGetCharacterOptions(out uint options1, out uint options2)
+    {
+        lock (_attackableCacheLock)
+        {
+            (options1, options2) = (_characterOptions1, _characterOptions2);
+            return _characterOptionsKnown;
+        }
+    }
 
     private static void CaptureIdentityForId(uint id)
     {

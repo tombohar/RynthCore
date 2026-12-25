@@ -142,6 +142,12 @@ public sealed partial class HostContext
             return World.Get(id) is { } o && ObjectProps.TryGetFloat(o, stype, out value);
         }
 
+        public bool TryGetString(uint id, uint stype, out string value)
+        {
+            value = string.Empty;
+            return World.Get(id) is { } o && ObjectProps.TryGetString(o, stype, out value);
+        }
+
         public bool TryGetItemType(uint id, out uint type)
         {
             type = 0;

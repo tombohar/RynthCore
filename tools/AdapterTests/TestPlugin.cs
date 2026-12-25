@@ -23,6 +23,8 @@ public static unsafe class TestPlugin
     private static bool _sawHistoryChat;
     // Lines in the world it draws every tick (/ra shapes N), as RynthAi draws its route.
     private static int _lines;
+    // A picture made from its own pixels (/ra picture on, API v104), drawn at (320,110)-(360,150) until /ra picture off.
+    private static IntPtr _picture;
 
     /// <summary>A chat line the tests put in a client's history (and later send live); the plugin remembers having seen it.</summary>
     public const string HistoryLine = "line from the log";
@@ -83,7 +85,26 @@ public static unsafe class TestPlugin
             _pressed++;
             _host.WriteToChat($"pressed {_pressed}", 0);
         }
+        if (_picture != IntPtr.Zero)
+        {
+            ImGui.SetCursorScreenPos(new Vector2(320, 110));
+            ImGui.Image(_picture, new Vector2(40, 40));
+        }
         ImGui.End();
+    }
+
+    private static string Picture(bool on)
+    {
+        if (!on)
+        {
+            _host.ReleaseTexture(_picture);
+            _picture = IntPtr.Zero;
+            return "picture off";
+        }
+        var rgba = new byte[8 * 8 * 4];
+        for (int i = 0; i < rgba.Length; i += 4) (rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]) = (250, 40, 10, 255);
+        _picture = _host.CreateTexture(rgba, 8, 8);
+        return $"picture {_host.HasCreateTexture} {_picture != IntPtr.Zero}";
     }
 
     [UnmanagedCallersOnly(EntryPoint = "RynthPluginOnChatBarEnter", CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -115,6 +136,7 @@ public static unsafe class TestPlugin
             "select" => $"select {_host.SelectItem(Hex(2))}",
             "selected" => $"selected {_host.GetSelectedItemId():X8}",
             "stats" => $"stats creates={_creates} logins={_logins} up={_busyUp} down={_busyDown} history={_sawHistoryChat}",
+            "picture" => Picture(words.Length > 2 && words[2] == "on"),
             "datdir" => $"datdir {(_host.HasClientDataFolder ? _host.GetClientDataFolder() : "none")}",
             "shapes" => $"shapes {_lines = (int)Number(2)}",
             "w2s" => _host.WorldToScreen(Number(2), Number(3), Number(4), out float sx, out float sy)

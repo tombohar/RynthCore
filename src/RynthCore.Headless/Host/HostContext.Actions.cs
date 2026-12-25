@@ -586,6 +586,7 @@ public sealed partial class HostContext
             case ChatRouteKind.Emote: Session.Emote(r.Text); return true;
             case ChatRouteKind.SoulEmote: Session.SoulEmote(r.Text); return true;
             case ChatRouteKind.Tell: Session.Tell(r.Target, r.Text); return true;
+            case ChatRouteKind.Lifestone: Session.RecallLifestone(); return true;
             case ChatRouteKind.Unsupported: Log($"[host] chat '{line}' not sent: {r.Why}"); return false;
             default: return false;
         }

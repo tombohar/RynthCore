@@ -161,10 +161,13 @@ internal sealed class RemoteWindows
         _servers = servers;
         foreach (Hosted h in found)
         {
-            // A window that takes the place of an engine panel with a bar button (RynthAi's dashboard)
-            // is open to begin with; once the player closes it, it stays closed. One taking a panel
-            // opened from elsewhere (the Meta and Loot Editor windows) waits to be opened.
-            if (_seen.Add(h.Key) && h.Decl.TakeOver && h.Decl.Bar && Listed(h)) _open.Add(h.Key);
+            // RynthAi's dashboard, which takes the place of an engine panel with a bar button, is open to begin
+            // with; once the player closes it, it stays closed. Every other window waits to be opened: the rule
+            // used to open any take-over window with a bar button, so RynthVision's Vision window popped open at
+            // every login (rynth-host starts with each client; a player's report, 2026-12-23).
+            if (_seen.Add(h.Key) && h.Decl.TakeOver && h.Decl.Bar && Listed(h)
+                && h.Decl.Title.Equals(RynthCore.Engine.ImGuiBackend.Panels.RynthAiFace.Title, StringComparison.OrdinalIgnoreCase))
+                _open.Add(h.Key);
         }
     }
 
@@ -178,10 +181,10 @@ internal sealed class RemoteWindows
     {
         var buttons = new List<RynthCore.HostUi.HostBar.Button>();
         List<Hosted> bar = _windows.Where(h => Listed(h) && h.Decl.Bar).ToList();
-        bool rynthAi = Runs("RynthAi"), rynthLua = Runs("RynthLua"), rynthTracker = Runs("RynthTracker");
+        bool rynthAi = Runs("RynthAi"), rynthLua = Runs("RynthLua"), rynthTracker = Runs("RynthTracker"), rynthNav = Runs("RynthNav");
         bool TakenByPlugin(string title) => _windows.Any(h => Listed(h) && h.Decl.Title.Equals(title, StringComparison.OrdinalIgnoreCase));
         foreach (string title in RynthCore.HostUi.HostBar.EnginePanels(rynthAi, rynthLua,
-                     RynthCore.Engine.ImGuiBackend.Panels.SkillsRouting.ShowSkillsBarIcon, TakenByPlugin, rynthTracker))
+                     RynthCore.Engine.ImGuiBackend.Panels.SkillsRouting.ShowSkillsBarIcon, TakenByPlugin, rynthTracker, rynthNav))
             buttons.Add(new("e:" + title, title, "", RynthCore.HostUi.HostDashboard.FaceOpen(title)));
         foreach (Hosted h in bar)
         {

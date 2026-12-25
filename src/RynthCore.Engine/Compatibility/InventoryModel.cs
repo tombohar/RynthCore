@@ -1262,8 +1262,10 @@ internal static partial class InventoryModel
         int beforeSpells = lines.Count;
         if (appraised)
         {
+            AddStatLines(id, item, lines);
             if (item != null && (item.Type & UI.Data.WeaponSpecialsText.WeaponTypeMask) != 0)
                 AddWeaponSpecials(id, lines);
+            AddRatingLines(id, lines);
             beforeSpells = lines.Count;
             bool hasCur = ClientObjectHooks.TryGetObjectIntProperty(id, StypeItemCurMana, out int cur);
             bool hasMax = ClientObjectHooks.TryGetObjectIntProperty(id, StypeItemMaxMana, out int max);
@@ -1289,8 +1291,142 @@ internal static partial class InventoryModel
         return new InventoryTooltip { Id = id, Lines = lines.ToArray(), Identifying = identifying };
     }
 
+    // A weapon's, caster's or armor's own numbers, its wield requirements, tinks and material: what a sell, salvage,
+    // keep or give decision needs (a player's report, 2026-12-23: "we have to be able to see what they have"). From the
+    // appraisal; the weapon profile's damage, speed, variance, damage mod and attack come in as properties (PropertyWire).
+    private const uint StypeArmorLevel = 28, StypeDamage = 44, StypeWeaponTime = 49, StypeMaterialType = 131,
+        StypeNumTimesTinkered = 171, StypeElementalDamageBonus = 204, StypeEquipmentSetId = 265;
+    private const uint FloatDamageVariance = 22, FloatWeaponDefense = 29, FloatWeaponOffense = 62, FloatDamageMod = 63,
+        FloatManaConversionMod = 144, FloatWeaponMissileDefense = 149, FloatWeaponMagicDefense = 150, FloatElementalDamageMod = 152;
+    // WieldRequirements, WieldSkillType, WieldDifficulty, then the 2nd to 4th sets.
+    private static readonly uint[][] WieldSets = { new uint[] { 158, 159, 160 }, new uint[] { 270, 271, 272 },
+        new uint[] { 273, 274, 275 }, new uint[] { 276, 277, 278 } };
+
+    /// <summary>
+    /// "Damage 36-55 · Speed 40", "Attack +20% · Melee D +18% · Magic D +5%", "Armor 500", "Wield: Heavy Weapons 375 ·
+    /// Level 150", "Tinkered 3 times · Silver"; only what the item has. AC's main thread.
+    /// </summary>
+    private static void AddStatLines(uint id, InventoryItem? item, List<string> lines)
+    {
+        var ci = CultureInfo.InvariantCulture;
+        bool Int(uint stype, out int v) => ClientObjectHooks.TryGetObjectIntProperty(id, stype, out v) && v != 0;
+        bool Dbl(uint stype, out double v) => ClientObjectHooks.TryGetObjectDoubleProperty(id, stype, out v) && v != 0 && double.IsFinite(v);
+        static string Pct(double mod) => (mod >= 1 ? "+" : "") + ((mod - 1) * 100).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+        var parts = new List<string>(4);
+
+        bool hasDamage = Int(StypeDamage, out int dmg);
+        if (hasDamage)
+        {
+            double variance = Dbl(FloatDamageVariance, out double var) ? var : 0;
+            int min = (int)Math.Round(dmg * (1 - variance));
+            parts.Add(min < dmg ? $"Damage {min}-{dmg}" : $"Damage {dmg}");
+        }
+        if (Dbl(FloatDamageMod, out double damageMod) && Math.Abs(damageMod - 1) > 0.001)
+            parts.Add(hasDamage ? "x" + damageMod.ToString("0.##", ci) : "Damage x" + damageMod.ToString("0.##", ci));
+        if (Int(StypeElementalDamageBonus, out int elemBonus)) parts.Add("Elemental +" + elemBonus.ToString(ci));
+        if (Dbl(FloatElementalDamageMod, out double elemMod) && elemMod > 1.001) parts.Add("Elemental " + Pct(elemMod));
+        if (Int(StypeWeaponTime, out int speed)) parts.Add("Speed " + speed.ToString(ci));
+        if (parts.Count > 0) lines.Add(string.Join(" · ", parts));
+
+        parts.Clear();
+        if (Dbl(FloatWeaponOffense, out double offense) && Math.Abs(offense - 1) > 0.001) parts.Add("Attack " + Pct(offense));
+        if (Dbl(FloatManaConversionMod, out double manaConv))
+            parts.Add("Mana Conv +" + ((manaConv < 1 ? manaConv : manaConv - 1) * 100).ToString("0.#", ci) + "%");
+        if (Dbl(FloatWeaponDefense, out double melee) && Math.Abs(melee - 1) > 0.001) parts.Add("Melee D " + Pct(melee));
+        if (Dbl(FloatWeaponMissileDefense, out double missile) && Math.Abs(missile - 1) > 0.001) parts.Add("Missile D " + Pct(missile));
+        if (Dbl(FloatWeaponMagicDefense, out double magic) && Math.Abs(magic - 1) > 0.001) parts.Add("Magic D " + Pct(magic));
+        if (parts.Count > 0) lines.Add(string.Join(" · ", parts));
+
+        if (Int(StypeArmorLevel, out int armor)) lines.Add("Armor " + armor.ToString(ci));
+
+        // Its set: a cloak's skill weave ("Weave of Alchemy", EquipmentSet CloakAlchemy; 2026-12-23), else the armor set.
+        if (Int(StypeEquipmentSetId, out int setId) && InventoryAttributeFilter.SetName(setId) is { Length: > 0 } setName)
+            lines.Add(setName.StartsWith("Cloak ", StringComparison.Ordinal) ? "Weave of " + setName[6..] : "Set: " + setName);
+
+        parts.Clear();
+        foreach (uint[] set in WieldSets)
+            if (Int(set[0], out int kind) && Int(set[2], out int difficulty))
+            {
+                Int(set[1], out int which);
+                if (WieldText(kind, which, difficulty) is { } text) parts.Add(text);
+            }
+        if (parts.Count > 0) lines.Add("Wield: " + string.Join(" · ", parts));
+
+        parts.Clear();
+        if (Int(StypeNumTimesTinkered, out int tinks)) parts.Add(tinks == 1 ? "Tinkered once" : $"Tinkered {tinks} times");
+        int material = item?.MaterialType ?? 0;
+        if (material == 0) Int(StypeMaterialType, out material);
+        if (material != 0 && item is not { Category: InventoryCategory.Salvage }
+            && InventoryAttributeFilter.MaterialName(material) is { Length: > 0 } materialName)
+            parts.Add(materialName);
+        if (parts.Count > 0) lines.Add(string.Join(" · ", parts));
+    }
+
+    /// <summary>One wield requirement as words (ACE WieldRequirement): a skill, a level, an attribute, training.</summary>
+    private static string? WieldText(int kind, int which, int difficulty) => kind switch
+    {
+        1 => SkillWord(which) + " " + difficulty.ToString(CultureInfo.InvariantCulture),
+        2 => SkillWord(which) + " " + difficulty.ToString(CultureInfo.InvariantCulture) + " base",
+        3 or 4 => AttributeWord(which) + " " + difficulty.ToString(CultureInfo.InvariantCulture),
+        7 => "Level " + difficulty.ToString(CultureInfo.InvariantCulture),
+        8 => SkillWord(which) + (difficulty >= 3 ? " specialized" : " trained"),
+        _ => null,
+    };
+
+    private static string SkillWord(int skill) => skill switch
+    {
+        1 => "Axe", 2 => "Bow", 3 => "Crossbow", 4 => "Dagger", 5 => "Mace", 6 => "Melee Defense", 7 => "Missile Defense",
+        9 => "Spear", 10 => "Staff", 11 => "Sword", 12 => "Thrown Weapons", 13 => "Unarmed Combat", 15 => "Magic Defense",
+        31 => "Creature Enchantment", 32 => "Item Enchantment", 33 => "Life Magic", 34 => "War Magic", 41 => "Two Handed Combat",
+        43 => "Void Magic", 44 => "Heavy Weapons", 45 => "Light Weapons", 46 => "Finesse Weapons", 47 => "Missile Weapons",
+        48 => "Shield", 49 => "Dual Wield", 50 => "Recklessness", 51 => "Sneak Attack", 52 => "Dirty Fighting", 54 => "Summoning",
+        _ => "skill " + skill.ToString(CultureInfo.InvariantCulture),
+    };
+
+    private static string AttributeWord(int attribute) => attribute switch
+    {
+        1 => "Strength", 2 => "Endurance", 3 => "Quickness", 4 => "Coordination", 5 => "Focus", 6 => "Self",
+        _ => "attribute " + attribute.ToString(CultureInfo.InvariantCulture),
+    };
+
+    // The ratings an item carries (PropertyInt 370-379: a pet essence's pet, armor and jewelry with ratings), and what a
+    // pet essence asks to be used (366/367 UseRequiresSkill / Level). A player's report, 2026-12-23: picking the good
+    // summons out of a pack of essences that all read "Acid Grievver Essence (80), 50 of 50 uses" needs their pets' ratings.
+    private const uint StypeGearDamage = 370, StypeGearDamageResist = 371, StypeGearCrit = 372, StypeGearCritResist = 373,
+        StypeGearCritDamage = 374, StypeGearCritDamageResist = 375, StypeGearHealingBoost = 376, StypeGearNetherResist = 377,
+        StypeGearLifeResist = 378, StypeGearMaxHealth = 379, StypeUseRequiresSkill = 366, StypeUseRequiresSkillLevel = 367;
+
+    /// <summary>
+    /// The ratings as players write them, on one line in the usual order: "D4 · DR4 · CR14 · CD19 · CDR1" (damage, damage
+    /// resist, crit, crit resist, crit damage, crit damage resist; 2026-12-23: words made Crit Damage and its resist read
+    /// as the same thing twice), then healing boost, max health, nether and life resist; and "Needs Summoning 370". Only
+    /// the ratings the item has. From its appraisal. AC's main thread.
+    /// </summary>
+    private static void AddRatingLines(uint id, List<string> lines)
+    {
+        var parts = new List<string>(10);
+        void Add(uint stype, string tag)
+        {
+            if (ClientObjectHooks.TryGetObjectIntProperty(id, stype, out int v) && v != 0) parts.Add(tag + v.ToString(CultureInfo.InvariantCulture));
+        }
+        Add(StypeGearDamage, "D");
+        Add(StypeGearDamageResist, "DR");
+        Add(StypeGearCrit, "C");
+        Add(StypeGearCritResist, "CR");
+        Add(StypeGearCritDamage, "CD");
+        Add(StypeGearCritDamageResist, "CDR");
+        Add(StypeGearHealingBoost, "Heal ");
+        Add(StypeGearMaxHealth, "Health ");
+        Add(StypeGearNetherResist, "Nether Res ");
+        Add(StypeGearLifeResist, "Life Res ");
+        if (parts.Count > 0) lines.Add(string.Join(" · ", parts));
+        if (ClientObjectHooks.TryGetObjectIntProperty(id, StypeUseRequiresSkill, out int skill) && skill > 0
+            && ClientObjectHooks.TryGetObjectIntProperty(id, StypeUseRequiresSkillLevel, out int level) && level > 0)
+            lines.Add("Needs " + SkillWord(skill) + " " + level.ToString(CultureInfo.InvariantCulture));
+    }
+
     /// <summary>"Imbues: ..." and "Slayer: ..." for an identified weapon (InventoryModel.WeaponSpecials.cs,
-    /// in acclient only: RynthCore.HostUi doesn't compile it, and the call drops out there).</summary>
+    /// in acclient and in rynth-host).</summary>
     static partial void AddWeaponSpecials(uint id, List<string> lines);
 
     /// <summary>

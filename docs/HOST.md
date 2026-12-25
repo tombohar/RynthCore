@@ -268,7 +268,7 @@ SetMotionSpeed; the SDK's `HasClientDataFolder` / `GetClientDataFolder()`) answe
 the folder instead: the engine acclient.exe's, rynth-host the one it also uses for icons (`HostContext.DatFolder`:
 `--ac-folder` if given, else the client's HELLO `datDir`, else the default install; taken only if it has a
 client_portal.dat). A plugin falls back to its own search on an older host or an empty answer. rynth-host reports
-API 103: the slots it leaves empty between 92 and 103 (v102's SetMotionSpeed among them) are zero, and the SDK's checks look at the slot as well.
+API 105: the slots it leaves empty between 92 and 105 (v102's SetMotionSpeed, v105's GetObjectBody and GetCharacterOptions among them) are zero, and the SDK's checks look at the slot as well.
 
 ## Shapes in the world (capability `draw3d`, draft 0.5)
 

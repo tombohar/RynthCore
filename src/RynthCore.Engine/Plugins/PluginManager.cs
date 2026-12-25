@@ -342,6 +342,35 @@ internal static partial class PluginManager
     private static GetPlayerPickCallbackDelegate? _getPlayerPickCallback;                 // v100
     private static GetCreatureAttributesCallbackDelegate? _getCreatureAttributesCallback; // v100
     private static GetClientDataFolderCallbackDelegate? _getClientDataFolderCallback; // v103
+    private static GetObjectBodyCallbackDelegate? _getObjectBodyCallback;             // v105
+    private static GetCharacterOptionsCallbackDelegate? _getCharacterOptionsCallback; // v105
+
+    /// <summary>v105 GetObjectBody: 1 with the model id, height and radius, 0 not known. Never throws.</summary>
+    private static unsafe int GetObjectBody(uint objectId, uint* setupId, float* height, float* radius)
+    {
+        try
+        {
+            bool known = ClientObjectHooks.TryGetObjectBody(objectId, out Compatibility.ObjectBody.Size body);
+            if (setupId != null) *setupId = body.SetupId;
+            if (height != null) *height = body.Height;
+            if (radius != null) *radius = body.Radius;
+            return known ? 1 : 0;
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>v105 GetCharacterOptions: 1 with the two option words, 0 not in the world. Never throws.</summary>
+    private static unsafe int GetCharacterOptions(uint* options1, uint* options2)
+    {
+        try
+        {
+            bool known = ClientObjectHooks.TryGetCharacterOptions(out uint one, out uint two);
+            if (options1 != null) *options1 = one;
+            if (options2 != null) *options2 = two;
+            return known ? 1 : 0;
+        }
+        catch { return 0; }
+    }
 
     /// <summary>v100 GetPlayerPick: the pick's sequence number (0 none yet), its object and kind. Never throws.</summary>
     private static unsafe int GetPlayerPick(uint* objectId, uint* kind)
@@ -3570,12 +3599,16 @@ internal static partial class PluginManager
             _getPlayerPickCallback ??= GetPlayerPick;
             _getCreatureAttributesCallback ??= GetCreatureAttributes;
             _getClientDataFolderCallback ??= GetClientDataFolder;
+            _getObjectBodyCallback ??= GetObjectBody;
+            _getCharacterOptionsCallback ??= GetCharacterOptions;
         }
         _api.GetPlayerPickFn = Marshal.GetFunctionPointerForDelegate(_getPlayerPickCallback);
         _api.GetCreatureAttributesFn = Marshal.GetFunctionPointerForDelegate(_getCreatureAttributesCallback);
         _setMotionSpeedCallback ??= SetMotionSpeed;
         _api.SetMotionSpeedFn = Marshal.GetFunctionPointerForDelegate(_setMotionSpeedCallback);
         _api.GetClientDataFolderFn = Marshal.GetFunctionPointerForDelegate(_getClientDataFolderCallback);
+        _api.GetObjectBodyFn = Marshal.GetFunctionPointerForDelegate(_getObjectBodyCallback);
+        _api.GetCharacterOptionsFn = Marshal.GetFunctionPointerForDelegate(_getCharacterOptionsCallback);
         RouteApiThroughLoader();
     }
 

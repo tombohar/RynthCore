@@ -409,14 +409,18 @@ internal static class CombatActionHooks
             return false;
 
         // 0x1B7 CM_Combat::Event_CancelAttack: same sender class as MeleeAttack, so the
-        // same gate. Queued in the action ring so it keeps FIFO order after an attack
-        // that is already queued (it used to run at once and could overtake it). The
-        // drain re-enters here on the main thread, where the gate passes.
+        // same gate. Its own slot (AttackCancelSlot), sent at the next drain; an attack
+        // still queued is taken back, so the cancel can't overtake it. The drain
+        // re-enters here on the main thread, where the gate passes.
         if (AcMainThreadQueue.MustQueue(teardown: true))
             return AcMainThreadQueue.EnqueueCancelAttack();
+        AcMainThreadQueue.WithdrawQueuedAttacks();
 
         try
         {
+            // The client's own next attack too (a filling power bar, a queued request, its auto-repeat):
+            // the server's answer to this cancel is an AttackDone, which sent it.
+            ClientCombatHooks.DisarmForCancel();
             return _cancelAttack();
         }
         catch

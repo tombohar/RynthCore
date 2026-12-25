@@ -2044,6 +2044,65 @@ public readonly unsafe struct RynthCoreHost
         return string.Empty;
     }
 
+    /// <summary>
+    /// v104: <see cref="CreateTexture"/> / <see cref="ReleaseTexture"/>. True only on a host at API 104 or newer that
+    /// fills them: rynth-host. In acclient.exe there is <see cref="D3DDevice"/> instead (it is zero in rynth-host).
+    /// </summary>
+    public bool HasCreateTexture => _api.Version >= 104 && _api.CreateTextureFn != IntPtr.Zero && _api.ReleaseTextureFn != IntPtr.Zero;
+
+    /// <summary>
+    /// A picture from RGBA pixels (<paramref name="width"/> x <paramref name="height"/> x 4 bytes) as an ImGui texture id
+    /// for ImGui.Image, or IntPtr.Zero (no <see cref="HasCreateTexture"/>, or too big: 16 MB at most). Keep it and
+    /// <see cref="ReleaseTexture"/> it when done. The draw thread.
+    /// </summary>
+    public IntPtr CreateTexture(ReadOnlySpan<byte> rgba, int width, int height)
+    {
+        if (!HasCreateTexture || width <= 0 || height <= 0 || rgba.Length < (long)width * height * 4) return IntPtr.Zero;
+        fixed (byte* p = rgba)
+            return ((delegate* unmanaged[Cdecl]<byte*, int, int, IntPtr>)_api.CreateTextureFn)(p, width, height);
+    }
+
+    /// <summary>Lets a <see cref="CreateTexture"/> picture go.</summary>
+    public void ReleaseTexture(IntPtr texture)
+    {
+        if (!HasCreateTexture || texture == IntPtr.Zero) return;
+        ((delegate* unmanaged[Cdecl]<IntPtr, void>)_api.ReleaseTextureFn)(texture);
+    }
+
+    // ── v105: an object's model and size, the character's option flags ───────
+
+    /// <summary>v105: <see cref="TryGetObjectBody"/>. True only on a host at API 105 or newer that fills it (the engine).</summary>
+    public bool HasObjectBody => _api.Version >= 105 && _api.GetObjectBodyFn != IntPtr.Zero;
+
+    /// <summary>
+    /// v105: an object's model (setup id, 0x02......; 0 when the client made it around a single part) and its height and
+    /// radius in metres, scale included, as AC's physics has them. The server aims by the same height: an arrow at a
+    /// target's middle, a bolt at two thirds of it. Up to 0.5 s old. False when not known (yet). Any thread.
+    /// </summary>
+    public bool TryGetObjectBody(uint objectId, out uint setupId, out float height, out float radius)
+    {
+        setupId = 0; height = radius = 0f;
+        if (!HasObjectBody) return false;
+        uint s = 0; float h = 0, r = 0;
+        if (((delegate* unmanaged[Cdecl]<uint, uint*, float*, float*, int>)_api.GetObjectBodyFn)(objectId, &s, &h, &r) != 1) return false;
+        setupId = s; height = h; radius = r;
+        return true;
+    }
+
+    /// <summary>v105: <see cref="TryGetCharacterOptions"/>. True only on a host at API 105 or newer that fills it (the engine).</summary>
+    public bool HasCharacterOptions => _api.Version >= 105 && _api.GetCharacterOptionsFn != IntPtr.Zero;
+
+    /// <summary>v105: the character's option flags as the client has them (Use Fast Missiles is 0x10000 of <paramref name="options2"/>). False when not in the world. Any thread.</summary>
+    public bool TryGetCharacterOptions(out uint options1, out uint options2)
+    {
+        options1 = options2 = 0;
+        if (!HasCharacterOptions) return false;
+        uint one = 0, two = 0;
+        if (((delegate* unmanaged[Cdecl]<uint*, uint*, int>)_api.GetCharacterOptionsFn)(&one, &two) != 1) return false;
+        options1 = one; options2 = two;
+        return true;
+    }
+
     // ── v94: a web panel over the game window (number provisional) ───────────
 
     /// <summary>

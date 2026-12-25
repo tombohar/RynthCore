@@ -10,6 +10,7 @@
                                jump, then stale ones dropped while stops and cancels still run
       AddressSpace.cs          the largest-free-block fold (and one live walk of this process)
       ActionRing.cs            the action ring itself: teardown reserve, refusal in a transition
+      AttackCancelSlot.cs      a cancel goes out at once and takes back the attacks queued before it
       CastStopRules.cs         a cast waits for a movement stop queued at or before it
       MutatorGate.cs           queue-or-call for every mutator (plus a source scan of the call sites)
       ReleasedObjectRetention  identify data kept 10 min after a client release
@@ -47,6 +48,7 @@
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\WorldTransitionState.cs" Link="Engine\WorldTransitionState.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\AddressSpace.cs" Link="Engine\AddressSpace.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\ActionRing.cs" Link="Engine\ActionRing.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\Compatibility\AttackCancelSlot.cs" Link="Engine\AttackCancelSlot.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\GestureDeferRule.cs" Link="Engine\GestureDeferRule.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\MotionQueueWatch.cs" Link="Engine\MotionQueueWatch.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Compatibility\SwingHoldRule.cs" Link="Engine\SwingHoldRule.cs" />

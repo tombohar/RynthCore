@@ -273,7 +273,13 @@ internal static class ClientCombatHooks
     /// to the server's AttackDone (a swing may still be finishing); a stuck one is cleared at the
     /// next native attack.
     /// </summary>
-    internal static void DisarmOutOfAttackStance(string why)
+    internal static void DisarmOutOfAttackStance(string why) => Disarm(why, anyMode: false);
+
+    /// <summary>AC's main thread, as a plugin's CancelAttack goes out: the attack still armed goes with it, in Melee
+    /// and Missile too. Left, it fired after the cancel, at a target the plugin had let go (one behind a wall).</summary>
+    internal static void DisarmForCancel() => Disarm("attack cancelled", anyMode: true);
+
+    private static void Disarm(string why, bool anyMode)
     {
         if (!MainThreadGuard.IsOnMainThread())
             return;
@@ -283,7 +289,7 @@ internal static class ClientCombatHooks
             if (cs == IntPtr.Zero || !ClientObjectHooks.IsReadableSpan(cs, AttackStateSpan))
                 return;
             int mode = Marshal.ReadInt32(cs + ModeOffset);
-            if (!NativeAttackRearm.DisarmFor(mode))
+            if (!anyMode && !NativeAttackRearm.DisarmFor(mode))
                 return;
             byte queued = Marshal.ReadByte(cs + QueuedOffset);
             byte bar = Marshal.ReadByte(cs + BarBuildingOffset);
@@ -298,7 +304,7 @@ internal static class ClientCombatHooks
             // bar are left after every fight with AC's auto-repeat on).
             if (queued != 0 || barAttacks != 0 || request != 0)
                 RynthLog.Compat($"ClientCombat: {why}: mode {mode} with an attack still armed (queued request {queued}, " +
-                                $"power bar attacking {barAttacks}, request held {request}): disarmed, so it can't fire with nothing sent (disarm #{n}).");
+                                $"power bar attacking {barAttacks}, request held {request}): disarmed (disarm #{n}).");
         }
         catch { }
     }

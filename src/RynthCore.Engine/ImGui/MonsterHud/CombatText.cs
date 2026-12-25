@@ -312,8 +312,8 @@ internal static class CombatText
         if (line.StartsWith("You receive ", StringComparison.Ordinal) && line.EndsWith(" points of periodic harm.", StringComparison.Ordinal))
         {
             if (MonsterHudSettings.NumTaken &&
-                TryParseNumber(line.AsSpan(12, line.Length - 12 - " points of periodic harm.".Length), out long harm) && harm > 0 && harm < 1_000_000)
-                Push(new Ev(EvKind.Taken, 0, null, (int)harm, false, 0, 0, 0));
+                TryParseNumber(line.AsSpan(12, line.Length - 12 - " points of periodic harm.".Length), out long harm) && harm > 0)
+                Push(new Ev(EvKind.Taken, 0, null, (int)Math.Min(harm, MaxHit), false, 0, 0, 0));
             return;
         }
 
@@ -337,8 +337,9 @@ internal static class CombatText
         }
 
         int forAt = line.LastIndexOf(" for ", ptsWith, StringComparison.Ordinal);
-        if (forAt <= start || !TryParseNumber(line.AsSpan(forAt + 5, ptsWith - forAt - 5), out long n) || n <= 0 || n > 1_000_000)
+        if (forAt <= start || !TryParseNumber(line.AsSpan(forAt + 5, ptsWith - forAt - 5), out long n) || n <= 0)
             return;
+        n = Math.Min(n, MaxHit);
 
         if (string.CompareOrdinal(line, start, "You ", 0, 4) == 0)
         {
@@ -355,11 +356,24 @@ internal static class CombatText
         }
     }
 
-    /// <summary>Digits with thousands separators ("12,345").</summary>
+    private const long MaxHit = 2_000_000_000;
+
+    /// <summary>
+    /// Digits with thousands separators ("12,345"), or the short form some servers use for big hits
+    /// ("48.7K", "1.2M": InfiniteLeaftide, R-20261224-221459-4613), where the point is a decimal one.
+    /// </summary>
     private static bool TryParseNumber(ReadOnlySpan<char> s, out long value)
     {
         value = 0;
         bool any = false;
+        if (s.Length > 1 && s[^1] is 'K' or 'M' or 'B' or 'T')
+        {
+            double scale = s[^1] switch { 'K' => 1e3, 'M' => 1e6, 'B' => 1e9, _ => 1e12 };
+            if (!double.TryParse(s[..^1], NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out double d)
+                || d * scale > 1e15) return false;
+            value = (long)Math.Round(d * scale);
+            return true;
+        }
         foreach (char ch in s)
         {
             if (ch == ',' || ch == '.' || ch == ' ') continue;

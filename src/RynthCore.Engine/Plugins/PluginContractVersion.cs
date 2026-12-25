@@ -120,5 +120,23 @@ internal static class PluginContractVersion
     /// <summary>The API version with GetClientDataFolder.</summary>
     public const uint ClientDataFolder = 103;
 
-    public const uint Current = 103;
+    // v104: CreateTexture(rgba, width, height) -> texture id, ReleaseTexture(id): a picture from the plugin's own pixels
+    //       for ImGui.Image. rynth-host fills them: it keeps the pixels with its icons (HostIcons) and sends them to each
+    //       client the first time a frame uses the id (UI_TEXTURE op 1), and drops them there when released (op 0).
+    //       The engine leaves them null: in acclient.exe a plugin makes D3D textures on D3DDevice, which rynth-host
+    //       has none of (RynthAi's ACMAPS window drew nothing there, "Drawing the map..." for ever, 2026-12-23).
+    //       The SDK's HasCreateTexture / CreateTexture / ReleaseTexture. Their slots follow GetClientDataFolderFn (v103).
+    /// <summary>The API version with CreateTexture / ReleaseTexture.</summary>
+    public const uint PluginTextures = 104;
+
+    // v105: GetObjectBody(id, setupId*, height*, radius*): an object's model id and its height and radius in metres, scale
+    //       included, as AC's physics has them (Compatibility\ObjectBody.cs, read in the attackable walk); and
+    //       GetCharacterOptions(options1*, options2*): the character's option flags. The server aims every shot by the
+    //       target's height (RynthAi's line of sight took every monster for the same height, 2026-12-23), and flies
+    //       missiles a fifth faster with Use Fast Missiles on. rynth-host leaves both empty. The SDK's HasObjectBody /
+    //       TryGetObjectBody, HasCharacterOptions / TryGetCharacterOptions.
+    /// <summary>The API version with GetObjectBody and GetCharacterOptions.</summary>
+    public const uint ObjectBody = 105;
+
+    public const uint Current = 105;
 }

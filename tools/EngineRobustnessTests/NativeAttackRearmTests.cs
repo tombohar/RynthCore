@@ -115,5 +115,15 @@ internal static partial class Program
         int disarm = trampoline >= 0 ? mode.IndexOf("ClientCombatHooks.DisarmOutOfAttackStance(", trampoline, StringComparison.Ordinal) : -1;
         Check(trampoline > request && disarm > trampoline && disarm < detour,
             "RequestCombatMode (the trampoline skips the detour) disarms too");
+
+        // A plugin's cancel in Melee or Missile: the queued attack goes first, or the server's AttackDone sent it.
+        string actions = File.ReadAllText(Path.Combine(compat, "CombatActionHooks.cs"));
+        int cancel = actions.IndexOf("public static bool CancelAttack()", StringComparison.Ordinal);
+        int queued = cancel >= 0 ? actions.IndexOf("EnqueueCancelAttack()", cancel, StringComparison.Ordinal) : -1;
+        int clear = queued >= 0 ? actions.IndexOf("ClientCombatHooks.DisarmForCancel();", queued, StringComparison.Ordinal) : -1;
+        int send = clear >= 0 ? actions.IndexOf("return _cancelAttack();", clear, StringComparison.Ordinal) : -1;
+        Check(cancel >= 0 && queued > cancel && clear > queued && send > clear && send - cancel < 1500,
+            "CancelAttack: on the main thread, the armed attack is cleared, then the cancel is sent");
+        Check(hooks.Contains("DisarmForCancel() => Disarm(\"attack cancelled\", anyMode: true)"), "and in Melee and Missile, where it would still fire");
     }
 }

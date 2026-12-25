@@ -218,6 +218,12 @@ public struct RynthCoreApiNative
     public IntPtr SetMotionSpeedFn;          // int SetMotionSpeed(uint motion, int enabled, float speed, int hold) -> 1 queued, 0 not available, -1 bad motion/speed
     // v103: where the client's .dat files are
     public IntPtr GetClientDataFolderFn;     // int GetClientDataFolder(byte* utf8, int length) -> bytes needed, 0 unknown
+    // v104: pictures from the plugin's own pixels (rynth-host; the engine leaves them null)
+    public IntPtr CreateTextureFn;           // void* CreateTexture(byte* rgba, int width, int height) -> ImGui texture id, null when it can't
+    public IntPtr ReleaseTextureFn;          // void ReleaseTexture(void* texture)
+    // v105: an object's model and size, the character's option flags
+    public IntPtr GetObjectBodyFn;           // int GetObjectBody(uint id, uint* setupId, float* height, float* radius) -> 1 known, 0 not
+    public IntPtr GetCharacterOptionsFn;     // int GetCharacterOptions(uint* options1, uint* options2) -> 1 known, 0 not
 }
 
 /// <summary>
