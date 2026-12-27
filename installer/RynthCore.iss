@@ -84,6 +84,7 @@ Name: "C:\Games\RynthSuite\RynthAi\ItemGiver";                   Permissions: us
 ; Start Menu
 Name: "{group}\RynthCore"; Filename: "{app}\RynthCore.exe"; WorkingDir: "{app}"; Comment: "Launch RynthCore and inject into Asheron's Call"
 Name: "{group}\Loot Editor"; Filename: "{app}\Tools\LootEditor\RynthCore.LootEditor.exe"; WorkingDir: "{app}\Tools\LootEditor"; Comment: "Edit VTank-style loot profiles"
+Name: "{group}\RynthHost (for web clients)"; Filename: "{app}\RynthHost\rynth-host.exe"; WorkingDir: "{app}\RynthHost"; Comment: "Rynth for DreamWeave Web and other clients: leave it open while you play"
 Name: "{group}\Uninstall RynthCore"; Filename: "{uninstallexe}"
 
 ; Optional Desktop shortcut (created only when the desktopicon task is checked)

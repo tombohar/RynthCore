@@ -113,11 +113,21 @@ $HeadlessPublish   = "$HeadlessBuildRoot\rynth-headless"
 $HeadlessPluginsPublish = "$HeadlessBuildRoot\plugins"
 # The 64-bit plugins the headless client gets: <Name> -> project. Only RynthAi for now.
 $HeadlessPlugins = [ordered]@{ RynthAi = $PluginProject }
+# RynthHost (rynth-host, docs/HOST.md): Rynth for other people's clients, with the WebSocket bridge a web client
+# connects through. Same x64 plugin builds as the headless client's; RynthAi is reused from there, RynthNav is added.
+$HostProject      = "$RepoRoot\src\RynthCore.Adapter.Cli\RynthCore.Adapter.Cli.csproj"
+$HostBuildRoot    = "$RepoRoot\artifacts\host"
+$HostPublish      = "$HostBuildRoot\rynth-host"
+$HostPluginsPublish = "$HostBuildRoot\plugins"
+$HostPlugins      = [ordered]@{
+    RynthAi  = $PluginProject
+    RynthNav = "$RynthSuiteRoot\Plugins\RynthCore.Plugin.RynthNav\RynthCore.Plugin.RynthNav.csproj"
+}
 
 $StagingDir  = "$ScriptDir\staging\app"
 
 # ── Validate projects ───────────────────────────────────────────────────────
-foreach ($p in @($LauncherProject, $EngineProject, $PluginProject, $LootEditorProject, $HeadlessProject) + @(if ($NativeAot) { $LoaderProject })) {
+foreach ($p in @($LauncherProject, $EngineProject, $PluginProject, $LootEditorProject, $HeadlessProject, $HostProject) + @($HostPlugins.Values) + @(if ($NativeAot) { $LoaderProject })) {
     if (-not (Test-Path $p)) {
         throw "Project not found: $p`nUpdate paths in Build-Installer.ps1 if your repo layout differs."
     }
@@ -174,6 +184,21 @@ if (-not $SkipBuild) {
             "-p:PlatformTarget=x64" "-p:RuntimeIdentifier=win-x64" "-p:Platforms=x64" "-p:GenerateRuntimeConfigurationFiles=false" `
             "-p:RynthPluginSharedSdk=true" --artifacts-path "$HeadlessBuildRoot\art-$name" -o "$HeadlessPluginsPublish\$name" -nologo -v q @VersionArgs
         if ($LASTEXITCODE -ne 0) { throw "Headless (x64) $name publish failed (exit $LASTEXITCODE)" }
+    }
+
+    # ── 5c. RynthHost (self-contained x64) + its x64 plugins ─────────────────
+    # The same overrides as the headless plugins above; its own artifacts folder, so the x86 builds stay apart.
+    Write-Host ""
+    Write-Host "[5c/5] Publishing RynthHost (self-contained, x64) and its x64 plugins..." -ForegroundColor Cyan
+    if (Test-Path $HostBuildRoot) { Remove-Item $HostBuildRoot -Recurse -Force }
+    dotnet publish $HostProject -c $Configuration -r win-x64 --self-contained true `
+        --artifacts-path "$HostBuildRoot\art-cli" -o $HostPublish -nologo -v q @VersionArgs
+    if ($LASTEXITCODE -ne 0) { throw "RynthHost publish failed (exit $LASTEXITCODE)" }
+    foreach ($name in $HostPlugins.Keys) {
+        dotnet publish $HostPlugins[$name] -c $Configuration "-p:PublishAot=false" "-p:NativeLib=" "-p:SelfContained=false" `
+            "-p:PlatformTarget=x64" "-p:RuntimeIdentifier=win-x64" "-p:Platforms=x64" "-p:GenerateRuntimeConfigurationFiles=false" `
+            "-p:RynthPluginSharedSdk=true" --artifacts-path "$HostBuildRoot\art-$name" -o "$HostPluginsPublish\$name" -nologo -v q @VersionArgs
+        if ($LASTEXITCODE -ne 0) { throw "RynthHost (x64) $name publish failed (exit $LASTEXITCODE)" }
     }
 }
 
@@ -303,6 +328,21 @@ if ((Get-PeMachine "$StagingDir\Headless\rynth-headless.exe") -ne 0x8664) { thro
 Copy-Item "$ScriptDir\HEADLESS-README.md" "$StagingDir\Headless\README.md" -Force
 $headlessMb = [math]::Round((Get-ChildItem "$StagingDir\Headless" -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
 Write-Host "  Headless: $((Get-ChildItem "$StagingDir\Headless" -Recurse -File).Count) file(s), ${headlessMb} MB (plugins: $($HeadlessPlugins.Keys -join ', '))"
+
+# RynthHost (docs/HOST.md): {app}\RynthHost\rynth-host.exe with its own x64 runtime, and
+# {app}\RynthHost\plugins\<Name>\ beside it, which it runs when started with no --plugin. It listens for web
+# pages (DreamWeave Web) on 127.0.0.1:9191 as well; the Start Menu has "RynthHost (for web clients)".
+if (-not (Test-Path "$HostPublish\rynth-host.exe")) { throw "RynthHost publish not found at: $HostPublish" }
+New-Item -ItemType Directory -Path "$StagingDir\RynthHost\plugins" -Force | Out-Null
+Copy-Item "$HostPublish\*" "$StagingDir\RynthHost\" -Recurse -Force
+foreach ($name in $HostPlugins.Keys) {
+    $src = "$HostPluginsPublish\$name"
+    if (-not (Test-Path "$src\RynthCore.Plugin.$name.dll")) { throw "RynthHost (x64) $name publish not found at: $src" }
+    Copy-Item $src "$StagingDir\RynthHost\plugins\" -Recurse -Force
+    if ((Get-PeMachine "$StagingDir\RynthHost\plugins\$name\RynthCore.Plugin.$name.dll") -ne 0x8664) { throw "RynthHost plugin $name is not an x64 build" }
+}
+if ((Get-PeMachine "$StagingDir\RynthHost\rynth-host.exe") -ne 0x8664) { throw "rynth-host.exe is not an x64 build" }
+Write-Host "  RynthHost: $((Get-ChildItem "$StagingDir\RynthHost" -Recurse -File).Count) file(s) (plugins: $($HostPlugins.Keys -join ', '))"
 
 # Decal bridge (docs/DECAL_BRIDGE_PLAN.md, experimental): the net48 x86 Decal network filter
 # goes to {app}\DecalBridge\, the folder the launcher registers for "Decal + RynthCore"
