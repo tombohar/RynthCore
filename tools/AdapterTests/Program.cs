@@ -14,6 +14,8 @@ using System.Text;
 using System.Text.Json;
 using RynthLink;
 using RynthCore.Engine.Net;
+using RynthCore.Engine.ImGuiBackend;
+using RynthCore.HostUi;
 using RynthCore.Headless.Adapter;
 using RynthCore.Headless.Host;
 using RynthCore.Headless.Net;
@@ -44,6 +46,7 @@ internal static class Program
             Run("optional plugins", OptionalPlugins);
             Run("the player's plugin switch", PluginSwitch);
             Run("the host's Items, Monsters, Skills, Inventory, Item Count, Item Tool and Spell Bar windows", HostWindows);
+            Run("the panels' fonts", PanelFonts);
             if (File.Exists(CapturePath))
             {
                 Run("a client's character", ClientsCharacter);
@@ -408,7 +411,7 @@ internal static class Program
             io.DisplaySize = new System.Numerics.Vector2(1600, 900);
             io.DeltaTime = 1 / 30f;
             RynthCore.HostUi.HostDashboard.Start();
-            RynthCore.HostUi.HostDashboard.BuildFonts(io, 1f);
+            RynthCore.HostUi.HostDashboard.BuildFonts(io, 1f, RemoteUi.MaxFontBytes);
             int Vertices()
             {
                 int n = 0;
@@ -968,6 +971,41 @@ internal static class Program
 
     // ── panels ──────────────────────────────────────────────────────────────
 
+    /// <summary>The font atlas: one per connection, and never more than one frame holds.</summary>
+    private static unsafe void PanelFonts()
+    {
+        IntPtr NewContext()
+        {
+            IntPtr c = ImGuiNET.ImGui.CreateContext();
+            ImGuiNET.ImGui.SetCurrentContext(c);
+            HostDashboard.Start();
+            return c;
+        }
+
+        // Each connection has its own ImGui context, and the allocator may put its atlas where the last one's
+        // was. That must not pass for "already built": ImGui stops the whole process on an empty atlas.
+        IntPtr context = NewContext();
+        ImGuiNET.ImGuiIOPtr io = ImGuiNET.ImGui.GetIO();
+        T.Check(HostDashboard.FontsDue(io, 1f), "a new connection needs its fonts built");
+        HostDashboard.BuildFonts(io, 1f, RemoteUi.MaxFontBytes);
+        T.Check(!HostDashboard.FontsDue(io, 1f), "once");
+        HostDashboard.Start();   // the next connection, its atlas at the same address
+        T.Check(HostDashboard.FontsDue(io, 1f), "the next connection's are built too, wherever its atlas is");
+        float normal = ImGuiFonts.GetNormal(UiFont.Ui11).FontSize;
+
+        foreach (float scale in new[] { 1f, 1.25f, 1.35f, 1.5f, 2f, 2.42f, 4f })
+        {
+            HostDashboard.BuildFonts(io, scale, RemoteUi.MaxFontBytes);
+            long bytes = (long)io.Fonts.TexWidth * io.Fonts.TexHeight * 4;
+            T.Check(bytes > 0 && bytes <= RemoteUi.MaxFontBytes, $"at scale {scale} the fonts fit in one frame ({io.Fonts.TexWidth}x{io.Fonts.TexHeight})");
+            ImGuiNET.ImFontPtr font = ImGuiFonts.GetNormal(UiFont.Ui11);
+            T.Check(Math.Abs(font.FontSize - normal * scale) <= 1f, $"and text keeps its size ({font.FontSize})");
+            T.Check(font.FindGlyphNoFallback('A').NativePtr != null && !HostDashboard.FontsDue(io, scale), "with its letters in it, and nothing more to build");
+        }
+        ImGuiNET.ImGui.DestroyContext(context);
+        ImGuiNET.ImGui.SetCurrentContext(IntPtr.Zero);
+    }
+
     private static void Panels()
     {
         (List<byte[]> messages, ClientSession source) = Replay();
@@ -1041,6 +1079,13 @@ internal static class Program
             int quiet = client.UiFrames.Count;
             For(400);
             T.Eq(client.UiFrames.Count, quiet, "a panel that has not changed is not sent again");
+
+            // A sharp display: the fonts are bigger than a frame at that scale, and the link must live.
+            client.Textures.Clear();
+            link.UiView(1600, 1200, 2.42f, true);
+            T.Check(Until(() => client.Textures.ContainsKey(RemoteUi.FontTexture), Tick) && link.Ready, "a view at scale 2.42 gets its fonts, and the link stays up");
+            link.UiView(800, 600, 1f, true);
+            For(300);
 
             // Hiding stops it; showing again brings the picture back.
             link.UiView(800, 600, 1f, false);

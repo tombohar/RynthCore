@@ -98,7 +98,9 @@ sent as UI_TEXTURE 1), `RenderSettingsDrawer` (the dashboard's Ranges, Patrol an
 RynthAi's settings through its exports as in the engine), `PanelTextSize` and `PanelScale`. Each plugin window is drawn
 as "the panel being drawn" (`HostDashboard.Panel`), so its text size picks its fonts. Text sizes are rynth-host's own
 (`%LOCALAPPDATA%\RynthCore\rynth-host\panel_text_size.txt`) and draw sizes last for the run only: every size is one
-more font set in the atlas, and the atlas goes to the client in one frame (16 MiB at most; 4096x421 at 100 %). The
+more font set in the atlas, and the atlas goes to the client in one frame (16 MiB at most; 4096x421 at 100 %). An atlas that would be bigger
+(a sharp display, large text sizes) is rasterized with fewer pixels until it fits (`HostDashboard.BuildFonts`): sizes and
+layout don't change, the text is softer. The
 other engine panels the dashboard opens (Lua, the maps, Mini Remote, Report a problem, ...) are
 placeholder windows with the engine's titles, and the `/rc` commands it sends for them (`/rc report`,
 `/rc miniremote ...`) open them (`HostDashboard.EngineCommand`; a plugin window of the same title comes first,

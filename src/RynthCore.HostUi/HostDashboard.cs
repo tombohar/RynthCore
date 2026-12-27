@@ -38,9 +38,12 @@ internal static unsafe class HostDashboard
     /// <summary>True while a frame is being drawn (the engine's "AC's render thread").</summary>
     internal static bool InFrame { get; private set; }
 
-    /// <summary>Called once, before the first frame: the theme file, the font files, the hub's sources.</summary>
+    /// <summary>Called once per connection, before its first frame: the theme file, the font files, the hub's sources.</summary>
     public static void Start()
     {
+        // This connection's atlas is empty, even when the allocator put it where the last one's was (FontsDue
+        // compares addresses): ImGui stops the process on a frame with no fonts built.
+        _fontAtlas = IntPtr.Zero;
         // rynth-host's own text sizes (the engine's PanelTextScale reads this before its first use):
         // the game's file names a size for each of the player's panels, and each size is a font set
         // more in the atlas, which goes to the client in one frame.
@@ -286,20 +289,43 @@ internal static unsafe class HostDashboard
 
     private static IntPtr _fontAtlas;
 
-    /// <summary>Builds the engine's atlas into <paramref name="io"/> at <paramref name="scale"/> (its pixels: io.Fonts.GetTexDataAsRGBA32).</summary>
-    public static void BuildFonts(ImGuiIOPtr io, float scale)
+    /// <summary>
+    /// Builds the engine's atlas into <paramref name="io"/> at <paramref name="scale"/> (its pixels: io.Fonts.GetTexDataAsRGBA32),
+    /// in at most <paramref name="maxBytes"/> of RGBA. When it doesn't fit, the letters are rasterized with fewer pixels:
+    /// their sizes and the windows' layout stay the same, the text is only softer.
+    /// </summary>
+    public static void BuildFonts(ImGuiIOPtr io, float scale, int maxBytes)
     {
         long t0 = Stopwatch.GetTimestamp();
-        io.Fonts.Clear();
-        ImGuiFonts.Build(io, scale);
-        io.Fonts.Build();
+        float density = 1f;
+        bool oversample = true;
+        while (true)
+        {
+            io.Fonts.Clear();
+            io.Fonts.Flags |= ImFontAtlasFlags.NoPowerOfTwoHeight;
+            io.Fonts.TexDesiredWidth = 4096;
+            ImGuiFonts.Build(io, scale);
+            ImVector configs = io.Fonts.NativePtr->ConfigData;
+            for (int i = 0; i < configs.Size; i++)
+            {
+                ImFontConfig* config = (ImFontConfig*)configs.Data + i;
+                config->RasterizerDensity = density;
+                if (!oversample) config->OversampleH = 1;
+            }
+            io.Fonts.Build();
+            long bytes = (long)io.Fonts.TexWidth * io.Fonts.TexHeight * 4;
+            if (bytes <= maxBytes || density < 0.1f) break;
+            // First the sideways oversampling goes (half the width, hardly seen at this size), then the density.
+            if (oversample) oversample = false;
+            else density *= MathF.Min(0.95f, MathF.Sqrt((float)maxBytes / bytes) * 0.98f);
+        }
         _fontScale = scale;
         _fontAtlas = (IntPtr)io.Fonts.NativePtr;
         ImGuiPanelHost.Scale = scale;
         _themeApplied = -1;   // the style's sizes follow the scale
         double ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
         io.Fonts.GetTexDataAsRGBA32(out byte* _, out int w, out int h, out _);
-        HostBridge.Log($"HostUi: font atlas {w}x{h} at scale {scale:0.##} in {ms:0} ms.");
+        HostBridge.Log($"HostUi: font atlas {w}x{h} at scale {scale:0.##} in {ms:0} ms{(density < 1f ? $" (rasterized at {density:P0} to fit one frame)" : "")}.");
     }
 
     // ── a frame ─────────────────────────────────────────────────────────

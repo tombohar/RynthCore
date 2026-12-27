@@ -24,7 +24,9 @@ namespace RynthCore.Headless.Adapter;
 internal sealed unsafe class RemoteUi : IDisposable
 {
     public const ulong FontTexture = 1;
-    private const int FrameMs = 33, MaxPendingBytes = 512 * 1024, MaxQueuedEvents = 4096, MaxTextureBytes = 16 * 1024 * 1024;
+    private const int FrameMs = 33, MaxPendingBytes = 512 * 1024, MaxQueuedEvents = 4096;
+    /// <summary>The largest font atlas that goes in one UI_TEXTURE, which has 13 bytes before the pixels.</summary>
+    internal const int MaxFontBytes = Frames.MaxLength - 14;
     /// <summary>The picture of the font atlas: the player's own Windows font if there is one, else ImGui's.</summary>
     private const string PreferredFont = @"C:\Windows\Fonts\segoeui.ttf";
     private const float FontPixels = 16f;
@@ -96,11 +98,9 @@ internal sealed unsafe class RemoteUi : IDisposable
     private void BakeFontsIfDue(ImGuiIOPtr io)
     {
         if (!_engineFonts || !HostDashboard.FontsDue(io, _scale)) return;
-        io.Fonts.Flags |= ImFontAtlasFlags.NoPowerOfTwoHeight;
-        io.Fonts.TexDesiredWidth = 4096;
-        HostDashboard.BuildFonts(io, _scale);
+        HostDashboard.BuildFonts(io, _scale, MaxFontBytes);
         TakeFontPixels(io);
-        if (_font.Length + 13 > MaxTextureBytes)
+        if (_font.Length > MaxFontBytes)
             Console.Error.WriteLine($"rynth-host: the font atlas is {_fontWidth}x{_fontHeight}, more than a client takes in one frame.");
     }
 
