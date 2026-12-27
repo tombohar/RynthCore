@@ -63,6 +63,8 @@ public sealed class AdapterServer : IDisposable
     private int _nextId;
 
     public int Port { get; }
+    /// <summary>The token clients connect with (the WebBridge fills it in for a page; it is not given to anything else).</summary>
+    public string Token => _token;
     internal IReadOnlyList<AdapterConnection> Connections => _connections;
 
     public AdapterServer(AdapterServerOptions options)

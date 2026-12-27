@@ -9,6 +9,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using RynthLink;
@@ -39,6 +40,7 @@ internal static class Program
         {
             Run("framing", Framing);
             Run("door", Door);
+            Run("web pages (the WebSocket bridge)", WebPages);
             Run("optional plugins", OptionalPlugins);
             Run("the player's plugin switch", PluginSwitch);
             Run("the host's Items, Monsters, Skills, Inventory, Item Count, Item Tool and Spell Bar windows", HostWindows);
@@ -157,6 +159,112 @@ internal static class Program
             server.Dispose();
         }
         T.Check(!File.Exists(PortFile), "the port file goes when the server stops");
+    }
+
+    /// <summary>
+    /// A web page reaches the host through WebBridge: the right page gets in with an empty token, any other page,
+    /// and a connection with no Origin, is refused before a frame is read, the token never reaches the page, and
+    /// a HELLO cut in two arrives whole.
+    /// </summary>
+    private static void WebPages()
+    {
+        const string page = "https://page.example";
+        var log = new List<string>();
+        var bridgeLog = new List<string>();
+        var server = NewServer(log);
+        using var stopTicks = new CancellationTokenSource();
+        var ticker = new Thread(() => { while (!stopTicks.IsCancellationRequested) { lock (server) server.Tick(); Thread.Sleep(2); } }) { IsBackground = true };
+        ticker.Start();
+        using var bridge = new WebBridge(0, new[] { page }, () => (server.Port, server.Token), log: bridgeLog.Add);
+        byte[] hello = Frame(Frames.Hello, Encoding.UTF8.GetBytes(
+            $"{{\"protocol\":{Frames.Protocol},\"token\":\"\",\"client\":\"web test\",\"account\":\"webaccount\",\"capabilities\":[\"move\"]}}"));
+        try
+        {
+            T.Check(Open(bridge.Port, "https://evil.example") == null, "a page that is not on the list is refused");
+            T.Check(bridgeLog.Any(l => l.Contains("evil.example")), "and the log says which page");
+            T.Check(Open(bridge.Port, null) == null, "a connection with no Origin is refused");
+            T.Check(Open(bridge.Port, page + "/") != null, "the listed page gets in (a trailing slash does not matter)");
+
+            using (ClientWebSocket ws = Open(bridge.Port, page)!)
+            {
+                Send(ws, hello);
+                (byte type, byte[] body)? ack = ReadFrame(ws);
+                T.Check(ack is { type: Frames.HelloAck }, "an empty token is filled in: the host answers with its HELLO_ACK");
+                string ackText = ack == null ? "" : Encoding.UTF8.GetString(ack.Value.body);
+                T.Check(ackText.Contains("commandPrefixes") && !ackText.Contains(server.Token), "and the token is not in what the page gets back");
+                Send(ws, Frame(Frames.Command, Encoding.UTF8.GetBytes("/ra ping")));
+                (byte type, byte[] body)? printed = ReadFrame(ws);
+                T.Check(printed is { type: Frames.Print } && Encoding.UTF8.GetString(printed.Value.body).Contains("not in the world"),
+                    "a command typed on the page is answered by the plugins");
+                T.Check(bridgeLog.Any(l => l.Contains("linked") && l.Contains("webaccount")), "the log names the account");
+            }
+
+            using (ClientWebSocket ws = Open(bridge.Port, page)!)
+            {
+                Send(ws, hello.AsSpan(0, 7).ToArray());
+                Thread.Sleep(50);
+                Send(ws, hello.AsSpan(7).ToArray());
+                T.Check(ReadFrame(ws) is { type: Frames.HelloAck }, "a HELLO cut in two arrives whole");
+            }
+
+            using (ClientWebSocket ws = Open(bridge.Port, page)!)
+            {
+                Send(ws, Frame(Frames.Command, Encoding.UTF8.GetBytes("/ra ping")));
+                T.Check(ReadFrame(ws) == null, "a first frame that is not HELLO closes the socket");
+            }
+
+            using (ClientWebSocket ws = Open(bridge.Port, page)!)
+            {
+                ws.SendAsync(Encoding.UTF8.GetBytes("hello"), WebSocketMessageType.Text, true, CancellationToken.None).GetAwaiter().GetResult();
+                T.Check(ReadFrame(ws) == null, "a text message closes the socket");
+            }
+
+            using (ClientWebSocket ws = Open(bridge.Port, page)!)
+            {
+                Send(ws, Frame(Frames.Hello, new byte[100_000]));
+                T.Check(ReadFrame(ws) == null, "a HELLO over 64 KiB closes the socket");
+            }
+        }
+        finally
+        {
+            stopTicks.Cancel();
+            ticker.Join();
+            server.Dispose();
+        }
+
+        static ClientWebSocket? Open(int port, string? origin)
+        {
+            var ws = new ClientWebSocket();
+            if (origin != null) ws.Options.SetRequestHeader("Origin", origin);
+            try { ws.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"), CancellationToken.None).GetAwaiter().GetResult(); return ws; }
+            catch (WebSocketException) { ws.Dispose(); return null; }
+        }
+
+        static void Send(ClientWebSocket ws, byte[] bytes)
+            => ws.SendAsync(bytes, WebSocketMessageType.Binary, true, CancellationToken.None).GetAwaiter().GetResult();
+
+        // One whole frame from the stream of binary messages; null when the socket closes first or nothing comes in 5 s.
+        static (byte type, byte[] body)? ReadFrame(ClientWebSocket ws)
+        {
+            using var timeout = new CancellationTokenSource(5000);
+            var have = new List<byte>();
+            var buf = new byte[64 * 1024];
+            try
+            {
+                while (true)
+                {
+                    if (have.Count >= 4)
+                    {
+                        uint len = BinaryPrimitives.ReadUInt32LittleEndian(have.GetRange(0, 4).ToArray());
+                        if (have.Count >= 4 + len) return (have[4], have.GetRange(5, (int)len - 1).ToArray());
+                    }
+                    WebSocketReceiveResult r = ws.ReceiveAsync(buf, timeout.Token).GetAwaiter().GetResult();
+                    if (r.MessageType == WebSocketMessageType.Close) return null;
+                    have.AddRange(buf.AsSpan(0, r.Count).ToArray());
+                }
+            }
+            catch (Exception ex) when (ex is WebSocketException or OperationCanceledException) { return null; }
+        }
     }
 
     /// <summary>
