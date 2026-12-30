@@ -5,7 +5,8 @@
 //  Monsters button opens it. (The basic Monsters panel was retired
 //  2026-10-01; its rule editing moved here and into Monster Detail.)
 //
-//  Top bar: weapon filter, monster/wcid search, Reset stats (confirmed),
+//  Top bar: weapon filter, search (monster, wcid, weak-to type, weapon), the Weak to
+//  type and Nearby only filters (UI/Data/DamageRowFilter.cs), Reset stats (confirmed),
 //  status. Name rules (folded): every rule but Default, by name (one can
 //  cover many monsters, e.g. Olthoi, or one not met yet): priority,
 //  expression, open, delete; and an add line. Table: a DEFAULT line (default
@@ -144,7 +145,8 @@ internal sealed class DamageFace : IImGuiPanel
     private uint _filterWid;
     private string _filterLabel = "Weapon: All " + PhosphorIcons.CaretDown;
     private readonly byte[] _search = new byte[64];
-    private string _searchText = string.Empty;
+    // Search + Weak to + Nearby only: the row test is DamageRowFilter's; it runs in Rebuild, not per frame.
+    private readonly DamageRowFilter _rowFilter = new();
 
     // Sorting (click a header): column, direction. Default is by name. Nearby first puts the
     // targeted monster, then the ones on this landblock, above the rest (each in sort order).
@@ -283,17 +285,18 @@ internal sealed class DamageFace : IImGuiPanel
             if (!r.IsDefault)
             {
                 if (_filterWid != 0 && r.Wid != _filterWid) continue;
-                if (_searchText.Length > 0
-                    && r.Name.IndexOf(_searchText, StringComparison.OrdinalIgnoreCase) < 0
-                    && !r.Wcid.ToString(CultureInfo.InvariantCulture).Contains(_searchText, StringComparison.Ordinal)
-                    && !Array.Exists(r.Wcids, w => w.ToString(CultureInfo.InvariantCulture).Contains(_searchText, StringComparison.Ordinal)))
+                if (_rowFilter.Active
+                    && !_rowFilter.Matches(new DamageFilterRow(r.Name, r.Wcid, r.Wcids, r.Weak, r.AssignedWeapon, r.BestWeapon, r.Nearby || r.Targeted)))
                     continue;
             }
             _shown.Add(r);
             _text[r] = BuildText(r);
         }
         SortShown();
-        _status = _view.Rows.Count == 0 ? "No kills recorded yet." : $"{_view.Rows.Count} rows · {_view.LearnedWeapons.Count} weapon(s)";
+        bool narrowed = _filterWid != 0 || _rowFilter.Active;
+        _status = _view.Rows.Count == 0 ? "No kills recorded yet."
+            : narrowed ? $"{_shown.Count} of {_view.Rows.Count} rows"
+            : $"{_view.Rows.Count} rows · {_view.LearnedWeapons.Count} weapon(s)";
     }
 
     private void SortShown()
@@ -437,7 +440,7 @@ internal sealed class DamageFace : IImGuiPanel
         }
         x += fw + 6;
 
-        // Search (monster name or wcid).
+        // Search (monster name, wcid, a damage type it is weak to, or its weapon; words all have to match).
         ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(x, p.Y));
         ImGuiNET.ImGui.SetNextItemWidth(160);
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.FrameBg, SearchBg);
@@ -447,8 +450,7 @@ internal sealed class DamageFace : IImGuiPanel
         ImGuiNET.ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(4, (22 - ImGuiNET.ImGui.GetFontSize()) * 0.5f));
         if (ImGuiNET.ImGui.InputText("##dmg_search", _search, (uint)_search.Length))
         {
-            string t = Utf8(_search).Trim();
-            if (t != _searchText) { _searchText = t; Rebuild(); }
+            if (_rowFilter.SetQuery(Utf8(_search))) Rebuild();
         }
         bool searching = ImGuiNET.ImGui.IsItemActive();
         ImGuiNET.ImGui.PopStyleVar(2);
@@ -469,6 +471,8 @@ internal sealed class DamageFace : IImGuiPanel
         ImGuiNET.ImGui.SetItemTooltip("Keep the monster you're fighting (teal) and the ones on this landblock (green) at the top.");
         x += nw + 6;
 
+        x = WeakToChip(x, p.Y);
+        x = NearbyOnlyChip(x, p.Y);
         x = PreferChip(x, p.Y);
 
         if (Button("##reset", ResetLabel, new Vector2(x, p.Y), new Vector2(84, 22), White, ResetBg, ResetBorder))
@@ -481,6 +485,53 @@ internal sealed class DamageFace : IImGuiPanel
         dl.AddText(new Vector2(x + 4, p.Y + (22 - ImGuiNET.ImGui.GetFontSize()) * 0.5f), Dim, _status);
         ImGuiNET.ImGui.SetCursorScreenPos(new Vector2(p.X, p.Y + 22));
         ImGuiNET.ImGui.Dummy(new Vector2(0, 0));
+    }
+
+    // ── Weak to / Nearby only (2026-12-18) ──────────────────────────────
+    // The two filters worth a button: monsters weak to one damage type (what the Weak to column
+    // lists), and only the ones around you. The search box also reads the weak-to types and the
+    // weapons. All three narrow the list in Rebuild (cached with it), none is saved.
+
+    private float WeakToChip(float x, float y)
+    {
+        string weak = _rowFilter.WeakTo;
+        bool on = weak.Length > 0;
+        string label = (on ? "Weak: " + weak : "Weak to") + " " + PhosphorIcons.CaretDown;
+        float w = Math.Max(84, ImGuiNET.ImGui.CalcTextSize(label).X + 16);
+        if (Button("##weakto", label, new Vector2(x, y), new Vector2(w, 22), on ? Gold : White, FilterBg, on ? Gold : EntryBorder))
+        {
+            _pickItems.Clear();
+            _pickItems.Add((0, "Any damage type"));
+            for (int i = 0; i < DamageRowFilter.Elements.Length; i++)
+                _pickItems.Add(((uint)(i + 1), DamageRowFilter.Elements[i]));
+            uint sel = (uint)(Array.IndexOf(DamageRowFilter.Elements, weak) + 1);
+            OpenPicker(new Vector2(x, y + 22), sel, id =>
+            {
+                _rowFilter.WeakTo = id == 0 || id > DamageRowFilter.Elements.Length ? "" : DamageRowFilter.Elements[id - 1];
+                Rebuild();
+            });
+        }
+        SafeImGui.SetItemTooltip(on
+            ? "Only monsters weak to " + weak + " (their Weak to column lists it). Click to pick another type or Any."
+            : "Show only monsters weak to one damage type (Slash, Pierce, Bludgeon, Fire, Cold, Acid, Lightning, Nether).");
+        return x + w + 6;
+    }
+
+    private float NearbyOnlyChip(float x, float y)
+    {
+        var dl = ImGuiNET.ImGui.GetWindowDrawList();
+        bool on = _rowFilter.NearbyOnly;
+        float w = ImGuiNET.ImGui.CalcTextSize("Nearby only").X + 26;
+        Vector2 np = new(x, y);
+        if (Button("##nearbyonly", "", np, new Vector2(w, 22), White, EntryBg, on ? ToggleOn : EntryBorder))
+        {
+            _rowFilter.NearbyOnly = !on;
+            Rebuild();
+        }
+        dl.AddRectFilled(np + new Vector2(5, 6), np + new Vector2(15, 16), on ? ToggleOn : ToggleOff, 2);
+        dl.AddText(np + new Vector2(20, (22 - ImGuiNET.ImGui.GetFontSize()) * 0.5f), White, "Nearby only");
+        SafeImGui.SetItemTooltip("Show only the monster you're fighting and the ones on this landblock.");
+        return x + w + 6;
     }
 
     // ── Preferred damage (2026-10-16) ────────────────────────────────────
@@ -554,7 +605,7 @@ internal sealed class DamageFace : IImGuiPanel
         _filterLabel = "Weapon: " + Trunc(name, 22) + " " + PhosphorIcons.CaretDown;
     }
 
-    private const string SearchHint = PhosphorIcons.MagnifyingGlass + " Search monster / wcid…";
+    private const string SearchHint = PhosphorIcons.MagnifyingGlass + " Search name, wcid, weak…";
     private const string RulesHint = "one rule for many monsters (e.g. Olthoi), or for one you haven't met yet";
     private const string ResetLabel = PhosphorIcons.ArrowCounterClockwise + " Reset stats";
     private const string SortDown = " " + PhosphorIcons.CaretDown, SortUp = " " + PhosphorIcons.CaretUp;
@@ -793,7 +844,7 @@ internal sealed class DamageFace : IImGuiPanel
 
         if (!anyMonster && _view != null && _view.Bound)
         {
-            bool filtering = _filterWid != 0 || _searchText.Length > 0;
+            bool filtering = _filterWid != 0 || _rowFilter.Active;
             bool anyData = _view.Rows.Exists(r => !r.IsDefault);
             ImGuiNET.ImGui.Dummy(new Vector2(0, 4));
             SafeImGui.TextColored(RynthTheme.VecOf(RynthTheme.MuteAlt), anyData && filtering

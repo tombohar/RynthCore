@@ -35,7 +35,7 @@ internal static class HostCimgui
     {
         if (_checked) return;
         _checked = true;
-        IntPtr module = GetModuleHandleW("cimgui.dll");
+        IntPtr module = OperatingSystem.IsWindows() ? GetModuleHandleW("cimgui.dll") : RynthCore.Engine.EntryPoint.ImGuiNativeHandle;
         if (module == IntPtr.Zero)
         {
             Found = "cimgui.dll is not loaded";
@@ -44,6 +44,12 @@ internal static class HostCimgui
         }
         if (!NativeLibrary.TryGetExport(module, "RynthImGui_BuildTag", out IntPtr tagFn))
         {
+            if (!OperatingSystem.IsWindows())
+            {
+                Found = "ImGui.NET's own cimgui";   // RynthCore's build is Windows only
+                HostBridge.Log("HostCimgui: " + Found + "; failed ImGui checks aren't logged.");
+                return;
+            }
             Found = "no build tag (ImGui.NET's own cimgui.dll)";
             HostBridge.Log("HostCimgui: WARNING: cimgui.dll is not RynthCore's build (" + Found + "): a failed ImGui check opens a "
                 + "message box and freezes rynth-host. Reinstall RynthCore, or build it with scripts\\Build-Cimgui.ps1 -Arch x64.");

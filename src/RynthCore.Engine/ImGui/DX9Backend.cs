@@ -128,6 +128,7 @@ internal static unsafe class DX9Backend
 
     // D3DCMPFUNC
     private const uint D3DCMP_LESSEQUAL = 4;
+    private const uint D3DCMP_GREATER   = 5;
     private const uint D3DCMP_ALWAYS    = 8;
 
     // D3DSHADEMODE
@@ -1374,7 +1375,8 @@ internal static unsafe class DX9Backend
         // commit a new one meanwhile; this one stays intact for a tick).
         D3D9.Nav3DRenderer.NavBuffer frame = D3D9.Nav3DRenderer.Ready;
         int triCount = frame.TriCount, lineCount = frame.LineCount, ringCount = frame.RingCount;
-        if (ringCount == 0 && lineCount == 0 && triCount == 0) return;
+        D3D9.NavMesh mesh = frame.Mesh;
+        if (ringCount == 0 && lineCount == 0 && triCount == 0 && mesh.Count == 0) return;
 
         EnsureNavTrig();
 
@@ -1384,7 +1386,7 @@ internal static unsafe class DX9Backend
         uint oldAlphaBlend = 0, oldSrcBlend = 0, oldDestBlend = 0;
         uint oldCull = 0, oldFog = 0, oldScissor = 0, oldFill = 0;
         uint oldBlendOp = 0, oldAlphaTest = 0, oldColorWrite = 0, oldZFunc = 0;
-        uint oldSlopeDepthBias = 0, oldDepthBias = 0;
+        uint oldSlopeDepthBias = 0, oldDepthBias = 0, oldShadeMode = 0;
 
         IntPtr oldTexture = IntPtr.Zero, oldVS = IntPtr.Zero, oldPS = IntPtr.Zero;
         uint oldTss0ColorOp = 0, oldTss0ColorArg1 = 0, oldTss0AlphaOp = 0, oldTss0AlphaArg1 = 0;
@@ -1410,6 +1412,7 @@ internal static unsafe class DX9Backend
         _getRenderState!(pDevice, D3DRS_COLORWRITEENABLE, out oldColorWrite);
         _getRenderState!(pDevice, D3DRS_SLOPESCALEDEPTHBIAS, out oldSlopeDepthBias);
         _getRenderState!(pDevice, D3DRS_DEPTHBIAS, out oldDepthBias);
+        _getRenderState!(pDevice, D3DRS_SHADEMODE, out oldShadeMode);
 
         _getTexture!(pDevice, 0, out oldTexture);
         _getVertexShader!(pDevice, out oldVS);
@@ -1429,6 +1432,7 @@ internal static unsafe class DX9Backend
             _setTexture!(pDevice, 0, IntPtr.Zero);
             _setFVF!(pDevice, D3DFVF_NAV3D);
             _setRenderState!(pDevice, D3DRS_FILLMODE, D3DFILL_SOLID);
+            _setRenderState!(pDevice, D3DRS_SHADEMODE, D3DSHADE_GOURAUD);   // colours shade between corners
             _setRenderState!(pDevice, D3DRS_CULLMODE, D3DCULL_NONE);
             _setRenderState!(pDevice, D3DRS_LIGHTING, 0);
             _setRenderState!(pDevice, D3DRS_ZENABLE, 1);
@@ -1499,6 +1503,9 @@ internal static unsafe class DX9Backend
                     frame.RingRadius[i], frame.RingThick[i], frame.RingHeight[i], frame.RingColor[i]);
             }
 
+            // Last, so light falls on what is under it. The states it changes go back with the rest below.
+            if (mesh.Count > 0) DrawNavMesh(pDevice, mesh, viewMat);
+
             if (_nav3DLogCount == 0)
                 _nav3DLogCount++;
         }
@@ -1532,6 +1539,7 @@ internal static unsafe class DX9Backend
             _setRenderState!(pDevice, D3DRS_COLORWRITEENABLE, oldColorWrite);
             _setRenderState!(pDevice, D3DRS_SLOPESCALEDEPTHBIAS, oldSlopeDepthBias);
             _setRenderState!(pDevice, D3DRS_DEPTHBIAS, oldDepthBias);
+            _setRenderState!(pDevice, D3DRS_SHADEMODE, oldShadeMode);
 
             _setTexture!(pDevice, 0, oldTexture);
             _setVertexShader!(pDevice, oldVS);
@@ -1545,6 +1553,36 @@ internal static unsafe class DX9Backend
             ReleaseComObject(oldTexture);
             ReleaseComObject(oldVS);
             ReleaseComObject(oldPS);
+        }
+    }
+
+    // Enough for any driver's DrawPrimitiveUP; a longer run goes in several calls.
+    private const int NavMeshTrianglesPerDraw = 20000;
+
+    /// <summary>v107 meshes, in the order submitted: each corner is placed with this frame's camera.</summary>
+    private static void DrawNavMesh(IntPtr pDevice, D3D9.NavMesh mesh, in D3DMATRIX view)
+    {
+        ReadOnlySpan<D3D9.NavMeshVertex> from = mesh.Vertices;
+        EnsureNavTriBatch(from.Length);
+        NavVertex* to = (NavVertex*)_navTriBatch;
+        for (int i = 0; i < from.Length; i++)
+        {
+            ref readonly D3D9.NavMeshVertex v = ref from[i];
+            if (v.Right == 0f && v.Up == 0f) { to[i].X = v.X; to[i].Y = v.Y; to[i].Z = v.Z; }
+            else
+                (to[i].X, to[i].Y, to[i].Z) = D3D9.NavMesh.Place(v, view.M11, view.M21, view.M31, view.M12, view.M22, view.M32);
+            to[i].Col = v.Argb;
+        }
+        foreach (D3D9.NavMesh.Batch b in mesh.Batches)
+        {
+            _setRenderState!(pDevice, D3DRS_DESTBLEND, (b.Flags & D3D9.NavMesh.Additive) != 0 ? D3DBLEND_ONE : D3DBLEND_INVSRCALPHA);
+            _setRenderState!(pDevice, D3DRS_ZFUNC, (b.Flags & D3D9.NavMesh.Hidden) != 0 ? D3DCMP_GREATER : D3DCMP_LESSEQUAL);
+            for (int first = b.First, left = b.Count / 3; left > 0;)
+            {
+                int n = Math.Min(left, NavMeshTrianglesPerDraw);
+                _drawPrimUP!(pDevice, D3DPT_TRIANGLELIST, (uint)n, (IntPtr)(to + first), (uint)sizeof(NavVertex));
+                first += n * 3; left -= n;
+            }
         }
     }
 

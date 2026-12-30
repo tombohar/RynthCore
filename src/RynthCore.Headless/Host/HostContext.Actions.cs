@@ -507,6 +507,21 @@ public sealed partial class HostContext
         return true;
     }
 
+    public bool ActRequestFellowshipUpdates()
+    {
+        if (!ActInWorld) return false;
+        Session.RequestFellowshipUpdates();
+        return true;
+    }
+
+    public bool ActSendTellById(uint obj, string? text)
+    {
+        text = text?.Trim();
+        if (!ActInWorld || obj == 0 || string.IsNullOrEmpty(text)) return false;
+        Session.TellById(obj, text);
+        return true;
+    }
+
     // ── selection ───────────────────────────────────────────────────────────
 
     public uint SelectedId => _actSelected;

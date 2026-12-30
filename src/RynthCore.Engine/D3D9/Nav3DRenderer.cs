@@ -20,6 +20,7 @@
 //  player crossed a landblock boundary is dropped (see CommitFrame).
 // ═══════════════════════════════════════════════════════════════════════════
 
+using System;
 using System.Threading;
 using RynthCore.Engine.Compatibility;
 
@@ -70,6 +71,9 @@ internal static class Nav3DRenderer
         public readonly uint[]  TriColor = new uint[MaxTriangles];
         public int TriCount;
 
+        /// <summary>v107 Nav3DAddMesh: drawn after everything above.</summary>
+        public readonly NavMesh Mesh = new();
+
         // The player's landblock at the moment ClearFrame was called for
         // this buffer. All AddX submissions in this tick are in PLAYER-
         // landblock-local coordinates (per RynthAi + RynthVision contract),
@@ -80,7 +84,7 @@ internal static class Nav3DRenderer
         // Zero = "no player pose available; fall back to current".
         public uint SubmissionPlayerLandblock;
 
-        public void Reset() { RingCount = 0; LineCount = 0; TriCount = 0; SubmissionPlayerLandblock = 0; }
+        public void Reset() { RingCount = 0; LineCount = 0; TriCount = 0; Mesh.Reset(); SubmissionPlayerLandblock = 0; }
     }
 
     // Triple buffer:
@@ -214,4 +218,8 @@ internal static class Nav3DRenderer
         => AddLine(x1, y1, z1, x2, y2, z2, thickness, color);
     public static void Nav3DAddTriangleCallback(float x1, float y1, float z1, float x2, float y2, float z2, float x3, float y3, float z3, uint color)
         => AddTriangle(x1, y1, z1, x2, y2, z2, x3, y3, z3, color);
+
+    /// <summary>v107: see PluginContract.Nav3DAddMeshFn.</summary>
+    public static unsafe int Nav3DAddMeshCallback(NavMeshVertex* corners, int count, uint flags)
+        => corners != null && count > 0 && _pending.Mesh.Add(new ReadOnlySpan<NavMeshVertex>(corners, count), flags) ? 1 : 0;
 }

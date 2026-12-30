@@ -129,6 +129,8 @@ internal sealed class RynthNavStatus
     public string TownNetStatus = "";
     // Path markers and "save as nav route" (RynthNav 0.6.6+; HasMarkers / HasSave false on older plugins).
     public bool HasMarkers, MarkersOn, MarkerLabels, MarkerGuide, MarkersShown;
+    /// <summary>The markers' look (Beacon or Classic) and its motion; HasMarkerStyle false on a RynthNav without them.</summary>
+    public bool HasMarkerStyle, MarkerBeacon, MarkerMotion;
     public string MarkerStatus = "";
     // The navmesh drawn in the world (/rnav mesh; RynthNav 0.6.7+ status "mesh"; HasMesh false on older plugins).
     public bool HasMesh, MeshOn, MeshFloor, MeshWalls;
@@ -351,6 +353,9 @@ internal sealed class RynthNavStatus
             s.MarkersOn = Int(mk, "on") != 0;
             s.MarkerLabels = Int(mk, "labels") != 0;
             s.MarkerGuide = Int(mk, "guide") != 0;
+            s.HasMarkerStyle = mk.TryGetProperty("beacon", out _);
+            s.MarkerBeacon = Int(mk, "beacon") != 0;
+            s.MarkerMotion = Int(mk, "motion") != 0;
             s.MarkersShown = Int(mk, "shown") != 0;
             s.MarkerStatus = Str(mk, "status");
         }

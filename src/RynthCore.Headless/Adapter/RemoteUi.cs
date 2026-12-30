@@ -24,7 +24,9 @@ namespace RynthCore.Headless.Adapter;
 internal sealed unsafe class RemoteUi : IDisposable
 {
     public const ulong FontTexture = 1;
-    private const int FrameMs = 33, MaxPendingBytes = 512 * 1024, MaxQueuedEvents = 4096, MaxTextureBytes = 16 * 1024 * 1024;
+    private const int FrameMs = 33, MaxPendingBytes = 512 * 1024, MaxQueuedEvents = 4096;
+    /// <summary>The largest font atlas that goes in one UI_TEXTURE, which has 13 bytes before the pixels.</summary>
+    internal const int MaxFontBytes = Frames.MaxLength - 14;
     /// <summary>The picture of the font atlas: the player's own Windows font if there is one, else ImGui's.</summary>
     private const string PreferredFont = @"C:\Windows\Fonts\segoeui.ttf";
     private const float FontPixels = 16f;
@@ -57,6 +59,8 @@ internal sealed unsafe class RemoteUi : IDisposable
         HostCimgui.Check();   // RynthCore's cimgui (soft asserts, logged), not ImGui.NET's (a message box)
         ImGuiIOPtr io = ImGui.GetIO();
         io.NativePtr->IniFilename = null;
+        // ImGui.NET's own cimgui (Linux) ends the process at a failed check: the ones ImGui recovers from only show a tooltip then.
+        if (!OperatingSystem.IsWindows()) io.ConfigErrorRecoveryEnableAssert = false;
         io.NativePtr->LogFilename = null;
         io.BackendFlags |= ImGuiBackendFlags.RendererHasVtxOffset;
         io.ConfigFlags |= ImGuiConfigFlags.NoMouseCursorChange;
@@ -108,15 +112,21 @@ internal sealed unsafe class RemoteUi : IDisposable
         // holds, and every connect failed ("frame too large") until panel_text_size.txt was edited (2026-12-21). Fewer
         // sizes instead: the panels whose size is left out draw at the nearest one that is baked.
         int wanted = HostDashboard.BakedTextSizes;
-        while (_font.Length + 13 > MaxTextureBytes && HostDashboard.BakedTextSizes > 0)
+        while (_font.Length > MaxFontBytes && HostDashboard.BakedTextSizes > 0)
         {
             HostDashboard.MaxTextSizes = HostDashboard.BakedTextSizes - 1;
             HostDashboard.BuildFonts(io, _scale);
             TakeFontPixels(io);
         }
+        // A sharp display (scale 2.42 in a browser): even the normal size alone is too big. Fewer pixels a letter then.
+        if (_font.Length > MaxFontBytes)
+        {
+            HostDashboard.BuildFonts(io, _scale, MaxFontBytes);
+            TakeFontPixels(io);
+        }
         if (HostDashboard.BakedTextSizes < wanted)
             Console.Error.WriteLine($"rynth-host: {wanted} text sizes made the font atlas too big to send; baked {HostDashboard.BakedTextSizes}, and the other panels use the nearest of those.");
-        if (_font.Length + 13 > MaxTextureBytes)
+        if (_font.Length > MaxFontBytes)
             Console.Error.WriteLine($"rynth-host: the font atlas is {_fontWidth}x{_fontHeight}, more than a client takes in one frame.");
     }
 

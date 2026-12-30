@@ -138,5 +138,24 @@ internal static class PluginContractVersion
     /// <summary>The API version with GetObjectBody and GetCharacterOptions.</summary>
     public const uint ObjectBody = 105;
 
-    public const uint Current = 105;
+    // v106: RequestFellowshipUpdates(): ask the server for the fellowship members' vitals as they change, as AC's Fellowship
+    //       panel does when it opens (Compatibility\FellowshipUpdates.cs). RynthAi's Heal Others worked from old numbers
+    //       with the panel closed (2026-12-28). rynth-host fills it too. The SDK's HasFellowshipUpdates /
+    //       RequestFellowshipUpdates.
+    /// <summary>The API version with RequestFellowshipUpdates.</summary>
+    public const uint FellowshipUpdates = 106;
+
+    // v107: Nav3DAddMesh(): world shapes with a colour at every corner, additive light, parts seen through walls and corners
+    //       that face the camera, in a buffer that grows (D3D9\NavMesh.cs). The older Nav3D calls keep their one colour a
+    //       shape and their fixed buffer. rynth-host leaves it empty. The SDK's HasNav3DMesh / Nav3DAddMesh.
+    /// <summary>The API version with Nav3DAddMesh.</summary>
+    public const uint Nav3DMesh = 107;
+    // v108: SendTellById(): a tell by object id, which an NPC hears (ChatCommandDispatcher.TellById), and
+    //       HoldContainerOpen(): AC's range check doesn't close a chest while it is looted (Compatibility\LootRangeHold.cs).
+    //       rynth-host fills SendTellById; it has no loot window to hold. The SDK's HasSendTellById / SendTellById,
+    //       HasHoldContainerOpen / HoldContainerOpen.
+    /// <summary>The API version with SendTellById and HoldContainerOpen.</summary>
+    public const uint TellById = 108;
+
+    public const uint Current = 108;
 }

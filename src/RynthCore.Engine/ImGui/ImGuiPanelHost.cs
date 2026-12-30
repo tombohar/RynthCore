@@ -1141,7 +1141,16 @@ internal static class ImGuiPanelHost
         // Popped-out windows sit above the game frame, so a docked panel opening under
         // one would be invisible. The new spot is its home now and is saved by the open's
         // Persist, so the panel comes back where it could be seen.
-        if (ClearOfPopOuts(entry.Pos, entry.Size) is Vector2 clear)
+        // Not while the placement after the login may still move the game window (2026-12-02): the
+        // pop-outs are where its launch spot put them until they follow it back, so a panel opening
+        // meanwhile (the Shortcuts and Game Panels bars, 300 px up at every login) keeps its home.
+        if (UI.AcWindowChrome.PlacementPending)
+        {
+            if (ClearOfPopOuts(entry.Pos, entry.Size) is not null)
+                RynthLog.UI($"ImGuiPanelHost: {entry.Title} is under a popped-out window while the game window is still " +
+                            "being placed; left at its spot (the pop-outs move with the game window).");
+        }
+        else if (ClearOfPopOuts(entry.Pos, entry.Size) is Vector2 clear)
         {
             RynthLog.UI($"ImGuiPanelHost: {entry.Title} would open under a popped-out window; " +
                         $"moved from ({entry.Pos.X:0},{entry.Pos.Y:0}) to ({clear.X:0},{clear.Y:0}).");

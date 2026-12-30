@@ -38,6 +38,7 @@ internal static class Program
         XpPerKill();
         CorpseTime();
         ShieldTaken();
+        RowFilter();
         Console.WriteLine($"DamageRowStatsTests: {_checks} checks, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
     }
@@ -210,5 +211,89 @@ internal static class Program
         Check(Row("{\"mstats\":{\"hsf\":-3,\"dsf\":50}}") == null, "negative hits read as 0");
         Eq(Row("{\"mstats\":{\"hsf\":2,\"dsf\":-50}}")!.Line(), "Hits taken: shield 0 avg (front 100%)", "negative damage read as 0");
         Check(Row("{\"mstats\":{\"hsf\":1.5,\"dsf\":50}}") == null, "fractional hits read as 0");
+    }
+    // ── The Damage panel's search and filters (DamageRowFilter) ─────────
+    private static DamageFilterRow R(string name, uint wcid, string weak, string assigned = "", string best = "", bool nearby = false, params uint[] kinds)
+        => new(name, wcid, kinds, weak, assigned, best, nearby);
+
+    private static void RowFilter()
+    {
+        var drudge = R("Drudge Skulker", 1201, "Fire 1.5, Bludgeon 1.0", best: "Frost Wand");
+        var tusker = R("Tusker Guard", 2468, "Slash 1.2", assigned: "Atlatl", nearby: true);
+        var olthoi = R("Olthoi Warrior", 3300, "Cold 1.1, Acid 1.0", kinds: new uint[] { 3300, 3301 });
+        var all = new[] { drudge, tusker, olthoi };
+        static string Names(DamageRowFilter f, DamageFilterRow[] rows)
+            => string.Join("|", rows.Where(r => f.Matches(r)).Select(r => r.Name));
+
+        var f = new DamageRowFilter();
+        Check(!f.Active && Names(f, all) == "Drudge Skulker|Tusker Guard|Olthoi Warrior", "no search, no filter: everything, and not active");
+
+        // Search: name, as before (one phrase, a part of a name, any case).
+        f.SetQuery("drudge skul");
+        Eq(Names(f, all), "Drudge Skulker", "a phrase inside a name");
+        f.SetQuery("  GUARD ");
+        Eq(Names(f, all), "Tusker Guard", "any case, trimmed");
+        Check(f.Query == "GUARD", "the query is kept trimmed");
+        Check(f.SetQuery("guard") && !f.SetQuery(" guard "), "SetQuery says when the trimmed text is the same as before");
+        // Words in any order, all of them.
+        f.SetQuery("skulker drudge");
+        Eq(Names(f, all), "Drudge Skulker", "words in any order");
+        f.SetQuery("drudge guard");
+        Eq(Names(f, all), "", "every word has to match");
+
+        // Search: wcids (the row's and the other kinds of a grouped row), the weak-to text, the weapons.
+        f.SetQuery("2468");
+        Eq(Names(f, all), "Tusker Guard", "a wcid");
+        f.SetQuery("3301");
+        Eq(Names(f, all), "Olthoi Warrior", "the wcid of another kind of a grouped row");
+        f.SetQuery("acid");
+        Eq(Names(f, all), "Olthoi Warrior", "a damage type it is weak to");
+        f.SetQuery("wand");
+        Eq(Names(f, all), "Drudge Skulker", "the weapon learned best for it");
+        f.SetQuery("atlatl");
+        Eq(Names(f, all), "Tusker Guard", "the weapon assigned to it");
+        f.SetQuery("0");
+        Eq(Names(f, all), "Drudge Skulker|Olthoi Warrior", "digits match inside wcids (1201, 3300), not a monster without one");
+        f.SetQuery("");
+        Check(!f.Active, "an emptied search is not active");
+
+        // Weak to: whole listed types only, any place in the list.
+        f.WeakTo = "Fire";
+        Eq(Names(f, all), "Drudge Skulker", "weak to Fire");
+        f.WeakTo = "Bludgeon";
+        Eq(Names(f, all), "Drudge Skulker", "a type listed second counts");
+        f.WeakTo = "Slash";
+        Eq(Names(f, all), "Tusker Guard", "weak to Slash");
+        f.WeakTo = "Lightning";
+        Eq(Names(f, all), "", "a type nobody lists: nothing");
+        Check(DamageRowFilter.IsWeakTo("fire 1.5", "Fire") && !DamageRowFilter.IsWeakTo("Firestorm 2", "Fire")
+            && !DamageRowFilter.IsWeakTo("", "Fire") && !DamageRowFilter.IsWeakTo(null, "Fire") && DamageRowFilter.IsWeakTo("Cold", "cold"),
+            "IsWeakTo: whole type names, any case, no list = no match");
+        Check(DamageRowFilter.IsWeakTo("Acid 1,Cold 1", "Cold") && DamageRowFilter.IsWeakTo("Acid 1.0,  Cold", "Cold"), "IsWeakTo: spacing around the commas");
+        Check(DamageRowFilter.Elements.Length == 8 && DamageRowFilter.Elements.Contains("Nether"), "eight damage types offered");
+
+        // Nearby only, and all three together.
+        f.WeakTo = "";
+        f.NearbyOnly = true;
+        Eq(Names(f, all), "Tusker Guard", "nearby only");
+        f.WeakTo = "Slash";
+        f.SetQuery("tusker");
+        Eq(Names(f, all), "Tusker Guard", "search + weak to + nearby together");
+        f.WeakTo = "Fire";
+        Eq(Names(f, all), "", "...and one of them failing drops the row");
+        f.NearbyOnly = false; f.WeakTo = ""; f.SetQuery("");
+        Check(!f.Active, "all cleared: not active");
+
+        // Cost: the whole list is one pass, nothing per frame. 20 000 rows with a three-word search.
+        var big = new DamageFilterRow[20000];
+        for (int i = 0; i < big.Length; i++)
+            big[i] = R("Monster " + i, (uint)(1000 + i), "Fire 1.0, Cold 0.9", "Weapon " + (i % 50), "Wand " + (i % 7), i % 10 == 0);
+        f.SetQuery("monster 19 fire"); f.WeakTo = "Cold";
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        int hits = 0;
+        for (int i = 0; i < big.Length; i++) if (f.Matches(big[i])) hits++;
+        sw.Stop();
+        Console.WriteLine($"  [info] 20000 rows, 3 words + weak to: {hits} kept in {sw.Elapsed.TotalMilliseconds:0.0} ms");
+        Check(hits > 0 && sw.ElapsedMilliseconds < 500, "20000 rows filter in well under half a second (the face does this once per snapshot, not per frame)");
     }
 }

@@ -15,7 +15,7 @@ internal static unsafe class CoreTests
     {
         Fixture f = Fixture.Shared;
         using var _ = f.Context.Enter();
-        T.Eq(f.Api->Version, 105u, "API version");
+        T.Eq(f.Api->Version, 108u, "API version");
         T.Check(f.Api->GetObjectBodyFn == IntPtr.Zero && f.Api->GetCharacterOptionsFn == IntPtr.Zero, "v105's two: empty here, so the SDK says it has neither");
         T.Check(f.Api->ImGuiContext == IntPtr.Zero && f.Api->GameHwnd == IntPtr.Zero, "no ImGui, no window");
         T.Eq(((delegate* unmanaged[Cdecl]<uint>)f.Api->GetPlayerIdFn)(), 0x50000001u, "GetPlayerId while in the world");

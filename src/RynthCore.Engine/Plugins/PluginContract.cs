@@ -1151,6 +1151,28 @@ internal struct RynthCoreAPI
     /// client has them (Use Fast Missiles is 0x10000 of the second). Up to 0.5 s old. 1 known, 0 not in the world.
     /// Any thread. Requires API v105+.</summary>
     public IntPtr GetCharacterOptionsFn;
+
+    /// <summary>v106: <c>int RequestFellowshipUpdates()</c>: asks the server to send the fellowship (0x02BE) now and each
+    /// member as its vitals change (0x02C0) from now on, as AC's Fellowship panel does when it opens. The panel's closing
+    /// turns it off again, so a caller asks again when the updates stop. 1 sent or queued, 0 not. Any thread.
+    /// Requires API v106+.</summary>
+    public IntPtr RequestFellowshipUpdatesFn;
+
+    /// <summary>v107: <c>int Nav3DAddMesh(const Nav3DVertex* corners, int count, uint flags)</c>: triangles for this tick (three
+    /// corners each: x east, y height, z north, ARGB, then metres along the camera's right and up), colours shaded between the
+    /// corners. Flags: 1 additive (light), 2 drawn only where the world hides it. Meshes draw in the order added, after
+    /// the tick's triangles, lines and rings. 1 taken, 0 not (not whole triangles, an unknown flag, no room).
+    /// Call from OnTick only, like the other Nav3D calls. Requires API v107+.</summary>
+    public IntPtr Nav3DAddMeshFn;
+
+    /// <summary>v108: <c>int SendTellById(uint objectId, const wchar_t* message)</c>: a tell to that object (0x0032), as AC's own
+    /// "Tell to Selected" sends it. An NPC hears it; a tell by name reaches players only. 1 sent or queued, 0 not.
+    /// Any thread. Requires API v108+.</summary>
+    public IntPtr SendTellByIdFn;
+    /// <summary>v108: <c>int HoldContainerOpen(uint containerId, uint milliseconds)</c>: AC's loot window doesn't close that
+    /// container for standing outside its use radius for this long (at most 30000; 0 ends it, and AC checks again).
+    /// Ask again while looting goes on. One container at a time. 1 held, 0 not. Any thread. Requires API v108+.</summary>
+    public IntPtr HoldContainerOpenFn;
 }
 
 /// <summary>v94 WebPanelOpen argument (Pack 4; 48 bytes on x86). Mirrors RynthCore.PluginSdk/WebPanelTypes.cs.</summary>
@@ -2138,6 +2160,14 @@ internal unsafe delegate int GetWieldedItemsCallbackDelegate(uint* ids, uint* lo
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal delegate int CloseContainerCallbackDelegate(uint containerId);
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal delegate int RequestFellowshipUpdatesCallbackDelegate();
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal unsafe delegate int Nav3DAddMeshCallbackDelegate(D3D9.NavMeshVertex* corners, int count, uint flags);
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal delegate int SendTellByIdCallbackDelegate(uint objectId, IntPtr messageUtf16);
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal delegate int HoldContainerOpenCallbackDelegate(uint containerId, uint milliseconds);
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal unsafe delegate int GetScreenModeCallbackDelegate(int* previousMode);

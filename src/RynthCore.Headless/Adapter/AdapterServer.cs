@@ -70,6 +70,8 @@ public sealed class AdapterServer : IDisposable
     private int _nextId;
 
     public int Port { get; }
+    /// <summary>The token clients connect with (the WebBridge fills it in for a page; it is not given to anything else).</summary>
+    public string Token => _token;
     internal IReadOnlyList<AdapterConnection> Connections => _connections;
     /// <summary>The clients connected now (what the host's idle exit counts).</summary>
     public int ClientCount => _connections.Count;
@@ -229,6 +231,7 @@ internal sealed class AdapterConnection : IDisposable
         if (_replaying && _server.NowMs - _replayStarted > _server.Options.ReplayTimeoutMs) ReplayEnd("took too long");
         // Not while a replay builds the world: the plugins hear the login once, when it ends.
         if (!_replaying) _bridge?.Tick();
+        if (!_replaying) Session?.Tick();
         if (!_replaying) StartServerPlugins();
         if (Context?.Draw3DCommit() is { } shapes) Link.Send(Frames.Draw3D, shapes);
         _ui?.Frame(_server.NowMs);
@@ -493,7 +496,7 @@ internal sealed class AdapterConnection : IDisposable
     private IEnumerable<AdapterPlugins.Pick> Running() => _pluginPicks.Where(p => !_server.Options.Switches.IsOff(_account, p.Name));
 
     /// <summary>
-    /// "/rynth [plugins] | off NAME | on NAME": true when the line was the switch's (answered in chat). "on" also
+    /// "/rynth [plugins] | off NAME | on NAME | bar": true when the line was the switch's (answered in chat). "on" also
     /// starts a plugin this host offers that the client didn't ask for, for this account from then on.
     /// </summary>
     private bool SwitchPlugins(string line)
@@ -541,10 +544,18 @@ internal sealed class AdapterConnection : IDisposable
                 : $"[Rynth] {found.Name} is on.", 0);
             return true;
         }
+        if (verb == "bar")
+        {
+            _ui?.Windows?.BringBar();
+            Session?.ShowChat(_ui?.Windows != null
+                ? "[Rynth] the button bar is back at the left edge. Drag its left end to move it."
+                : "[Rynth] this client doesn't show Rynth's windows.", 0);
+            return true;
+        }
         string list = _pluginPicks.Count == 0 ? "none"
             : string.Join(", ", _pluginPicks.Select(p => $"{p.Name} ({(switches.IsOff(_account, p.Name) ? "off" : "on")})"));
         Session?.ShowChat($"[Rynth] plugins: {list}. Also offered here: {OfferedText()}. " +
-            "/rynth off NAME stops one for this account, /rynth on NAME starts one.", 0);
+            "/rynth off NAME stops one for this account, /rynth on NAME starts one. /rynth bar brings the button bar back to the left edge.", 0);
         return true;
     }
 

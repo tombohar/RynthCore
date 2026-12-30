@@ -50,6 +50,8 @@ internal static unsafe partial class HostApi
         api->GiveObjectToFn = (IntPtr)(delegate* unmanaged[Cdecl]<uint, uint, int, int>)&ActGiveObjectTo;
         api->WieldItemFn = (IntPtr)(delegate* unmanaged[Cdecl]<uint, uint, int>)&ActWieldItem;
         api->CloseContainerFn = (IntPtr)(delegate* unmanaged[Cdecl]<uint, int>)&ActCloseContainer;
+        api->RequestFellowshipUpdatesFn = (IntPtr)(delegate* unmanaged[Cdecl]<int>)&ActRequestFellowshipUpdates;
+        api->SendTellByIdFn = (IntPtr)(delegate* unmanaged[Cdecl]<uint, IntPtr, int>)&ActSendTellById;
 
         // selection
         api->SelectItemFn = (IntPtr)(delegate* unmanaged[Cdecl]<uint, int>)&ActSelectItem;
@@ -236,6 +238,14 @@ internal static unsafe partial class HostApi
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static int ActCloseContainer(uint container) => RunAct(c => c.ActCloseContainer(container));
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int ActRequestFellowshipUpdates() => RunAct(c => c.ActRequestFellowshipUpdates());
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int ActSendTellById(uint obj, IntPtr textUtf16)
+    {
+        string? text = textUtf16 == IntPtr.Zero ? null : Marshal.PtrToStringUni(textUtf16);
+        return RunAct(c => c.ActSendTellById(obj, text));
+    }
 
     // ── selection ───────────────────────────────────────────────────────────
 

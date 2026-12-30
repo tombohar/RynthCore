@@ -71,8 +71,14 @@ internal static class RynthCoreShell
     /// the render-thread throttled save vs. the worker-thread external reset.</summary>
     private static readonly object BarCfgLock = new();
 
+    // Kept with engine.json in %APPDATA%\RynthCore. Older builds wrote it to the desktop
+    // (a 2026-12-18 #rynthsuite report); that copy is still read once if the new one is missing.
     private static readonly string BarPositionPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "RynthCore", "RynthCore.bar.cfg");
+
+    private static readonly string OldDesktopBarPositionPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
         "RynthCore.bar.cfg");
 
     private readonly struct ShellMetric
@@ -434,10 +440,11 @@ internal static class RynthCoreShell
     {
         try
         {
-            if (!File.Exists(BarPositionPath))
+            string path = File.Exists(BarPositionPath) ? BarPositionPath : OldDesktopBarPositionPath;
+            if (!File.Exists(path))
                 return new Vector2(12f, 12f);
 
-            string text = File.ReadAllText(BarPositionPath).Trim();
+            string text = File.ReadAllText(path).Trim();
             string[] parts = text.Split(',');
             if (parts.Length == 2 &&
                 float.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float x) &&
@@ -471,6 +478,7 @@ internal static class RynthCoreShell
         {
             lock (BarCfgLock)
             {
+                Directory.CreateDirectory(Path.GetDirectoryName(BarPositionPath)!);
                 AtomicFile.WriteAllText(BarPositionPath,
                     $"{pos.X.ToString(CultureInfo.InvariantCulture)},{pos.Y.ToString(CultureInfo.InvariantCulture)}");
             }

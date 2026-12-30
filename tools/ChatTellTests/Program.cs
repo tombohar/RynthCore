@@ -440,6 +440,14 @@ internal static class Program
         foreach (TalkTarget t in Channels.Append(TalkTarget.Selected))
             Check(!ChatTalkTargets.TryRoute("secret", t, State(0), out _), $"{t} refused");
 
+        Case("a tell to the selected NPC goes by its id: only when it is to that name, with something to say");
+        Check(TellTarget.IsTellTo("Subway, ice", "Subway", out string word) && word == "ice", "Subway, ice");
+        Check(TellTarget.IsTellTo(" subway , all aboard, now ", "Subway", out word) && word == "all aboard, now", "letter case, spaces and a comma in the words");
+        Check(TellTarget.IsTellTo("Oswald, the Quick, hello", "Oswald, the Quick", out word) && word == "hello", "a comma in the name");
+        Check(!TellTarget.IsTellTo("Subway Joe, ice", "Subway", out _) && !TellTarget.IsTellTo("Sub, ice", "Subway", out _), "someone else");
+        Check(!TellTarget.IsTellTo("Subway, ", "Subway", out _) && !TellTarget.IsTellTo("Subway", "Subway", out _) && !TellTarget.IsTellTo(", ice", "", out _), "nothing to say, or nobody selected");
+        Check(TellTarget.IsPlayer(0x50000001) && TellTarget.IsPlayer(0x6FFFFFFF) && !TellTarget.IsPlayer(0x7A9B4001) && !TellTarget.IsPlayer(0x50000000) && !TellTarget.IsPlayer(0x80001234), "players' ids");
+
         Case("chat targets: their commands are the client's, never sent on as server speech");
         foreach (TalkTarget t in Channels)
             Check(ChatTalkTargets.Command(t).Length > 1 && !ServerCommandFallback.TryAsServerCommand(ChatTalkTargets.Command(t) + " hi", out _), $"{t}");

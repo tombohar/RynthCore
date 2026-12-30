@@ -13,6 +13,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <RootNamespace>RynthCore.Headless</RootNamespace>
     <AssemblyName>RynthCore.Headless</AssemblyName>
+    <!-- A build for Linux (-r linux-x64, or made on Linux without a -r). -->
+    <RynthOffWindows Condition="$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('linux')) Or ('$(RuntimeIdentifier)' == '' And !$([MSBuild]::IsOSPlatform('Windows')))">true</RynthOffWindows>
   </PropertyGroup>
 
   <ItemGroup>
@@ -33,7 +35,8 @@
   <ItemGroup>
     <!-- The panels (Adapter/RemoteUi.cs): a plugin's ImGui windows are drawn here and sent to the client as draw data.
          cimgui.dll is only loaded if a client asks for panels. It is ours (RynthCore.HostUi brings it), not the package's. -->
-    <PackageReference Include="ImGui.NET" Version="1.91.6.1" ExcludeAssets="native" />
+    <PackageReference Include="ImGui.NET" Version="1.91.6.1" ExcludeAssets="native" Condition="'$(RynthOffWindows)' != 'true'" />
+    <PackageReference Include="ImGui.NET" Version="1.91.6.1" Condition="'$(RynthOffWindows)' == 'true'" />
   </ItemGroup>
 
   <ItemGroup>

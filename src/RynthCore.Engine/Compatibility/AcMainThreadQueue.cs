@@ -155,6 +155,9 @@ internal static class AcMainThreadQueue
         // v83 RemoveClientObject (2026-10-12): drop a ghost creature from the client
         // (DeleteObjectHooks.RemoveNow re-checks on the main thread).
         RemoveClientObject,
+        // v106 RequestFellowshipUpdates (2026-12-28): CM_Fellowship::Event_UpdateRequest(1), the 0x00A6
+        // game action AC's Fellowship panel sends when it opens (FellowshipUpdates). No payload.
+        FellowshipUpdateRequest,
     }
 
     // Four payload slots cover every routed action (the 4th was added for
@@ -559,6 +562,9 @@ internal static class AcMainThreadQueue
     public static bool EnqueueCloseContainer(uint containerId) =>
         Enqueue(ActionKind.CloseContainer, containerId, 0, 0);
 
+    public static bool EnqueueFellowshipUpdateRequest() =>
+        Enqueue(ActionKind.FellowshipUpdateRequest, 0, 0, 0);
+
     public static bool EnqueueTrade(uint op, uint a, uint b) =>
         Enqueue(ActionKind.Trade, op, a, b);
 
@@ -780,7 +786,12 @@ internal static class AcMainThreadQueue
         bool holding = PlayerLifecycleLog.HoldQueuedWork(gateNow);
 
         DrainChat();
-        if (!holding) DrainChatCommands();   // held: their own 15 s age limit still applies
+        if (!holding)
+        {
+            DrainChatCommands();   // held: their own 15 s age limit still applies
+            ChatCommandDispatcher.DrainTellsById(ChatCommandMaxAgeMs);
+        }
+        try { LootRangeHold.MainThreadTick(); } catch { }
         DrainRequestIds();
         DrainQueryHealth();
         // Vendor buy/sell: a packet send through the client's own SendShopEvent, not a
@@ -959,6 +970,9 @@ internal static class AcMainThreadQueue
                         break;
                     case ActionKind.CloseContainer:
                         ClientHelperHooks.CloseContainer(e.A);
+                        break;
+                    case ActionKind.FellowshipUpdateRequest:
+                        FellowshipUpdates.Request();
                         break;
                     case ActionKind.Trade:
                         PlayerTrade.RunQueued(e.A, e.B, e.C);

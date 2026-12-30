@@ -618,8 +618,8 @@ internal static class Program
             prev = slot;
         }
         // v99's CameraActionFn, v100's two, v102's SetMotionSpeedFn and v103's GetClientDataFolderFn follow the four (see CameraFieldAppended, PlayerPickFieldsAppended, MotionSpeedFieldAppended, ClientDataFolderAppended).
-        Eq(typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).SkipLast(13).Last(), "GetMonsterHealthFn", "engine table: GetMonsterHealthFn precedes the four");
-        Eq(typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).SkipLast(13).Last(), "GetMonsterHealthFn", "SDK table: GetMonsterHealthFn precedes the four");
+        Eq(typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).SkipLast(17).Last(), "GetMonsterHealthFn", "engine table: GetMonsterHealthFn precedes the four");
+        Eq(typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).SkipLast(17).Last(), "GetMonsterHealthFn", "SDK table: GetMonsterHealthFn precedes the four");
     }
 
     // v99: CameraActionFn is appended right after v94's WebPanelGetStateFn, on both sides (v100's two and v102's one follow it).
@@ -629,8 +629,8 @@ internal static class Program
            (int)Marshal.OffsetOf<RynthCore.Engine.Plugins.RynthCoreAPI>("WebPanelGetStateFn") + IntPtr.Size, "engine CameraActionFn right after WebPanelGetStateFn");
         Eq((int)Marshal.OffsetOf<RynthCore.PluginSdk.RynthCoreApiNative>("CameraActionFn"),
            (int)Marshal.OffsetOf<RynthCore.PluginSdk.RynthCoreApiNative>("WebPanelGetStateFn") + IntPtr.Size, "SDK CameraActionFn right after WebPanelGetStateFn");
-        Eq(typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).SkipLast(8).Last(), "CameraActionFn", "engine table: CameraActionFn before v100's two, v102's one and v103's one");
-        Eq(typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).SkipLast(8).Last(), "CameraActionFn", "SDK table: CameraActionFn before v100's two, v102's one and v103's one");
+        Eq(typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).SkipLast(12).Last(), "CameraActionFn", "engine table: CameraActionFn before v100's two, v102's one and v103's one");
+        Eq(typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).SkipLast(12).Last(), "CameraActionFn", "SDK table: CameraActionFn before v100's two, v102's one and v103's one");
     }
 
     // v100: GetPlayerPickFn and GetCreatureAttributesFn are appended right after v99's CameraActionFn and v102's SetMotionSpeedFn follows them.
@@ -654,8 +654,8 @@ internal static class Program
            (int)Marshal.OffsetOf<RynthCore.Engine.Plugins.RynthCoreAPI>("GetCreatureAttributesFn") + IntPtr.Size, "engine SetMotionSpeedFn right after GetCreatureAttributesFn");
         Eq((int)Marshal.OffsetOf<RynthCore.PluginSdk.RynthCoreApiNative>("SetMotionSpeedFn"),
            (int)Marshal.OffsetOf<RynthCore.PluginSdk.RynthCoreApiNative>("GetCreatureAttributesFn") + IntPtr.Size, "SDK SetMotionSpeedFn right after GetCreatureAttributesFn");
-        Eq(typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).SkipLast(5).Last(), "SetMotionSpeedFn", "engine table: SetMotionSpeedFn before v103's one");
-        Eq(typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).SkipLast(5).Last(), "SetMotionSpeedFn", "SDK table: SetMotionSpeedFn before v103's one");
+        Eq(typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).SkipLast(9).Last(), "SetMotionSpeedFn", "engine table: SetMotionSpeedFn before v103's one");
+        Eq(typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).SkipLast(9).Last(), "SetMotionSpeedFn", "SDK table: SetMotionSpeedFn before v103's one");
     }
 
     // v102: SetMotionSpeed is offered from API 102 only, and only when the engine filled the slot.
@@ -689,8 +689,8 @@ internal static class Program
            (int)Marshal.OffsetOf<RynthCore.Engine.Plugins.RynthCoreAPI>("SetMotionSpeedFn") + IntPtr.Size, "engine GetClientDataFolderFn right after SetMotionSpeedFn");
         Eq((int)Marshal.OffsetOf<RynthCore.PluginSdk.RynthCoreApiNative>("GetClientDataFolderFn"),
            (int)Marshal.OffsetOf<RynthCore.PluginSdk.RynthCoreApiNative>("SetMotionSpeedFn") + IntPtr.Size, "SDK GetClientDataFolderFn right after SetMotionSpeedFn");
-        Eq(typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).SkipLast(4).Last(), "GetClientDataFolderFn", "engine table: GetClientDataFolderFn before v104's two and v105's two");
-        Eq(typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).SkipLast(4).Last(), "GetClientDataFolderFn", "SDK table: GetClientDataFolderFn before v104's two and v105's two");
+        Eq(typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).SkipLast(8).Last(), "GetClientDataFolderFn", "engine table: GetClientDataFolderFn before v104 to v108");
+        Eq(typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).SkipLast(8).Last(), "GetClientDataFolderFn", "SDK table: GetClientDataFolderFn before v104 to v108");
         Eq(PluginContractVersion.ClientDataFolder, 103u, "ClientDataFolder is 103");
     }
 
@@ -719,11 +719,11 @@ internal static class Program
     }
 
     // v104's two (empty here; feature/acmaps-host-1223 fills them in rynth-host), then v105's GetObjectBodyFn and
-    // GetCharacterOptionsFn end the table, on both sides; each is offered from API 105 and only when filled.
+    // GetCharacterOptionsFn, then v106's RequestFellowshipUpdatesFn end the table, on both sides; each is offered from its API version and only when filled.
     private static unsafe void ObjectBodyFieldsAppended()
     {
         string prev = "GetClientDataFolderFn";
-        foreach (string slot in new[] { "CreateTextureFn", "ReleaseTextureFn", "GetObjectBodyFn", "GetCharacterOptionsFn" })
+        foreach (string slot in new[] { "CreateTextureFn", "ReleaseTextureFn", "GetObjectBodyFn", "GetCharacterOptionsFn", "RequestFellowshipUpdatesFn", "Nav3DAddMeshFn", "SendTellByIdFn", "HoldContainerOpenFn" })
         {
             Eq((int)Marshal.OffsetOf<RynthCore.Engine.Plugins.RynthCoreAPI>(slot),
                (int)Marshal.OffsetOf<RynthCore.Engine.Plugins.RynthCoreAPI>(prev) + IntPtr.Size, "engine " + slot + " right after " + prev);
@@ -747,8 +747,58 @@ internal static class Program
         Check(!host.TryGetObjectBody(8, out setup, out height, out _) && setup == 0 && height == 0, "an unknown one: nothing");
         Check(host.TryGetCharacterOptions(out uint one, out uint two) && one == 1 && two == 0x10000, "the option words, in order");
         Eq(PluginContractVersion.ObjectBody, 105u, "ObjectBody is 105");
-        Eq(PluginContractVersion.Current, 105u, "API version 105");
+        RynthCoreHost Fellow(uint version, IntPtr ask) => new RynthCoreHost(new RynthCoreApiNative { Version = version, RequestFellowshipUpdatesFn = ask });
+        IntPtr askFn = (IntPtr)(delegate* unmanaged[Cdecl]<int>)&FakeFellowAsk;
+        Check(!Fellow(105, askFn).HasFellowshipUpdates && !Fellow(105, askFn).RequestFellowshipUpdates(), "v105: no RequestFellowshipUpdates, and it isn't called");
+        Check(!Fellow(106, IntPtr.Zero).HasFellowshipUpdates && !Fellow(106, IntPtr.Zero).RequestFellowshipUpdates(), "v106 with an empty slot: none");
+        Check(Fellow(106, askFn).RequestFellowshipUpdates(), "v106: asked");
+        Eq(PluginContractVersion.FellowshipUpdates, 106u, "FellowshipUpdates is 106");
+        // v107's mesh call: offered from 107 and only when filled; the corner is laid out the same on both sides.
+        IntPtr meshFn = (IntPtr)(delegate* unmanaged[Cdecl]<Nav3DVertex*, int, uint, int>)&FakeMesh;
+        RynthCoreHost Mesh(uint version, IntPtr fn) => new RynthCoreHost(new RynthCoreApiNative { Version = version, Nav3DAddMeshFn = fn });
+        var corners = new Nav3DVertex[3];
+        corners[2] = new Nav3DVertex { X = 1, Y = 2, Z = 3, Argb = 4, Right = 5, Up = 6 };
+        Check(!Mesh(106, meshFn).HasNav3DMesh && !Mesh(106, meshFn).Nav3DAddMesh(corners, Nav3DMeshFlags.Additive), "v106: no Nav3DAddMesh, and it isn't called");
+        Check(!Mesh(107, IntPtr.Zero).HasNav3DMesh && !Mesh(107, IntPtr.Zero).Nav3DAddMesh(corners, Nav3DMeshFlags.Additive), "v107 with an empty slot (rynth-host): none");
+        Check(Mesh(107, meshFn).Nav3DAddMesh(corners, Nav3DMeshFlags.Additive | Nav3DMeshFlags.Hidden), "v107: the corners and flags arrive");
+        Check(!Mesh(107, meshFn).Nav3DAddMesh(default, Nav3DMeshFlags.None), "no corners: not called");
+        Eq(Marshal.SizeOf<Nav3DVertex>(), 24, "a corner is 24 bytes");
+        Eq(PluginContractVersion.Nav3DMesh, 107u, "Nav3DMesh is 107");
+
+        // The engine's side: the buffer grows, neighbours with the same flags join, a bad mesh is refused whole.
+        Eq(Marshal.SizeOf<RynthCore.Engine.D3D9.NavMeshVertex>(), 24, "the engine's corner is 24 bytes");
+        var mesh = new RynthCore.Engine.D3D9.NavMesh();
+        var many = new RynthCore.Engine.D3D9.NavMeshVertex[3 * 20000];
+        many[^1].X = 7;
+        Check(mesh.Add(many, 0) && mesh.Add(many, 0) && mesh.Add(many.AsSpan(0, 3), 1) && mesh.Add(many.AsSpan(0, 3), 3), "40,002 triangles taken: no 8,192 limit");
+        Check(mesh.Count == 120006 && mesh.Vertices[59999].X == 7 && mesh.Vertices[119999].X == 7, "all there, in order");
+        Check(mesh.Batches.Count == 3 && mesh.Batches[0].Count == 120000 && mesh.Batches[1].First == 120000 && mesh.Batches[2].Flags == 3, "one draw for neighbours alike");
+        Check(!mesh.Add(many.AsSpan(0, 4), 0) && !mesh.Add(default, 0) && !mesh.Add(many.AsSpan(0, 3), 4) && mesh.Count == 120006, "part of a triangle, none, an unknown flag: refused");
+        mesh.Reset();
+        Check(mesh.Count == 0 && mesh.Batches.Count == 0, "empty for the next tick");
+        var corner = new RynthCore.Engine.D3D9.NavMeshVertex { X = 10, Y = 20, Z = 30, Right = 2, Up = 3 };
+        Check(RynthCore.Engine.D3D9.NavMesh.Place(corner, 0, 0, 1, 0, 1, 0) == (10f, 23f, 32f), "a facing corner goes along the camera's right and up");
+        // v108's two: offered from 108 and only when filled.
+        RynthCoreHost V108(uint version, bool filled) => new RynthCoreHost(new RynthCoreApiNative { Version = version,
+            SendTellByIdFn = filled ? (IntPtr)(delegate* unmanaged[Cdecl]<uint, char*, int>)&FakeTell : IntPtr.Zero,
+            HoldContainerOpenFn = filled ? (IntPtr)(delegate* unmanaged[Cdecl]<uint, uint, int>)&FakeHold : IntPtr.Zero });
+        Check(!V108(107, true).HasSendTellById && !V108(107, true).SendTellById(7, "ice") && !V108(107, true).HoldContainerOpen(7, 500), "v107: neither, and neither is called");
+        Check(!V108(108, false).HasSendTellById && !V108(108, false).HasHoldContainerOpen && !V108(108, false).HoldContainerOpen(7, 500), "v108 with empty slots: neither");
+        Check(V108(108, true).SendTellById(7, "ice") && !V108(108, true).SendTellById(7, " ") && !V108(108, true).SendTellById(0, "ice"), "v108: the id and the words arrive; nothing to say or no one: not called");
+        Check(V108(108, true).HoldContainerOpen(7, 500) && V108(108, true).HoldContainerOpen(7, 0) == false, "v108: the container and the time arrive");
+        Eq(PluginContractVersion.TellById, 108u, "TellById is 108");
+        Eq(PluginContractVersion.Current, 108u, "API version 108");
     }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
+    private static unsafe int FakeMesh(Nav3DVertex* v, int count, uint flags)
+        => count == 3 && flags == 3 && v[2].X == 1 && v[2].Y == 2 && v[2].Z == 3 && v[2].Argb == 4 && v[2].Right == 5 && v[2].Up == 6 ? 1 : 0;
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
+    private static unsafe int FakeTell(uint id, char* text) => id == 7 && new string(text) == "ice" ? 1 : 0;
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
+    private static int FakeHold(uint id, uint ms) => id == 7 && ms == 500 ? 1 : 0;
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
     private static unsafe int FakeBody(uint id, uint* setup, float* height, float* radius)
@@ -759,6 +809,9 @@ internal static class Program
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
     private static unsafe int FakeOptions(uint* one, uint* two) { *one = 1; *two = 0x10000; return 1; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
+    private static int FakeFellowAsk() => 1;
 
     // Every function the engine and a plugin call through the contract is cdecl on both sides (the SDK calls with
     // delegate* unmanaged[Cdecl]). A delegate without the attribute is stdcall on x86: GetClientDataFolder's was, and
@@ -923,10 +976,10 @@ internal static class Program
         Eq(RynthCore.PluginSdk.TrainingEntryFlags.Trainable, RynthCore.Engine.Plugins.TrainingEntryFlags.Trainable, "entry flag bits");
         // The three v79 slots follow v78's, then v80's two and v81's GetMergeStackResultFn (v82-v91 follow:
         // eleven slots to v89, then v90's thirteen, v91's two, v93's one, v94's four, v99's one, v100's two, v102's one, v103's one, v104's two and v105's two).
-        var names = typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).SkipLast(40).TakeLast(6).ToArray();
+        var names = typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).SkipLast(44).TakeLast(6).ToArray();
         Check(names.SequenceEqual(new[] { "GetTrainingInfoFn", "RaiseFn", "TrainSkillFn", "GetContainerOrderFn", "PutItemInContainerFn", "GetMergeStackResultFn" }),
             "v79, v80 then v81 slots last: " + string.Join(",", names));
-        var sdkNames = typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).SkipLast(40).TakeLast(6).ToArray();
+        var sdkNames = typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).SkipLast(44).TakeLast(6).ToArray();
         Check(sdkNames.SequenceEqual(names), "SDK v79, v80 and v81 slots in the same order");
     }
 
@@ -937,10 +990,10 @@ internal static class Program
     {
         var all = typeof(RynthCore.Engine.Plugins.RynthCoreAPI).GetFields().Select(f => f.Name).ToArray();
         var sdkAll = typeof(RynthCore.PluginSdk.RynthCoreApiNative).GetFields().Select(f => f.Name).ToArray();
-        // v104's two and v105's two end the table; the checks after these are on the table before them.
-        string[] v105 = { "CreateTextureFn", "ReleaseTextureFn", "GetObjectBodyFn", "GetCharacterOptionsFn" };
-        Check(all.TakeLast(v105.Length).SequenceEqual(v105), "v104 and v105 slots last: " + string.Join(",", all.TakeLast(v105.Length)));
-        Check(sdkAll.TakeLast(v105.Length).SequenceEqual(v105), "SDK v104 and v105 slots last: " + string.Join(",", sdkAll.TakeLast(v105.Length)));
+        // v104's two, v105's two and v106's one end the table; the checks after these are on the table before them.
+        string[] v105 = { "CreateTextureFn", "ReleaseTextureFn", "GetObjectBodyFn", "GetCharacterOptionsFn", "RequestFellowshipUpdatesFn", "Nav3DAddMeshFn", "SendTellByIdFn", "HoldContainerOpenFn" };
+        Check(all.TakeLast(v105.Length).SequenceEqual(v105), "v104 to v108 slots last: " + string.Join(",", all.TakeLast(v105.Length)));
+        Check(sdkAll.TakeLast(v105.Length).SequenceEqual(v105), "SDK v104 to v108 slots last: " + string.Join(",", sdkAll.TakeLast(v105.Length)));
         all = all.SkipLast(v105.Length).ToArray();
         sdkAll = sdkAll.SkipLast(v105.Length).ToArray();
         // v103: GetClientDataFolderFn comes before them and v102's SetMotionSpeedFn right before it; the checks after these are on the table before them.

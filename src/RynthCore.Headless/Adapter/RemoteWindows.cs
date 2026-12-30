@@ -56,9 +56,15 @@ internal sealed class RemoteWindows
     private readonly Dictionary<string, Shown> _state = new();
     private readonly WindowPlaces _places = new();
     private long _nextManifestMs;
+    private readonly BarPlace _barPlace;
+    private bool _bringBar;
     private bool _barFolded;   // the bar's fold caret, for this run
 
-    public RemoteWindows(PluginHost plugins) => _plugins = plugins;
+    public RemoteWindows(PluginHost plugins)
+    {
+        _plugins = plugins;
+        _barPlace = new BarPlace(_places);
+    }
 
     /// <summary>The titles of the windows plugins offer, open or not (for the checks and the log).</summary>
     public IReadOnlyList<(string Title, bool Open)> Offered =>
@@ -95,6 +101,9 @@ internal sealed class RemoteWindows
     private bool ServerHere(string id) =>
         _servers.TryGetValue(id, out List<string>? worlds) && AdapterPlugins.WorldMatches(_plugins.Context.Session.WorldName, worlds);
 
+    /// <summary>"/rynth bar": the button bar goes back to where it first sat, for a player who can't reach it.</summary>
+    public void BringBar() => _bringBar = true;
+
     /// <summary>One frame: the plugins' manifests now and then, the button bar, and every window that is open.</summary>
     public void Draw(Vector2 display, float scale, long nowMs)
     {
@@ -105,7 +114,7 @@ internal sealed class RemoteWindows
             ReadManifests();
         }
         HandOver();
-        DrawBar(scale);
+        DrawBar(display, scale, nowMs);
         foreach (Hosted h in _windows.ToList())
             if (Listed(h) && _open.Contains(h.Key) && !_asFace.Contains(h.Key))
                 DrawWindow(h, display, scale, nowMs);
@@ -177,7 +186,7 @@ internal sealed class RemoteWindows
     /// one button per window the plugins put on the engine's bar, then the plugins' script windows
     /// (RynthSort, Oracle, ...), each lit while open.
     /// </summary>
-    private void DrawBar(float scale)
+    private void DrawBar(Vector2 display, float scale, long nowMs)
     {
         var buttons = new List<RynthCore.HostUi.HostBar.Button>();
         List<Hosted> bar = _windows.Where(h => Listed(h) && h.Decl.Bar).ToList();
@@ -197,7 +206,11 @@ internal sealed class RemoteWindows
         foreach ((string key, string title, bool on) in RynthCore.HostUi.HostScripts.BarWindows())
             buttons.Add(new("s:" + key, title, "", on));
 
-        string? clicked = RynthCore.HostUi.HostBar.Draw(buttons, scale, ref _barFolded);
+        bool mouseDown = ImGui.IsMouseDown(ImGuiMouseButton.Left);
+        if (_bringBar) _barPlace.Bring(RynthCore.HostUi.HostBar.Start * Math.Max(0.5f, scale));
+        _bringBar = false;
+        string? clicked = RynthCore.HostUi.HostBar.Draw(buttons, scale, ref _barFolded, _barPlace.Next(display, mouseDown, nowMs),
+            (pos, size) => _barPlace.Drawn(pos, size, mouseDown, nowMs));
         if (clicked == null) return;
         string id = clicked[2..];
         switch (clicked[0])

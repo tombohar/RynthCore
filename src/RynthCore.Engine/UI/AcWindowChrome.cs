@@ -93,6 +93,11 @@ internal static class AcWindowChrome
     private static long _lastFitMs;
     private static Rect? _lastFitRect;
     private const long FitBeforeSlackMs = TickIntervalMs + 1500;
+    // What moved the game window in this game-thread job, for the pop-outs' follow line (under Sync).
+    private static string? _moveWhy;
+    // PlacementPending (2026-12-02): when it was first asked in the world (AC's render thread), and how long it may last.
+    private static long _pendingAskedMs;
+    private const long PendingCapMs = 180000;   // the restore watches 60 s; a character name may take 90 s
 
     // ── Frame loop (EndScene): reads + posts only ────────────────────────
 
@@ -189,12 +194,22 @@ internal static class AcWindowChrome
         {
             IntPtr hwnd = ResolveGameHwnd();
             if (hwnd == IntPtr.Zero) return;
+            bool before = ImGuiBackend.ImGuiPopOuts.TryGetGameClientOnScreen(out ScreenRect from);
+            string why;
             lock (Sync)
             {
+                _moveWhy = null;
                 if (!PlacementDone(hwnd))
                     TryRestorePlacement(hwnd);
                 ApplyBorderless(hwnd);
+                why = _moveWhy ?? "the engine moved the game window";
             }
+            // 2026-12-02: the game window moved just now (the placement after the login, a borderless switch). Pop-outs
+            // over it move with it, as at their open: they keep their place on the game picture. Nothing here runs
+            // between the two looks but this job, so the move is the engine's, never the player's drag.
+            if (before && ImGuiBackend.ImGuiPopOuts.TryGetGameClientOnScreen(out ScreenRect to)
+                && (to.Left != from.Left || to.Top != from.Top))
+                ImGuiBackend.ImGuiPopOuts.FollowGameWindowMove(from, to, why);
         }
         catch (Exception ex)
         {
@@ -215,6 +230,7 @@ internal static class AcWindowChrome
                 SetProp(hwnd, StyleProp, new IntPtr(d.NewMarker));
                 // A game at its monitor's size fills the monitor (2026-11-26); a smaller one keeps
                 // its client area where it is (2026-11-21). Decided from the framed window.
+                _moveWhy = "borderless windowed came on";
                 if (StripFill(hwnd) is Rect fill)
                 {
                     SetWindowLong(hwnd, GwlStyle, d.NewStyle);
@@ -229,6 +245,7 @@ internal static class AcWindowChrome
                 }
                 break;
             case ChromeAction.Restore:
+                _moveWhy = "the window borders came back";
                 RemoveProp(hwnd, StyleProp);
                 // The frame grows around the client area; a full screen one would put the caption
                 // above the monitor, so the window is pulled onto the work area.
@@ -243,6 +260,7 @@ internal static class AcWindowChrome
                 if (Environment.TickCount64 >= Interlocked.Read(ref _nextFillMs) && FillNeeded(hwnd, style) is Rect again)
                 {
                     Interlocked.Exchange(ref _nextFillMs, Environment.TickCount64 + StyleRetryMs);
+                    _moveWhy = "the borderless game window was put back on its monitor";
                     FillMonitor(hwnd, again);
                     RynthLog.UI(FormattableString.Invariant(
                         $"AcWindowChrome: borderless full screen put back on the monitor at ({again.Left},{again.Top}) {again.Width}x{again.Height}."));
@@ -375,6 +393,7 @@ internal static class AcWindowChrome
         bool move = d.Action == AcWindowPlacementRule.RestoreAction.Move;
         if (move || d.Resize)
         {
+            _moveWhy = move && saved is not null ? "the game window was put back at its saved spot" : "the game window was fitted to AC's resolution";
             // The size is never the saved one: SWP_NOSIZE, or AC's resolution plus the window's own
             // frame when the client area is not that resolution (the picture would be stretched;
             // a smaller window crops it and leaves the HUD out of reach, R-20261115-160655-1201).
@@ -642,6 +661,34 @@ internal static class AcWindowChrome
     }
 
     private static int ReadMarker(IntPtr hwnd) => unchecked((int)GetProp(hwnd, StyleProp).ToInt64());
+
+    /// <summary>
+    /// True while the placement after the login may still move the game window (TryRestorePlacement has not decided
+    /// for this window yet): pop-outs that opened meanwhile sit where the window's launch spot put them, until they
+    /// follow it (ImGuiPopOuts.FollowGameWindowMove). False once decided (an HWND property: a hot reload keeps it),
+    /// without a game window or a game-thread executor, and PendingCapMs after it was first asked in the world.
+    /// 2026-12-02: ImGuiPanelHost moved the Shortcuts and Game Panels bars out from under the misplaced chat pop-outs
+    /// at every login, and that spot replaced their saved one. AC's render thread.
+    /// </summary>
+    internal static bool PlacementPending
+    {
+        get
+        {
+            try
+            {
+                IntPtr hwnd = ResolveGameHwnd();
+                if (hwnd == IntPtr.Zero || !ImGuiBackend.Win32Backend.CanRunOnGameThread || PlacementDone(hwnd)) return false;
+                if (!InWorld()) return true;   // the placement runs once the character is in the world
+                long now = Environment.TickCount64;
+                if (_pendingAskedMs == 0) _pendingAskedMs = now;
+                return now - _pendingAskedMs <= PendingCapMs;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
 
     private static bool PlacementDone(IntPtr hwnd) => GetProp(hwnd, PlacementDoneProp) != IntPtr.Zero;
 

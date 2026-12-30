@@ -96,6 +96,8 @@ Name: "{group}\Route Editor (beta)"; Filename: "{app}\Tools\RouteEditor\RynthNav
 ; RynthHost (experimental): Rynth for other game clients. --ensure starts one only if none is running;
 ; it stops by itself a few minutes after its last client leaves.
 Name: "{group}\RynthHost for Mattekar"; Filename: "{app}\RynthHost\rynth-host.exe"; Parameters: "--ensure"; WorkingDir: "{app}\RynthHost"; Comment: "Run Rynth for Mattekar and other RynthLink clients"
+; The same host for a web page (DreamWeave Web), which can't start it: this one stays until it is closed.
+Name: "{group}\RynthHost for web clients"; Filename: "{app}\RynthHost\rynth-host.exe"; Parameters: "--ensure --idle-exit 0"; WorkingDir: "{app}\RynthHost"; Comment: "Rynth for DreamWeave Web: leave it open while you play"
 Name: "{group}\Uninstall RynthCore"; Filename: "{uninstallexe}"
 
 ; Optional Desktop shortcut (created only when the desktopicon task is checked)

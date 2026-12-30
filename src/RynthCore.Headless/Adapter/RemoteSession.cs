@@ -66,6 +66,47 @@ public sealed class RemoteSession : GameSession
 
     internal void Disconnected() => SetState(SessionState.Closed);
 
+    // ── a client that remembers another stance ──────────────────────────────
+
+    // DreamWeave Web keeps its own stance over a relog (2026-12-27): after a logout in melee it still said melee while
+    // the server and we had peace, took every "change to melee" as done and sent nothing, and Rynth never fought again.
+    // So a change the server says nothing about is followed by the stance the server last gave: that one differs from
+    // what such a client remembers, so it sends it, and the plugin's next change goes through.
+    private const uint CombatModeKey = 40;
+    private const long StanceAnswerMs = 3_000, StanceRepairGapMs = 10_000;
+    private long _stanceAskedAt = -1, _stanceRepairedAt = -StanceRepairGapMs;
+    private bool _repairingStance;
+
+    /// <summary>The stance the server last gave the player; peace until it says.</summary>
+    private uint ServerStance => World.PlayerObject is { } me && me.TryGetInt(CombatModeKey, out int m) && m > 0 ? (uint)m : 1u;
+
+    /// <summary>Once per pass of the connection, while the character's events are live.</summary>
+    internal void Tick()
+    {
+        if (_stanceAskedAt < 0 || State != SessionState.InWorld) return;
+        long now = NowMs;
+        if (now - _stanceAskedAt < StanceAnswerMs || now - _stanceRepairedAt < StanceRepairGapMs) return;
+        _stanceAskedAt = -1;
+        _stanceRepairedAt = now;
+        _repairingStance = true;
+        try { SetCombatMode(ServerStance); }
+        finally { _repairingStance = false; }
+    }
+
+    private void StanceAsked(ReadOnlySpan<byte> payload)
+    {
+        if (_repairingStance || payload.Length < 4) return;
+        if (BinaryPrimitives.ReadUInt32LittleEndian(payload) == ServerStance) _stanceAskedAt = -1;
+        else if (_stanceAskedAt < 0) _stanceAskedAt = NowMs;   // asked again: the wait is from the first time
+    }
+
+    /// <summary>Any word from the server about the player's stance answers the change, a refusal (peace) too.</summary>
+    private static bool IsStanceUpdate(byte[] m) => m.Length >= 13
+        && BinaryPrimitives.ReadUInt32LittleEndian(m) == PrivateUpdateInt
+        && BinaryPrimitives.ReadUInt32LittleEndian(m.AsSpan(5)) == CombatModeKey;   // after the opcode and a sequence byte
+
+    private const uint PrivateUpdateInt = 0x02CD;
+
     // ── from the client ─────────────────────────────────────────────────────
 
     /// <summary>Handles the frames that concern the session; the host takes Command and Selection.</summary>
@@ -98,6 +139,7 @@ public sealed class RemoteSession : GameSession
         uint id = BinaryPrimitives.ReadUInt32LittleEndian(b);
         int status = b[4];
         if (!_pending.Remove(id, out uint type)) return;   // not tracked, already answered, or too old
+        if (status != 0 && type == ActionType.ChangeCombatMode) _stanceAskedAt = -1;   // the client said no: it knows better
         if (status != 0) RaiseActionFailed(type, status, BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(5)));
     }
 
@@ -106,6 +148,7 @@ public sealed class RemoteSession : GameSession
         if (!ServerMessage.TryFromWire(m, out ServerMessage msg)) return;
         RaiseRawMessage(msg.Opcode, m);
         World.Apply(msg);
+        if (IsStanceUpdate(m)) _stanceAskedAt = -1;
         ReadChat(msg);
         switch (msg.Opcode)
         {
@@ -153,6 +196,7 @@ public sealed class RemoteSession : GameSession
 
     protected override void SendAction(uint type, ReadOnlySpan<byte> payload)
     {
+        if (type == ActionType.ChangeCombatMode) StanceAsked(payload);
         if (_tracked)
         {
             uint id = ++_nextActionId;

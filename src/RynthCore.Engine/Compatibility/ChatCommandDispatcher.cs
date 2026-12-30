@@ -343,6 +343,18 @@ internal static unsafe class ChatCommandDispatcher
             return DispatchRaw("/tell " + args);
         }
 
+        // To the NPC selected in the game: by its id. The server looks a name up among the players only,
+        // so an NPC that answers a word never heard one sent by name.
+        uint selected = SelectedTargetHooks.ReadCurrentSelectedId();
+        if (selected != 0 && !TellTarget.IsPlayer(selected) && EnsureTellById()
+            && ClientObjectHooks.TryGetObjectName(selected, out string selectedName)
+            && TellTarget.IsTellTo(args, selectedName, out string toNpc)
+            && TellById(selected, toNpc))
+        {
+            TellMemory.Shared.NoteTellSent(selectedName);
+            return true;
+        }
+
         string targetName = args.Substring(0, commaIdx).Trim();
         string message = args.Substring(commaIdx + 1).TrimStart();
 
@@ -363,6 +375,56 @@ internal static unsafe class ChatCommandDispatcher
             psMsg.Dispose();
             psTarget.Dispose();
         }
+    }
+
+    // ── A tell to an object by its id (0x0032, CM_Communication::Event_TalkDirect; API v108) ──
+    // bool __cdecl Event_TalkDirect(PStringBase<char>* message, uint id): the call AC's own chat
+    // makes for "Tell to Selected". The six functions with this prologue differ in the id they store
+    // last (C7 00 32), so the pattern runs to there; not found, tells go by name as before.
+    private static readonly byte?[] PatEventTalkDirect = [ 0x83, 0xEC, 0x0C, 0x53, 0x56, 0x57, 0xE8, null, null, null, null, 0x8B, 0x7C, 0x24, 0x1C, 0x89, 0x44, 0x24, 0x14, 0x6A, 0x00, 0x8D, 0x44, 0x24, 0x10, 0x50, 0x8B, 0xCF, 0xC7, 0x44, 0x24, 0x18, null, null, null, null, 0xC7, 0x44, 0x24, 0x14, 0x00, 0x00, 0x00, 0x00, 0xE8, null, null, null, null, 0x6A, 0x00, 0x8D, 0x4C, 0x24, 0x10, 0x51, 0x8D, 0x4C, 0x24, 0x18, 0x8B, 0xF0, 0xE8, null, null, null, null, 0x8D, 0x74, 0x06, 0x08, 0x56, 0xE8, null, null, null, null, 0x83, 0xC4, 0x04, 0x56, 0x8D, 0x54, 0x24, 0x10, 0x52, 0x8D, 0x4C, 0x24, 0x18, 0x89, 0x44, 0x24, 0x14, 0x8B, 0xD8, 0xE8, null, null, null, null, 0x8B, 0x44, 0x24, 0x0C, 0xC7, 0x00, 0x32, 0x00, 0x00, 0x00 ];
+    private static delegate* unmanaged[Cdecl]<LegacyPString*, uint, byte> _eventTalkDirect;
+    private static bool _talkDirectProbed;
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<(uint Id, string Text, long At)> TellsById = new();
+
+    private static bool EnsureTellById()
+    {
+        if (!_talkDirectProbed && AcClientModule.TryReadTextSection(out AcClientTextSection text))
+        {
+            _talkDirectProbed = true;
+            HookResolver.ResolveResult r = HookResolver.Resolve(text, "ChatCmd.Event_TalkDirect", PatEventTalkDirect, 0x006A54A0);
+            if (r.Success && r.Source == HookResolver.ResolveSource.PatternScan)
+                _eventTalkDirect = (delegate* unmanaged[Cdecl]<LegacyPString*, uint, byte>)r.Address;
+        }
+        return _eventTalkDirect != null;
+    }
+
+    /// <summary>
+    /// Tells <paramref name="message"/> to the object <paramref name="id"/> (an NPC hears it, which a tell by
+    /// name can't do). True when sent or queued. Any thread: from another it runs at the next drain.
+    /// </summary>
+    public static bool TellById(uint id, string? message)
+    {
+        message = message?.Trim();
+        if (id == 0 || string.IsNullOrEmpty(message)) return false;
+        if (!MainThreadGuard.IsOnMainThread())
+        {
+            if (TellsById.Count >= 64) return false;
+            TellsById.Enqueue((id, message, Environment.TickCount64));
+            return true;
+        }
+        if (!EnsureTellById()) return false;
+        LogoffOriginProbe.RecordChat("TellById", message);
+        var ps = LegacyPString.Create(message);
+        try { return _eventTalkDirect(&ps, id) != 0; }
+        finally { ps.Dispose(); }
+    }
+
+    /// <summary>AcMainThreadQueue's drain: the tells other threads asked for.</summary>
+    internal static void DrainTellsById(long maxAgeMs)
+    {
+        for (int n = TellsById.Count; n > 0 && TellsById.TryDequeue(out var t); n--)
+            if (Environment.TickCount64 - t.At <= maxAgeMs)
+                try { TellById(t.Id, t.Text); } catch { }
     }
 
     /// <summary>

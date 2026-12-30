@@ -344,6 +344,10 @@ internal static partial class PluginManager
     private static GetClientDataFolderCallbackDelegate? _getClientDataFolderCallback; // v103
     private static GetObjectBodyCallbackDelegate? _getObjectBodyCallback;             // v105
     private static GetCharacterOptionsCallbackDelegate? _getCharacterOptionsCallback; // v105
+    private static RequestFellowshipUpdatesCallbackDelegate? _requestFellowshipUpdatesCallback; // v106
+    private static unsafe Nav3DAddMeshCallbackDelegate? _nav3DAddMeshCallback; // v107
+    private static SendTellByIdCallbackDelegate? _sendTellByIdCallback; // v108
+    private static HoldContainerOpenCallbackDelegate? _holdContainerOpenCallback; // v108
 
     /// <summary>v105 GetObjectBody: 1 with the model id, height and radius, 0 not known. Never throws.</summary>
     private static unsafe int GetObjectBody(uint objectId, uint* setupId, float* height, float* radius)
@@ -3609,6 +3613,14 @@ internal static partial class PluginManager
         _api.GetClientDataFolderFn = Marshal.GetFunctionPointerForDelegate(_getClientDataFolderCallback);
         _api.GetObjectBodyFn = Marshal.GetFunctionPointerForDelegate(_getObjectBodyCallback);
         _api.GetCharacterOptionsFn = Marshal.GetFunctionPointerForDelegate(_getCharacterOptionsCallback);
+        _requestFellowshipUpdatesCallback ??= RequestFellowshipUpdatesAction;
+        _api.RequestFellowshipUpdatesFn = Marshal.GetFunctionPointerForDelegate(_requestFellowshipUpdatesCallback);
+        unsafe { _nav3DAddMeshCallback ??= D3D9.Nav3DRenderer.Nav3DAddMeshCallback; }
+        _api.Nav3DAddMeshFn = Marshal.GetFunctionPointerForDelegate(_nav3DAddMeshCallback);
+        _sendTellByIdCallback ??= SendTellByIdAction;
+        _api.SendTellByIdFn = Marshal.GetFunctionPointerForDelegate(_sendTellByIdCallback);
+        _holdContainerOpenCallback ??= HoldContainerOpenAction;
+        _api.HoldContainerOpenFn = Marshal.GetFunctionPointerForDelegate(_holdContainerOpenCallback);
         RouteApiThroughLoader();
     }
 
@@ -5692,6 +5704,47 @@ internal static partial class PluginManager
         catch (Exception ex)
         {
             NoteCallbackFault("CloseContainerAction", ex);
+            return 0;
+        }
+    }
+
+    /// <summary>v106: ask the server for the fellowship members' vitals (see PluginContract.RequestFellowshipUpdatesFn).</summary>
+    private static int RequestFellowshipUpdatesAction()
+    {
+        try
+        {
+            Compatibility.AcActionTrace.Record("RequestFellowshipUpdates", 0);
+            return ToAbiBool(FellowshipUpdates.Request());
+        }
+        catch (Exception ex)
+        {
+            NoteCallbackFault("RequestFellowshipUpdatesAction", ex);
+            return 0;
+        }
+    }
+
+    /// <summary>v108: a tell by object id (see PluginContract.SendTellByIdFn).</summary>
+    private static int SendTellByIdAction(uint objectId, IntPtr messageUtf16)
+    {
+        try
+        {
+            Compatibility.AcActionTrace.Record("SendTellById", objectId);
+            return ToAbiBool(ChatCommandDispatcher.TellById(objectId, messageUtf16 == IntPtr.Zero ? null : Marshal.PtrToStringUni(messageUtf16)));
+        }
+        catch (Exception ex)
+        {
+            NoteCallbackFault("SendTellByIdAction", ex);
+            return 0;
+        }
+    }
+
+    /// <summary>v108: keep AC's range check off a container being looted (see PluginContract.HoldContainerOpenFn).</summary>
+    private static int HoldContainerOpenAction(uint containerId, uint milliseconds)
+    {
+        try { return ToAbiBool(LootRangeHold.Hold(containerId, milliseconds)); }
+        catch (Exception ex)
+        {
+            NoteCallbackFault("HoldContainerOpenAction", ex);
             return 0;
         }
     }

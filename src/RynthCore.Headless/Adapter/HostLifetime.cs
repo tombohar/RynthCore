@@ -40,10 +40,17 @@ public static class HostInstance
     }
 
     /// <summary>The running host's wake-up signal (it creates it); <see cref="WaitHandle.WaitOne(int)"/> with 0 polls it.</summary>
-    public static EventWaitHandle WakeSignal(string name = WakeName) => new(false, EventResetMode.AutoReset, name);
+    public static EventWaitHandle WakeSignal(string name = WakeName) => Signal(EventResetMode.AutoReset, name);
 
     /// <summary>The running host's stop signal (it creates it).</summary>
-    public static EventWaitHandle StopSignal(string name = StopName) => new(false, EventResetMode.ManualReset, name);
+    public static EventWaitHandle StopSignal(string name = StopName) => Signal(EventResetMode.ManualReset, name);
+
+    /// <summary>
+    /// .NET has named events on Windows only: making one stopped rynth-host at its start on Linux. There a host has signals
+    /// nobody can set: "--ensure" still finds it (the mutex works), but doesn't wake it, and "--stop" can't stop it (Ctrl+C does).
+    /// </summary>
+    private static EventWaitHandle Signal(EventResetMode mode, string name) =>
+        OperatingSystem.IsWindows() ? new(false, mode, name) : new(false, mode);
 
     /// <summary>
     /// Asks the running host to stop and waits up to <paramref name="timeoutMs"/> for it to let go of the session
@@ -52,6 +59,7 @@ public static class HostInstance
     public static StopResult Stop(int timeoutMs = 10_000, string mutexName = MutexName, string stopName = StopName)
     {
         if (!Running(mutexName)) return StopResult.NotRunning;
+        if (!OperatingSystem.IsWindows()) return StopResult.StillRunning;
         if (EventWaitHandle.TryOpenExisting(stopName, out EventWaitHandle? signal))
             using (signal) signal.Set();
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -74,7 +82,7 @@ public static class HostInstance
     /// <summary>Tells the running host a client is coming, so it doesn't stop for idleness meanwhile. False if none listens.</summary>
     public static bool Wake(string name = WakeName)
     {
-        if (!EventWaitHandle.TryOpenExisting(name, out EventWaitHandle? signal)) return false;
+        if (!OperatingSystem.IsWindows() || !EventWaitHandle.TryOpenExisting(name, out EventWaitHandle? signal)) return false;
         using (signal) return signal.Set();
     }
 }

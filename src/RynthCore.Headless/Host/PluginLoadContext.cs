@@ -53,6 +53,7 @@ internal sealed class PluginLoadContext : AssemblyLoadContext
 
     protected override IntPtr LoadUnmanagedDll(string unmanagedDllName)
     {
+        if (!OperatingSystem.IsWindows()) return IntPtr.Zero;   // the .dll beside a plugin is Windows' own: the host's libraries
         string file = unmanagedDllName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? unmanagedDllName : unmanagedDllName + ".dll";
         string? path = Pick(file);
         return path != null ? LoadUnmanagedDllFromPath(path) : IntPtr.Zero;

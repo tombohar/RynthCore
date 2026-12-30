@@ -224,6 +224,13 @@ public struct RynthCoreApiNative
     // v105: an object's model and size, the character's option flags
     public IntPtr GetObjectBodyFn;           // int GetObjectBody(uint id, uint* setupId, float* height, float* radius) -> 1 known, 0 not
     public IntPtr GetCharacterOptionsFn;     // int GetCharacterOptions(uint* options1, uint* options2) -> 1 known, 0 not
+    // v106: the fellowship members' vitals as they change
+    public IntPtr RequestFellowshipUpdatesFn; // int RequestFellowshipUpdates() -> 1 sent or queued, 0 not
+    // v107: world shapes with a colour at every corner
+    public IntPtr Nav3DAddMeshFn;            // int Nav3DAddMesh(const Nav3DVertex* corners, int count, uint flags) -> 1 taken, 0 not
+    // v108: a tell by object id, AC's range check held off a container being looted
+    public IntPtr SendTellByIdFn;            // int SendTellById(uint objectId, const wchar_t* message) -> 1 sent or queued, 0 not
+    public IntPtr HoldContainerOpenFn;       // int HoldContainerOpen(uint containerId, uint milliseconds) -> 1 held, 0 not
 }
 
 /// <summary>

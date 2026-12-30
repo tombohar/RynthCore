@@ -78,6 +78,10 @@ MUTATOR_DELEGATES = {
     "_requestId", "_queryHealth", "_cancelAttack",
     # MovementActionHooks: CM_Movement::Event_AutonomyLevel (0xF752 game-action send)
     "_autonomyLevel",
+    # FellowshipUpdates: CM_Fellowship::Event_UpdateRequest (0x00A6 game-action send; v106 RequestFellowshipUpdates)
+    "_eventFellowshipUpdateRequest",
+    # ChatCommandDispatcher.TellById: CM_Communication::Event_TalkDirect (0x0032; v108 SendTellById)
+    "_eventTalkDirect",
     # CharacterManagementHooks: CPlayerSystem::LogOnCharacter (login state + login send);
     # the auto-login poll threads marshal it through MainThreadTick's request slot
     "_logOnCharacter",

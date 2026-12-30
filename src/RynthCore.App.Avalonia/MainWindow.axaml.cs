@@ -180,7 +180,7 @@ internal partial class MainWindow : Window
         Closed += (_, _) => _headlessWindow?.Close();
         ShowVersion();
         AppendActivity("Avalonia launcher preview ready.");
-        // One-line host/runtime sidecar check (full detail in Desktop RynthCore-Launcher.log).
+        // One-line host/runtime sidecar check (full detail in RynthCore-Launcher.log in RynthCore's Logs folder).
         AppendActivity(LauncherHostDiagnostics.BuildActivitySummaryLine());
         _ = RefreshServerStatusesAsync();
         _updateTimer.Tick += async (_, _) => await CheckForUpdatesAsync();

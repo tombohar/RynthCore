@@ -105,6 +105,8 @@ public abstract class GameSession
     public void Split(uint stack, uint container, int placement, int amount)
         => SendAction(ActionType.StackableSplitToContainer, GameActions.SplitToContainer(stack, container, placement, amount));
     public void StopViewing(uint container) => SendAction(ActionType.NoLongerViewingContents, GameActions.NoLongerViewing(container));
+    /// <summary>The fellowship now, and each member as its vitals change from now on (what AC's Fellowship panel asks for).</summary>
+    public void RequestFellowshipUpdates() => SendAction(ActionType.FellowshipUpdateRequest, GameActions.FellowshipUpdateRequest(true));
     public void RecallLifestone() => SendAction(ActionType.TeleToLifestone, ReadOnlySpan<byte>.Empty);
     public void ConfirmationResponse(uint type, uint context, bool accept)
         => SendAction(ActionType.ConfirmationResponse, GameActions.ConfirmationResponse(type, context, accept));
@@ -119,6 +121,10 @@ public abstract class GameSession
     /// <summary>/tell: game action 0x005D (message, then the target's name).</summary>
     public void Tell(string target, string message)
         => SendAction(0x005D, new WireWriter(16 + message.Length + target.Length).String16L(message).String16L(target).ToArray());
+
+    /// <summary>A tell to an object by its id: game action 0x0032 (message, then the id). An NPC hears it.</summary>
+    public void TellById(uint target, string message)
+        => SendAction(0x0032, new WireWriter(16 + message.Length).String16L(message).U32(target).ToArray());
 
     /// <summary>/emote: game action 0x01DF.</summary>
     public void Emote(string text) => SendAction(0x01DF, new WireWriter(8 + text.Length).String16L(text).ToArray());

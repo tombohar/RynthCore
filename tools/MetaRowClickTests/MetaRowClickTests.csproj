@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The Meta window's rule buttons (up, down, duplicate, delete), clicked with a simulated mouse in the real
+    window code on the engine's own cimgui.dll: press, hold a few frames, release, as a hand does. For
+    R-20261229-210541-19eb ("the up and down arrows in the meta window don't move the rule").
+    x86, like the engine: needs the x86 .NET runtime (C:\Program Files (x86)\dotnet).
+    Run: dotnet run -c Release   (exit 0 = pass, 1 = fail)
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <PlatformTarget>x86</PlatformTarget>
+    <RuntimeIdentifier>win-x86</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <Platforms>x86</Platforms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RootNamespace>MetaRowClickTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\RynthCore.Engine\RynthCore.Engine.csproj" />
+  </ItemGroup>
+
+</Project>

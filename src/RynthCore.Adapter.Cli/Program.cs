@@ -6,6 +6,14 @@
 //                  [--optional-plugin RynthCore.Plugin.RynthSort.dll]...
 //                  [--suite-dir DIR] [--port N] [--discovery FILE] [--ac-folder DIR]
 //                  [--command-prefix /word]... [--plugin-log] [--ensure] [--idle-exit MINUTES]
+//                  [--web-port N] [--web-origin URL]... [--no-web]
+//
+//  A web page (DreamWeave Web) cannot open a TCP socket, so rynth-host also listens for WebSockets on
+//  127.0.0.1:9191 and passes the same frames to itself, filling in the token (Adapter/WebBridge.cs):
+//  --web-port       the WebSocket port; default 9191 (the port the page dials)
+//  --web-origin     a page that may connect, e.g. http://localhost:3000 while developing; the DreamWeave
+//                   sites (play and web-stage) are always allowed
+//  --no-web         no WebSocket port at all
 //
 //  --plugin         a plugin every client gets. With no --plugin or --optional-plugin, the
 //                   plugins installed beside the host (plugins\<Name>\, docs/HOST.md)
@@ -49,6 +57,9 @@ internal static class Program
         bool showPluginLog = false;
         bool ensure = false;
         int idleMinutes = -1;
+        bool noWeb = false;
+        int webPort = WebBridge.DefaultPort;
+        var webOrigins = new List<string>(WebBridge.DefaultOrigins);
 
         if (args.Length == 1 && args[0] == "--stop")
         {
@@ -57,6 +68,7 @@ internal static class Program
             {
                 HostInstance.StopResult.Stopped => "the RynthHost running in this Windows session stopped.",
                 HostInstance.StopResult.NotRunning => "no RynthHost is running in this Windows session.",
+                _ when !OperatingSystem.IsWindows() => "--stop works on Windows only: stop the running RynthHost with Ctrl+C.",
                 _ => "the RynthHost running in this Windows session didn't stop within 10 s.",
             });
             return result switch { HostInstance.StopResult.Stopped => 0, HostInstance.StopResult.NotRunning => 1, _ => 3 };
@@ -67,6 +79,7 @@ internal static class Program
             string a = args[i];
             if (a == "--plugin-log") { showPluginLog = true; continue; }
             if (a == "--ensure") { ensure = true; continue; }
+            if (a == "--no-web") { noWeb = true; continue; }
             if (i + 1 >= args.Length) return Usage($"{a}: a value is missing");
             string v = args[++i];
             switch (a)
@@ -77,6 +90,8 @@ internal static class Program
                 case "--discovery": discovery = Path.GetFullPath(v); break;
                 case "--ac-folder": acFolder = v; break;
                 case "--command-prefix": prefixes.Add(v); break;
+                case "--web-origin": webOrigins.Add(v); break;
+                case "--web-port" when int.TryParse(v, out webPort) && webPort is >= 0 and <= 65535: break;
                 case "--port" when int.TryParse(v, out port) && port is >= 0 and <= 65535: break;
                 case "--idle-exit" when int.TryParse(v, out idleMinutes) && idleMinutes is >= 0 and <= 7 * 24 * 60: break;
                 default: return Usage($"unknown option or bad value: {a} {v}");
@@ -165,6 +180,20 @@ internal static class Program
         if (idleMinutes > 0)
             Write($"stops by itself {idleMinutes} min after the last client leaves ({idleMinutes * 2} min if none comes); --idle-exit 0 keeps it running", console: true);
 
+        WebBridge? web = null;
+        if (!noWeb)
+        {
+            try
+            {
+                web = new WebBridge(webPort, webOrigins, () => (server.Port, server.Token), log: line => Write(line, console: true));
+                Write($"web pages can connect on ws://127.0.0.1:{web.Port} from: {string.Join(", ", webOrigins)}", console: true);
+            }
+            catch (System.Net.Sockets.SocketException ex)
+            {
+                Write($"no web bridge: port {webPort} is not available ({ex.Message}). Is another rynth-host running?", console: true);
+            }
+        }
+
         while (!stop.IsSet)
         {
             server.Wait(15);
@@ -182,13 +211,14 @@ internal static class Program
             }
         }
         Write("stopping", console: true);
+        web?.Dispose();
         return 0;
     }
 
     private static int Usage(string problem)
     {
         Console.Error.WriteLine(problem);
-        Console.Error.WriteLine("usage: rynth-host --plugin FILE.dll [--plugin ...] [--optional-plugin FILE.dll]... [--suite-dir DIR] [--port N] [--discovery FILE] [--ac-folder DIR] [--command-prefix /word]... [--plugin-log] [--ensure] [--idle-exit MINUTES] | rynth-host --stop");
+        Console.Error.WriteLine("usage: rynth-host --plugin FILE.dll [--plugin ...] [--optional-plugin FILE.dll]... [--suite-dir DIR] [--port N] [--discovery FILE] [--ac-folder DIR] [--command-prefix /word]... [--plugin-log] [--ensure] [--idle-exit MINUTES] [--web-port N] [--web-origin URL]... [--no-web] | rynth-host --stop");
         return 2;
     }
 }

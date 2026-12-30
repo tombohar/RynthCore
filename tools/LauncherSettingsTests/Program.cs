@@ -836,6 +836,7 @@ internal static partial class Program
             });
 
             RunDxvkScenarios(root);
+            RunLogFolderScenarios(root);
 
             // A kill while createdump.exe / WerFault.exe writes a client's crash dump cuts the dump
             // short; the launcher's kills wait for the writer, then Grace more, at most MaxHold.

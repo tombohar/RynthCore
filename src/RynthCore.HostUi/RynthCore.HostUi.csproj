@@ -17,6 +17,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <RootNamespace>RynthCore.HostUi</RootNamespace>
     <AssemblyName>RynthCore.HostUi</AssemblyName>
+    <!-- A build for Linux (-r linux-x64, or made on Linux without a -r). -->
+    <RynthOffWindows Condition="$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('linux')) Or ('$(RuntimeIdentifier)' == '' And !$([MSBuild]::IsOSPlatform('Windows')))">true</RynthOffWindows>
     <!-- The engine's files carry the engine's own warning settings; don't fail on ours. -->
     <NoWarn>$(NoWarn);CS1591;CS0169;CS0414;CS0649</NoWarn>
   </PropertyGroup>
@@ -32,8 +34,10 @@
          IM_ASSERT opens a C runtime message box, which hangs rynth-host (nobody sees it). Ours goes beside every
          program that references this one instead: scripts\Build-Cimgui.ps1 -Arch x64, the engine's sources and
          config (soft asserts, logged), RynthImGui_BuildTag checked at the first panel (HostCimgui). -->
-    <PackageReference Include="ImGui.NET" Version="1.91.6.1" ExcludeAssets="native" />
-    <None Include="Native\x64\cimgui.dll" Link="cimgui.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <PackageReference Include="ImGui.NET" Version="1.91.6.1" ExcludeAssets="native" Condition="'$(RynthOffWindows)' != 'true'" />
+    <!-- Off Windows: the package's libcimgui.so; ours is only built for Windows. -->
+    <PackageReference Include="ImGui.NET" Version="1.91.6.1" Condition="'$(RynthOffWindows)' == 'true'" />
+    <None Condition="'$(RynthOffWindows)' != 'true'" Include="Native\x64\cimgui.dll" Link="cimgui.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>
@@ -102,6 +106,7 @@
     <Compile Include="..\RynthCore.Engine\UI\Data\RynthNavData.cs" Link="Engine\RynthNavData.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\RynthSortData.cs" Link="Engine\RynthSortData.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\DamageRowStats.cs" Link="Engine\DamageRowStats.cs" />
+    <Compile Include="..\RynthCore.Engine\UI\Data\DamageRowFilter.cs" Link="Engine\DamageRowFilter.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\ArrowTarget.cs" Link="Engine\ArrowTarget.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\NavData.cs" Link="Engine\NavData.cs" />
     <Compile Include="..\RynthCore.Engine\UI\Data\MetaData.cs" Link="Engine\MetaData.cs" />

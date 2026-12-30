@@ -50,6 +50,7 @@
     <Compile Include="..\..\src\RynthCore.App\AcWindowPlacementRule.cs" Link="App\AcWindowPlacementRule.cs" />
     <Compile Include="..\..\src\RynthCore.App\DxvkPackageService.cs" Link="App\DxvkPackageService.cs" />
     <Compile Include="..\..\src\Shared\RynthInstallPaths.cs" Link="Shared\RynthInstallPaths.cs" />
+    <Compile Include="..\..\src\RynthCore.DesktopLog\DesktopRollingLog.cs" Link="DesktopLog\DesktopRollingLog.cs" />
   </ItemGroup>
 
 </Project>

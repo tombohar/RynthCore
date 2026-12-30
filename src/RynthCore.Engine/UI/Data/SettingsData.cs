@@ -254,6 +254,10 @@ internal sealed class RynthAiSettings
     // Nav3D extras (RynthAi NavOverlay), both off by default: 0 off, 1 numbers, 2 numbers and names.
     public int NavLabelMode { get; set; }
     public bool NavGuideLine { get; set; }
+    // RynthAi NavMarkerRenderer: 0 Beacon, 1 Classic, and Beacon's motion. Nullable like the Nav panel's
+    // switches: a RynthAi that predates them omits them, the rows then stay hidden and a save sends null.
+    public int? NavMarkerStyle { get; set; }
+    public bool? NavMarkerMotion { get; set; }
     // RynthAi NavResumeNearest: macro start, route loads and resuming after a pause that moved
     // the character head for the closest waypoint. On by default; an older plugin ignores it.
     public bool NavResumeNearest { get; set; } = true;
@@ -411,7 +415,7 @@ internal sealed class RynthAiSettings
 
     /// <summary>A private copy for a face to edit (all members are values or strings).</summary>
     // VTank's options page (the Classic dashboard's Main tab): RynthAi stores them with the profile and metas
-    // read them (UseDispelItems, AutoFellowMgmt); CustomPetRange is the pet manager's range. Nullable, like
+    // read them (AutoFellowMgmt); UseDispelItems is the buff manager's, CustomPetRange is the pet manager's range. Nullable, like
     // EnableVaultedDungeons: a RynthAi that predates them (before 2026-10-19) omits them, their rows stay
     // hidden, and a save sends null, which RynthAi leaves alone.
     public bool? UseDispelItems { get; set; }

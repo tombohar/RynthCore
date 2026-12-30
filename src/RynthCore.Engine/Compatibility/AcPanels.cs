@@ -480,6 +480,21 @@ internal static unsafe class AcPanels
         return LootWindowSeen.Shown;
     }
 
+    /// <summary>AC's loot window element (gmExternalContainerUI), or zero while it isn't found. AC's main thread.</summary>
+    internal static IntPtr LootWindowElement()
+    {
+        if (!UiFlowHooks.InWorldOrUnknown || UiFlowHooks.ClientCleanupStarted) return IntPtr.Zero;
+        using var probe = MemoryProbe.BeginWalk();
+        if (!LootCacheValid())
+        {
+            long now = Environment.TickCount64;
+            if (now < _nextLootFindMs) return IntPtr.Zero;
+            _nextLootFindMs = now + 3000;
+            if (!FindLootWindow()) return IntPtr.Zero;
+        }
+        return _lootInner;
+    }
+
     private static bool LootCacheValid()
     {
         if (_lootHost < 0 || _lootEntry == IntPtr.Zero || _lootInner == IntPtr.Zero || !Valid(_lootHost)) return false;

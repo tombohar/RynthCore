@@ -173,6 +173,13 @@ internal static unsafe class ImGuiFonts
         _phosphor = TryReadResource(PhosphorResource, "icons will not draw");
         _narrow = TryReadResource(NarrowResource, "plugin windows' narrow labels use their fallback");
         _narrowBold = TryReadResource(NarrowBoldResource, "plugin windows' narrow labels use their fallback");
+        if (!OperatingSystem.IsWindows())
+        {
+            // rynth-host on Linux has none of Windows' fonts, and the icons are merged into them: every icon was a "?".
+            _segoe ??= _narrow;
+            _segoeBold ??= _narrowBold;
+            _consolas ??= _narrow;
+        }
         _preloaded = true;
     }
 

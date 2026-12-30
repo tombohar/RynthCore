@@ -134,6 +134,8 @@ internal static class PowerbarHooks
         // AC's own panels, opened and closed as AC does (AcPanels, plugin API v90).
         try { AcPanels.Initialize(); }
         catch (Exception ex) { RynthLog.Compat($"PowerbarHooks: AcPanels.Initialize threw {ex.GetType().Name}: {ex.Message}"); }
+        try { LootRangeHold.Initialize(); }
+        catch (Exception ex) { RynthLog.Compat($"PowerbarHooks: LootRangeHold.Initialize threw {ex.GetType().Name}: {ex.Message}"); }
 
         if (_hookInstalled)
             return;

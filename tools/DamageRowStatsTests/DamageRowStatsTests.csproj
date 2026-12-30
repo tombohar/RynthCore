@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\RynthCore.Engine\UI\Data\DamageRowStats.cs" Link="Engine\DamageRowStats.cs" />
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\DamageRowFilter.cs" Link="Engine\DamageRowFilter.cs" />
   </ItemGroup>
 
 </Project>

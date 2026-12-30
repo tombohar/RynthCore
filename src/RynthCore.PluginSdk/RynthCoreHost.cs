@@ -2111,6 +2111,65 @@ public readonly unsafe struct RynthCoreHost
         return true;
     }
 
+    // ── v106: the fellowship members' vitals as they change ──────────────────
+
+    /// <summary>v106: <see cref="RequestFellowshipUpdates"/>. True only on a host at API 106 or newer that fills it.</summary>
+    public bool HasFellowshipUpdates => _api.Version >= 106 && _api.RequestFellowshipUpdatesFn != IntPtr.Zero;
+
+    /// <summary>
+    /// v106: asks the server to send the fellowship now (0x02BE) and each member as its vitals change (0x02C0), as AC's
+    /// Fellowship panel does when it opens. The panel's closing turns it off again: ask again when the updates stop.
+    /// True when sent or queued; false on an older host. Any thread.
+    /// </summary>
+    public bool RequestFellowshipUpdates() =>
+        HasFellowshipUpdates && ((delegate* unmanaged[Cdecl]<int>)_api.RequestFellowshipUpdatesFn)() != 0;
+
+    // ── v107: world shapes with a colour at every corner ─────────────────────
+
+    /// <summary>v107: <see cref="Nav3DAddMesh"/>. True only on a host at API 107 or newer that fills it.</summary>
+    public bool HasNav3DMesh => _api.Version >= 107 && _api.Nav3DAddMeshFn != IntPtr.Zero;
+
+    /// <summary>
+    /// v107: adds triangles (three corners each) to this tick's world shapes. They draw in the order added, after the
+    /// tick's Nav3D triangles, lines and rings, and the buffer grows with them. False when not taken: an older host, a
+    /// count that isn't whole triangles, or a flag it doesn't know. OnTick only.
+    /// </summary>
+    public bool Nav3DAddMesh(ReadOnlySpan<Nav3DVertex> corners, Nav3DMeshFlags flags)
+    {
+        if (!HasNav3DMesh || corners.Length == 0) return false;
+        fixed (Nav3DVertex* p = corners)
+            return ((delegate* unmanaged[Cdecl]<Nav3DVertex*, int, uint, int>)_api.Nav3DAddMeshFn)(p, corners.Length, (uint)flags) != 0;
+    }
+
+    // ── v108: a tell by id; a chest kept open while it is looted ─────────────
+
+    /// <summary>v108: <see cref="SendTellById"/>. True only on a host at API 108 or newer that fills it.</summary>
+    public bool HasSendTellById => _api.Version >= 108 && _api.SendTellByIdFn != IntPtr.Zero;
+
+    /// <summary>
+    /// v108: tells <paramref name="message"/> to the object <paramref name="objectId"/>, as AC's own "Tell to Selected" does.
+    /// An NPC that answers to a word hears it; a tell by name ("/t Name, message") reaches players only.
+    /// True when sent or queued; false on an older host. Any thread.
+    /// </summary>
+    public bool SendTellById(uint objectId, string message)
+    {
+        if (!HasSendTellById || objectId == 0 || string.IsNullOrWhiteSpace(message)) return false;
+        fixed (char* text = message)
+            return ((delegate* unmanaged[Cdecl]<uint, char*, int>)_api.SendTellByIdFn)(objectId, text) != 0;
+    }
+
+    /// <summary>v108: <see cref="HoldContainerOpen"/>. True only on a host at API 108 or newer that fills it.</summary>
+    public bool HasHoldContainerOpen => _api.Version >= 108 && _api.HoldContainerOpenFn != IntPtr.Zero;
+
+    /// <summary>
+    /// v108: for this long (at most 30 s) AC's loot window doesn't close <paramref name="containerId"/> because the character
+    /// stands outside its use radius. 0 ends the hold, and AC's check goes on. Ask again while looting goes on; one
+    /// container at a time. True when held; false on an older host. Any thread.
+    /// </summary>
+    public bool HoldContainerOpen(uint containerId, uint milliseconds) =>
+        HasHoldContainerOpen && containerId != 0
+        && ((delegate* unmanaged[Cdecl]<uint, uint, int>)_api.HoldContainerOpenFn)(containerId, milliseconds) != 0;
+
     // ── v94: a web panel over the game window (number provisional) ───────────
 
     /// <summary>

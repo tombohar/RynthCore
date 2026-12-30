@@ -157,7 +157,9 @@ sent as UI_TEXTURE 1), `RenderSettingsDrawer` (the dashboard's Ranges, Patrol an
 RynthAi's settings through its exports as in the engine), `PanelTextSize` and `PanelScale`. Each plugin window is drawn
 as "the panel being drawn" (`HostDashboard.Panel`), so its text size picks its fonts. Text sizes are rynth-host's own
 (`%LOCALAPPDATA%\RynthCore\rynth-host\panel_text_size.txt`) and draw sizes last for the run only: every size is one
-more font set in the atlas, and the atlas goes to the client in one frame (16 MiB at most; 4096x421 at 100 %). The
+more font set in the atlas, and the atlas goes to the client in one frame (16 MiB at most; 4096x421 at 100 %). An atlas that would be bigger
+(a sharp display, large text sizes) is rasterized with fewer pixels until it fits (`HostDashboard.BuildFonts`): sizes and
+layout don't change, the text is softer. The
 other engine panels the dashboard opens (Lua, the maps, Mini Remote, Report a problem, ...) are
 placeholder windows with the engine's titles, and the `/rc` commands it sends for them (`/rc report`,
 `/rc miniremote ...`) open them (`HostDashboard.EngineCommand`; a plugin window of the same title comes first,
@@ -258,6 +260,29 @@ and "Set current" in the engine's Meta editor face. Lines the engine's panels pr
 
 Not there yet: the other engine panels themselves (chat, RynthNav's panels), saved window places, pop-outs, and the engine's look for more than one client per process (HostUi is
 static: the client that attached last has it).
+
+## Web pages (DreamWeave Web)
+
+A page can't open a TCP socket, so rynth-host also listens for WebSockets on 127.0.0.1:9191 (`Adapter/WebBridge.cs`)
+and passes the same frames to itself, filling in the token. Only listed pages may connect: DreamWeave's `play` and
+`web-stage` sites, plus any `--web-origin URL`. `--web-port N` moves it, `--no-web` turns it off. When the port is taken
+(another host, the Node bridge) the log says so and other clients still work. A page can't start the host either, so
+the Start Menu's "RynthHost for web clients" runs `--ensure --idle-exit 0`, which stays until it is closed.
+
+DreamWeave Web keeps its own stance over a relog: after a logout with a weapon drawn it takes "change to melee" as already
+done and sends nothing. When the server says nothing about a stance change for 3 s, the host asks for the stance the server
+last gave (`RemoteSession.Tick`, at most every 10 s), which puts the page right, and the plugin's next change goes through.
+
+The button bar starts at the left edge, clear of the page's own icons, and stays where the player drags it (`BarPlace`). If
+something of the page covers it, `/rynth bar` brings it back to the left edge.
+
+### On Linux
+
+`dotnet publish src/RynthCore.Adapter.Cli -c Release -r linux-x64 --self-contained true` makes a rynth-host that runs on Linux
+(tried on Ubuntu 26.04, 2026-12-28), with ImGui.NET's own `libcimgui.so`. The panels draw in RynthCore's embedded Barlow font,
+as Windows' fonts aren't there. `--stop` doesn't work there (Ctrl+C does), and `--ensure` finds a running host but doesn't
+restart its idle wait. That library stops the process at a failed ImGui check; the ones ImGui recovers from are switched to a
+tooltip there (`RemoteUi`), the rest are not.
 
 ## The client's data folder (API v103, 2026-12-14)
 

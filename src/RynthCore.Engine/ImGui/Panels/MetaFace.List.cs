@@ -322,7 +322,10 @@ internal sealed partial class MetaFace
         bool filtering = _filter.Length > 0;
         _dragSlots.Clear();
         // While a rule is dragged, nothing else in the list highlights or shows its tools.
-        bool listHot = ImGuiNET.ImGui.IsWindowHovered() && _dragIndex < 0;
+        // AllowWhenBlockedByActiveItem: a pressed row button is the active item, and without the flag the list stops
+        // counting as hovered then. The row's tools went away under the held mouse, so up, down, duplicate and
+        // delete never got their click (R-20261229-210541-19eb; tools\MetaRowClickTests).
+        bool listHot = ImGuiNET.ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) && _dragIndex < 0;
         _listInnerW = w;
         float textW = TextWidth(w);
 
@@ -619,15 +622,15 @@ internal sealed partial class MetaFace
             dl.AddRectFilled(new Vector2(bx - 4, by - 1), new Vector2(p.X + w - 1, by + bs + 1), bg, 3);
             bool canMove = !filtering;
             if (IconButton("##up", PhosphorIcons.ArrowUp, new Vector2(bx, by), new Vector2(bs, bs), Mute, BtnFill, BtnBord, enabled: canMove && gi > 0))
-                changed |= Move(index, -1);
+                changed |= Move(_moveAgain.Target(_data.Rules, index, ImGuiNET.ImGui.GetMousePos()), -1);
             toolHot |= ImGuiNET.ImGui.IsItemHovered();
-            SafeImGui.SetItemTooltip(canMove ? "Move up" : "Clear the filter to move rules");
+            SafeImGui.SetItemTooltip(!canMove ? "Clear the filter to move rules" : gi > 0 ? "Move up" : EdgeTip("first", rule.State));
             bx += bs + gap;
             if (IconButton("##dn", PhosphorIcons.ArrowDown, new Vector2(bx, by), new Vector2(bs, bs), Mute, BtnFill, BtnBord,
                     enabled: canMove && gi < groupCount - 1))
-                changed |= Move(index, +1);
+                changed |= Move(_moveAgain.Target(_data.Rules, index, ImGuiNET.ImGui.GetMousePos()), +1);
             toolHot |= ImGuiNET.ImGui.IsItemHovered();
-            SafeImGui.SetItemTooltip(canMove ? "Move down" : "Clear the filter to move rules");
+            SafeImGui.SetItemTooltip(!canMove ? "Clear the filter to move rules" : gi < groupCount - 1 ? "Move down" : EdgeTip("last", rule.State));
             bx += bs + gap;
             if (IconButton("##dup", PhosphorIcons.Copy, new Vector2(bx, by), new Vector2(bs, bs), Mute, BtnFill, BtnBord))
                 changed |= Duplicate(index, rule);
@@ -972,8 +975,15 @@ internal sealed partial class MetaFace
         if (other < 0) return false;
         SendEdit(new MetaCmd { Op = direction < 0 ? "move_up" : "move_down", Index = index });
         (_data.Rules[index], _data.Rules[other]) = (_data.Rules[other], _data.Rules[index]);
+        _moveAgain.Moved(_data.Rules[other], other, ImGuiNET.ImGui.GetMousePos());
         return true;
     }
+
+    /// <summary>A second click without moving the mouse moves the same rule on (<see cref="MetaMoveAgain"/>).</summary>
+    private readonly MetaMoveAgain _moveAgain = new();
+
+    private static string EdgeTip(string end, string state) =>
+        $"Already the {end} rule of state {state}. Rules move only within their state:\nto put it in another one, click the rule and pick that state.";
 
     private bool Duplicate(int index, MetaRuleDto rule)
     {

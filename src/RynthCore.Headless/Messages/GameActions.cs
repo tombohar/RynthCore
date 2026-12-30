@@ -13,7 +13,7 @@ public static class ActionType
     public const uint MeleeAttack = 0x0008, MissileAttack = 0x000A, Talk = 0x0015, PutItemInContainer = 0x0019,
         GetAndWieldItem = 0x001A, DropItem = 0x001B, UseWithTarget = 0x0035, Use = 0x0036, CastUntargeted = 0x0048,
         CastTargeted = 0x004A, ChangeCombatMode = 0x0053, StackableMerge = 0x0054, StackableSplitToContainer = 0x0055,
-        StackableSplitTo3D = 0x0056, TeleToLifestone = 0x0063, LoginComplete = 0x00A1, IdentifyObject = 0x00C8,
+        StackableSplitTo3D = 0x0056, TeleToLifestone = 0x0063, LoginComplete = 0x00A1, FellowshipUpdateRequest = 0x00A6, IdentifyObject = 0x00C8,
         GiveObjectRequest = 0x00CD, NoLongerViewingContents = 0x0195, StackableSplitToWield = 0x019B,
         QueryHealth = 0x01BF, CancelAttack = 0x01B7, PingRequest = 0x01E9, ConfirmationResponse = 0x0275,
         Salvage = 0x027D,
@@ -68,6 +68,7 @@ internal static class GameActions
         => new WireWriter(16).U32(stack).U32(container).I32(placement).I32(amount).ToArray();
     public static byte[] SplitTo3D(uint stack, int amount) => new WireWriter(8).U32(stack).I32(amount).ToArray();
     public static byte[] NoLongerViewing(uint container) => U32s(container);
+    public static byte[] FellowshipUpdateRequest(bool on) => U32s(on ? 1u : 0u);
     public static byte[] QueryHealth(uint obj) => U32s(obj);
     public static byte[] ConfirmationResponse(uint type, uint context, bool accept)
         => U32s(type, context, accept ? 1u : 0u);

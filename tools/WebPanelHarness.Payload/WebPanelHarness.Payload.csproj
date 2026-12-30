@@ -30,6 +30,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\RynthCore.Engine\D3D9\NavMesh.cs" Link="Engine\NavMesh.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Plugins\PluginContract.cs" Link="Engine\PluginContract.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\WebPanel\WebPanelUrlPolicy.cs" Link="Engine\WebPanelUrlPolicy.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\WebPanel\WebPanelBrowserGate.cs" Link="Engine\WebPanelBrowserGate.cs" />

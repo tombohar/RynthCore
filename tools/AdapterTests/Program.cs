@@ -10,10 +10,13 @@ using System.Globalization;
 using System.Numerics;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using RynthLink;
 using RynthCore.Engine.Net;
+using RynthCore.Engine.ImGuiBackend;
+using RynthCore.HostUi;
 using RynthCore.Headless.Adapter;
 using RynthCore.Headless.Host;
 using RynthCore.Headless.Net;
@@ -46,6 +49,7 @@ internal static class Program
             Run("framing", Framing);
             Run("door", Door);
             Run("the host's lifetime (--ensure, idle exit, plugins beside it)", HostLifetime);
+            Run("web pages (the WebSocket bridge)", WebPages);
             Run("optional plugins", OptionalPlugins);
             Run("the Rynth bar's engine panels", BarEnginePanels);
             Run("lifestone recall as typed", LifestoneRoute);
@@ -54,7 +58,10 @@ internal static class Program
             Run("server plugins by world name, and the switch file", ServerPluginsAndSwitchFile);
             Run("windows snap together (HostSnap)", WindowsSnap);
             Run("windows keep their place (WindowPlaces)", WindowsKeepTheirPlace);
+            Run("the Rynth bar keeps its place (BarPlace)", BarKeepsItsPlace);
+            Run("the Rynth bar, dragged with the mouse", BarDragged);
             Run("the host's Items, Monsters, Skills, Inventory, Item Count, Item Tool and Spell Bar windows", HostWindows);
+            Run("the panels' fonts", PanelFonts);
             if (File.Exists(CapturePath))
             {
                 Run("a client's character", ClientsCharacter);
@@ -62,6 +69,7 @@ internal static class Program
                 Run("late attach", LateAttach);
                 Run("a replay that never ends", ReplayThatNeverEnds);
                 Run("action results", ActionResults);
+                Run("a client that remembers another stance", StaleStance);
                 Run("rynth-host's cimgui: a failed ImGui check is logged, not a message box", FailedImGuiCheck);
                 Run("a client's fonts don't outlive it (a new context at the same address)", FontsDontOutliveTheirContext);
                 Run("panels", Panels);
@@ -194,31 +202,40 @@ internal static class Program
         using (Mutex? again = HostInstance.TryClaim(name))
             T.Check(again != null, "once the first is gone, the next one can");
 
-        // --ensure wakes a running host.
-        string wakeName = $@"Local\RynthCore.RynthHost.Wake.Test.{Guid.NewGuid():N}";
-        T.Check(!HostInstance.Wake(wakeName), "no host listening: nothing to wake");
-        using (EventWaitHandle signal = HostInstance.WakeSignal(wakeName))
+        if (!OperatingSystem.IsWindows())
         {
-            T.Check(HostInstance.Wake(wakeName), "a running host is woken");
-            T.Check(signal.WaitOne(0), "and sees it on its next pass");
-            T.Check(!signal.WaitOne(0), "once");
+            // .NET has no named events there: rynth-host threw at its start on Linux (2026-12-28).
+            using EventWaitHandle wake = HostInstance.WakeSignal(name), stop = HostInstance.StopSignal(name);
+            T.Check(!wake.WaitOne(0) && !stop.WaitOne(0) && !HostInstance.Wake(name), "off Windows a host starts with signals nobody sets");
         }
+        else
+        {
+            // --ensure wakes a running host.
+            string wakeName = $@"Local\RynthCore.RynthHost.Wake.Test.{Guid.NewGuid():N}";
+            T.Check(!HostInstance.Wake(wakeName), "no host listening: nothing to wake");
+            using (EventWaitHandle signal = HostInstance.WakeSignal(wakeName))
+            {
+                T.Check(HostInstance.Wake(wakeName), "a running host is woken");
+                T.Check(signal.WaitOne(0), "and sees it on its next pass");
+                T.Check(!signal.WaitOne(0), "once");
+            }
 
-        // --stop (Setup, before it replaces or removes the host's files).
-        string stopMark = $@"Local\RynthCore.RynthHost.Test.{Guid.NewGuid():N}";
-        string stopName = $@"Local\RynthCore.RynthHost.Stop.Test.{Guid.NewGuid():N}";
-        T.Eq(HostInstance.Stop(1_000, stopMark, stopName), HostInstance.StopResult.NotRunning, "--stop with no host: none was running");
-        Mutex? held = HostInstance.TryClaim(stopMark);
-        using (EventWaitHandle asked = HostInstance.StopSignal(stopName))
-        {
-            var hostThread = new Thread(() => { if (asked.WaitOne(5_000)) held?.Dispose(); });
-            hostThread.Start();
-            T.Eq(HostInstance.Stop(5_000, stopMark, stopName), HostInstance.StopResult.Stopped, "--stop: the host hears it and lets go of the session");
-            hostThread.Join();
+            // --stop (Setup, before it replaces or removes the host's files).
+            string stopMark = $@"Local\RynthCore.RynthHost.Test.{Guid.NewGuid():N}";
+            string stopName = $@"Local\RynthCore.RynthHost.Stop.Test.{Guid.NewGuid():N}";
+            T.Eq(HostInstance.Stop(1_000, stopMark, stopName), HostInstance.StopResult.NotRunning, "--stop with no host: none was running");
+            Mutex? held = HostInstance.TryClaim(stopMark);
+            using (EventWaitHandle asked = HostInstance.StopSignal(stopName))
+            {
+                var hostThread = new Thread(() => { if (asked.WaitOne(5_000)) held?.Dispose(); });
+                hostThread.Start();
+                T.Eq(HostInstance.Stop(5_000, stopMark, stopName), HostInstance.StopResult.Stopped, "--stop: the host hears it and lets go of the session");
+                hostThread.Join();
+            }
+            T.Check(!HostInstance.Running(stopMark), "and no host is running after");
+            using (Mutex? deaf = HostInstance.TryClaim(stopMark))
+                T.Eq(HostInstance.Stop(300, stopMark, stopName), HostInstance.StopResult.StillRunning, "a host that doesn't listen (an older build): still running");
         }
-        T.Check(!HostInstance.Running(stopMark), "and no host is running after");
-        using (Mutex? deaf = HostInstance.TryClaim(stopMark))
-            T.Eq(HostInstance.Stop(300, stopMark, stopName), HostInstance.StopResult.StillRunning, "a host that doesn't listen (an older build): still running");
 
         // The idle exit: 5 minutes after the last client, 10 with none at all.
         var idle = IdleExit.Minutes(5, 0);
@@ -275,6 +292,112 @@ internal static class Program
         T.Eq(string.Join(" ", got?.Plugins.Select(AdapterPlugins.Name) ?? []), "RynthNav RynthAi", "RynthNav and RynthAi for every client, in that order");
         T.Eq(string.Join(" ", got?.Optional.Select(AdapterPlugins.Name) ?? []), "RynthSort RynthVision", "the rest for clients that ask; a folder with no plugin is skipped");
         T.Eq(HostPlugins.Beside(root)?.Folder, plugins, "and the plugins folder inside the host's folder (the installer's layout)");
+    }
+
+    /// <summary>
+    /// A web page reaches the host through WebBridge: the right page gets in with an empty token, any other page,
+    /// and a connection with no Origin, is refused before a frame is read, the token never reaches the page, and
+    /// a HELLO cut in two arrives whole.
+    /// </summary>
+    private static void WebPages()
+    {
+        const string page = "https://page.example";
+        var log = new List<string>();
+        var bridgeLog = new List<string>();
+        var server = NewServer(log);
+        using var stopTicks = new CancellationTokenSource();
+        var ticker = new Thread(() => { while (!stopTicks.IsCancellationRequested) { lock (server) server.Tick(); Thread.Sleep(2); } }) { IsBackground = true };
+        ticker.Start();
+        using var bridge = new WebBridge(0, new[] { page }, () => (server.Port, server.Token), log: bridgeLog.Add);
+        byte[] hello = Frame(Frames.Hello, Encoding.UTF8.GetBytes(
+            $"{{\"protocol\":{Frames.Protocol},\"token\":\"\",\"client\":\"web test\",\"account\":\"webaccount\",\"capabilities\":[\"move\"]}}"));
+        try
+        {
+            T.Check(Open(bridge.Port, "https://evil.example") == null, "a page that is not on the list is refused");
+            T.Check(bridgeLog.Any(l => l.Contains("evil.example")), "and the log says which page");
+            T.Check(Open(bridge.Port, null) == null, "a connection with no Origin is refused");
+            T.Check(Open(bridge.Port, page + "/") != null, "the listed page gets in (a trailing slash does not matter)");
+
+            using (ClientWebSocket ws = Open(bridge.Port, page)!)
+            {
+                Send(ws, hello);
+                (byte type, byte[] body)? ack = ReadFrame(ws);
+                T.Check(ack is { type: Frames.HelloAck }, "an empty token is filled in: the host answers with its HELLO_ACK");
+                string ackText = ack == null ? "" : Encoding.UTF8.GetString(ack.Value.body);
+                T.Check(ackText.Contains("commandPrefixes") && !ackText.Contains(server.Token), "and the token is not in what the page gets back");
+                Send(ws, Frame(Frames.Command, Encoding.UTF8.GetBytes("/ra ping")));
+                (byte type, byte[] body)? printed = ReadFrame(ws);
+                T.Check(printed is { type: Frames.Print } && Encoding.UTF8.GetString(printed.Value.body).Contains("not in the world"),
+                    "a command typed on the page is answered by the plugins");
+                T.Check(bridgeLog.Any(l => l.Contains("linked") && l.Contains("webaccount")), "the log names the account");
+            }
+
+            using (ClientWebSocket ws = Open(bridge.Port, page)!)
+            {
+                Send(ws, hello.AsSpan(0, 7).ToArray());
+                Thread.Sleep(50);
+                Send(ws, hello.AsSpan(7).ToArray());
+                T.Check(ReadFrame(ws) is { type: Frames.HelloAck }, "a HELLO cut in two arrives whole");
+            }
+
+            using (ClientWebSocket ws = Open(bridge.Port, page)!)
+            {
+                Send(ws, Frame(Frames.Command, Encoding.UTF8.GetBytes("/ra ping")));
+                T.Check(ReadFrame(ws) == null, "a first frame that is not HELLO closes the socket");
+            }
+
+            using (ClientWebSocket ws = Open(bridge.Port, page)!)
+            {
+                ws.SendAsync(Encoding.UTF8.GetBytes("hello"), WebSocketMessageType.Text, true, CancellationToken.None).GetAwaiter().GetResult();
+                T.Check(ReadFrame(ws) == null, "a text message closes the socket");
+            }
+
+            using (ClientWebSocket ws = Open(bridge.Port, page)!)
+            {
+                Send(ws, Frame(Frames.Hello, new byte[100_000]));
+                T.Check(ReadFrame(ws) == null, "a HELLO over 64 KiB closes the socket");
+            }
+        }
+        finally
+        {
+            stopTicks.Cancel();
+            ticker.Join();
+            server.Dispose();
+        }
+
+        static ClientWebSocket? Open(int port, string? origin)
+        {
+            var ws = new ClientWebSocket();
+            if (origin != null) ws.Options.SetRequestHeader("Origin", origin);
+            try { ws.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"), CancellationToken.None).GetAwaiter().GetResult(); return ws; }
+            catch (WebSocketException) { ws.Dispose(); return null; }
+        }
+
+        static void Send(ClientWebSocket ws, byte[] bytes)
+            => ws.SendAsync(bytes, WebSocketMessageType.Binary, true, CancellationToken.None).GetAwaiter().GetResult();
+
+        // One whole frame from the stream of binary messages; null when the socket closes first or nothing comes in 5 s.
+        static (byte type, byte[] body)? ReadFrame(ClientWebSocket ws)
+        {
+            using var timeout = new CancellationTokenSource(5000);
+            var have = new List<byte>();
+            var buf = new byte[64 * 1024];
+            try
+            {
+                while (true)
+                {
+                    if (have.Count >= 4)
+                    {
+                        uint len = BinaryPrimitives.ReadUInt32LittleEndian(have.GetRange(0, 4).ToArray());
+                        if (have.Count >= 4 + len) return (have[4], have.GetRange(5, (int)len - 1).ToArray());
+                    }
+                    WebSocketReceiveResult r = ws.ReceiveAsync(buf, timeout.Token).GetAwaiter().GetResult();
+                    if (r.MessageType == WebSocketMessageType.Close) return null;
+                    have.AddRange(buf.AsSpan(0, r.Count).ToArray());
+                }
+            }
+            catch (Exception ex) when (ex is WebSocketException or OperationCanceledException) { return null; }
+        }
     }
 
     /// <summary>
@@ -585,6 +708,116 @@ internal static class Program
         File.Delete(WindowPlaces.PlacesFile);
     }
 
+    /// <summary>DreamWeave Web's own icons cover the bar's first spot (Awful, 2026-12-28): it stays where the player drags it.</summary>
+    private static void BarKeepsItsPlace()
+    {
+        Vector2 big = new(1920, 1080), small = new(640, 480), two = new(100, 30), all = new(400, 30), folded = new(40, 30);
+        long now = 10_000;
+        Vector2 pos = default;
+        (WindowPlaces Places, BarPlace Bar) Start() { var p = new WindowPlaces(); pos = new(12, 12); return (p, new BarPlace(p)); }
+        void Frames((WindowPlaces Places, BarPlace Bar) c, Vector2 screen, Vector2 size, int n = 80, Vector2? drag = null)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                now += 50;
+                c.Places.BeginFrame(screen);
+                if (c.Bar.Next(screen, drag != null, now) is { } at) pos = at;
+                if (drag is { } d) pos = d;
+                c.Bar.Drawn(pos, size, drag != null, now);
+                c.Places.SaveIfDue(now);
+            }
+        }
+
+        File.Delete(WindowPlaces.PlacesFile);
+        var first = Start();
+        Frames(first, big, two);
+        T.Eq(pos, new Vector2(12, 12), "until it is dragged it sits where it first drew");
+        T.Check(!File.Exists(WindowPlaces.PlacesFile), "which isn't saved: nobody chose it");
+        Frames(first, big, all);
+        Frames(first, big, all, 1, new(1500, 200));
+        Frames(first, big, all);
+        T.Eq(pos, new Vector2(1500, 200), "it stays where it is dragged");
+        Frames(first, big, folded);
+        Frames(first, big, all);
+        T.Eq(pos, new Vector2(1500, 200), "folding doesn't move it");
+
+        for (int i = 0; i < 3; i++)
+        {
+            var next = Start();
+            Frames(next, big, two);   // few plugins at first
+            Frames(next, big, all);
+            T.Eq(pos, new Vector2(1500, 200), "at the next start it is there again, and stays as plugins load");
+        }
+
+        var shrunk = Start();
+        Frames(shrunk, big, all);
+        Frames(shrunk, small, all);
+        T.Check(pos.X >= 0 && pos.X + all.X <= small.X, $"on a small screen all of it shows ({pos})");
+        Frames(shrunk, big, all);
+        T.Eq(pos, new Vector2(1500, 200), "and it is back when the screen grows");
+
+        // A plugin more than last time: pushed back on the screen, and not a little further left at every start.
+        var wider = Start();
+        Frames(wider, big, new(500, 30));
+        T.Eq(pos, new Vector2(1420, 200), "a wider bar is pushed back on the screen");
+        var after = Start();
+        Frames(after, big, all);
+        T.Eq(pos, new Vector2(1500, 200), "which doesn't change its place");
+        after.Bar.Bring(new(12, 320));
+        Frames(after, big, all);
+        T.Eq(pos, new Vector2(12, 320), "/rynth bar brings it back");
+        var brought = Start();
+        Frames(brought, big, all);
+        T.Eq(pos, new Vector2(12, 320), "for good");
+        File.Delete(WindowPlaces.PlacesFile);
+    }
+
+    /// <summary>The same with a client's mouse: dragged by its grip, and still there for the next client of the next host.</summary>
+    private static void BarDragged()
+    {
+        File.Delete(WindowPlaces.PlacesFile);
+        for (int start = 0; start < 2; start++)
+        {
+            (List<byte[]> messages, ClientSession source) = Replay();
+            var client = new Recorder();
+            var server = NewServer(new List<string>());
+            using LinkClient link = Connect(client, "ui");
+            void Tick() { server.Tick(); link.Poll(); }
+            void For(int ms) { var c = Stopwatch.StartNew(); while (c.ElapsedMilliseconds < ms) { Tick(); Thread.Sleep(1); } }
+            bool Over(float x, float y) { link.UiMouseMove(x, y); For(250); return client.LastFrame is { WantMouse: true }; }
+            try
+            {
+                T.Check(Until(() => link.Ready, Tick), "connected");
+                LogIn(server, link, messages, source, Tick);
+                link.UiView(1200, 800, 1f, true);
+                T.Check(Until(() => client.LastFrame != null, Tick), "the panels show");
+                For(300);
+                if (start == 0)
+                {
+                    T.Check(Over(24, 333) && !Over(724, 633) && !Over(24, 25), "the bar starts at the left edge, clear of the corner");
+                    link.UiMouseMove(24, 333);
+                    For(100);
+                    link.UiMouseButton(0, true);
+                    For(100);
+                    for (int i = 1; i <= 10; i++) { link.UiMouseMove(24 + 70 * i, 333 + 30 * i); For(40); }
+                    link.UiMouseButton(0, false);
+                    T.Check(Over(724, 633) && !Over(24, 333), "and goes where its grip is dragged");
+                    For(2_500);   // saved two seconds after it moved
+                    T.Check(File.ReadAllLines(WindowPlaces.PlacesFile).Any(l => l.StartsWith("bar=")), "its place is saved");
+                }
+                else
+                {
+                    T.Check(Over(724, 633) && !Over(24, 333), "at the next start it is where it was left");
+                    T.Check(link.TryCommand("/rynth bar"), "/rynth bar is passed");
+                    T.Check(Until(() => client.Printed.Any(l => l.Contains("bar is back")), Tick), "and answered");
+                    T.Check(Over(24, 333) && !Over(724, 633), "and the bar is back where it started");
+                }
+            }
+            finally { server.Dispose(); }
+        }
+        File.Delete(WindowPlaces.PlacesFile);
+    }
+
     /// <summary>A server plugin starts on its own world ('*' patterns, no case); the switch file keeps "+" names apart.</summary>
     private static void ServerPluginsAndSwitchFile()
     {
@@ -650,7 +883,7 @@ internal static class Program
             io.DisplaySize = new System.Numerics.Vector2(1600, 900);
             io.DeltaTime = 1 / 30f;
             RynthCore.HostUi.HostDashboard.Start();
-            RynthCore.HostUi.HostDashboard.BuildFonts(io, 1f);
+            RynthCore.HostUi.HostDashboard.BuildFonts(io, 1f, RemoteUi.MaxFontBytes);
             int Vertices()
             {
                 int n = 0;
@@ -1165,6 +1398,85 @@ internal static class Program
         }
     }
 
+    /// <summary>
+    /// DreamWeave Web keeps its own stance over a relog (2026-12-27): after a logout in melee it said melee while the
+    /// server and Rynth had peace, so it took each "change to melee" as done and sent nothing, and Rynth never fought.
+    /// </summary>
+    private static void StaleStance()
+    {
+        (List<byte[]> messages, _) = Replay();
+        long now = 1_000;
+        var sent = new List<uint>();   // the stances asked for
+        RemoteSession New(int status = 0)
+        {
+            sent.Clear();
+            RemoteSession s = null!;
+            s = new RemoteSession((type, body) =>
+            {
+                if (type != Frames.SendActionTracked || BinaryPrimitives.ReadUInt32LittleEndian(body.AsSpan(4)) != 0x0053) return;
+                sent.Add(BinaryPrimitives.ReadUInt32LittleEndian(body.AsSpan(8)));
+                var answer = new byte[9];
+                body.AsSpan(0, 4).CopyTo(answer);
+                answer[4] = (byte)status;
+                s.Receive(Frames.ActionResult, answer);
+            }, new[] { "action_results" }, () => now);
+            foreach (byte[] m in messages) s.Receive(Frames.ServerMessage, m);
+            Mode(s, 1);
+            return s;
+        }
+        // PrivateUpdatePropertyInt: opcode, sequence, CombatMode (40), value.
+        static void Mode(RemoteSession s, int mode)
+        {
+            var m = new byte[13];
+            BinaryPrimitives.WriteUInt32LittleEndian(m, 0x02CD);
+            BinaryPrimitives.WriteUInt32LittleEndian(m.AsSpan(5), 40);
+            BinaryPrimitives.WriteInt32LittleEndian(m.AsSpan(9), mode);
+            s.Receive(Frames.ServerMessage, m);
+        }
+        void Pass(RemoteSession s, int ms) { for (int i = 0; i < ms; i += 50) { now += 50; s.Tick(); } }
+        string Sent() => string.Join(" ", sent);
+
+        RemoteSession stale = New();
+        stale.SetCombatMode(2);
+        Pass(stale, 2_000);
+        stale.SetCombatMode(2);   // the plugin asks again: the wait goes on from the first time
+        Pass(stale, 900);
+        T.Eq(Sent(), "2 2", "no word from the server for 2.9 s: only waited");
+        Pass(stale, 200);
+        T.Eq(Sent(), "2 2 1", "after 3 s the client is told the stance the server last gave");
+        stale.SetCombatMode(2);
+        Mode(stale, 2);
+        Pass(stale, 20_000);
+        T.Eq(Sent(), "2 2 1 2", "the next change is answered: nothing more");
+
+        RemoteSession silent = New();
+        for (int i = 0; i < 10; i++) { silent.SetCombatMode(2); Pass(silent, 2_000); }
+        T.Check(sent.Count(m => m == 1) is 1 or 2, $"a server that never answers: at most once in 10 s ({Sent()})");
+
+        RemoteSession normal = New();
+        normal.SetCombatMode(2);
+        Pass(normal, 500);
+        Mode(normal, 2);
+        Pass(normal, 10_000);
+        T.Eq(Sent(), "2", "an answered change is left alone");
+
+        RemoteSession denied = New();
+        denied.SetCombatMode(8);
+        Mode(denied, 1);   // no wand: the server says peace
+        Pass(denied, 10_000);
+        T.Eq(Sent(), "8", "so is one the server turned down");
+
+        RemoteSession refused = New(status: 2);
+        refused.SetCombatMode(2);
+        Pass(refused, 10_000);
+        T.Eq(Sent(), "2", "and one the client refused");
+
+        RemoteSession same = New();
+        same.SetCombatMode(1);
+        Pass(same, 10_000);
+        T.Eq(Sent(), "1", "asking for the stance it has needs no answer");
+    }
+
     // ── the headless client through the socket ──────────────────────────────
 
     private static void HeadlessClient()
@@ -1241,6 +1553,41 @@ internal static class Program
     }
 
     // ── panels ──────────────────────────────────────────────────────────────
+
+    /// <summary>The font atlas: one per connection, and never more than one frame holds.</summary>
+    private static unsafe void PanelFonts()
+    {
+        IntPtr NewContext()
+        {
+            IntPtr c = ImGuiNET.ImGui.CreateContext();
+            ImGuiNET.ImGui.SetCurrentContext(c);
+            HostDashboard.Start();
+            return c;
+        }
+
+        // Each connection has its own ImGui context, and the allocator may put its atlas where the last one's
+        // was. That must not pass for "already built": ImGui stops the whole process on an empty atlas.
+        IntPtr context = NewContext();
+        ImGuiNET.ImGuiIOPtr io = ImGuiNET.ImGui.GetIO();
+        T.Check(HostDashboard.FontsDue(io, 1f), "a new connection needs its fonts built");
+        HostDashboard.BuildFonts(io, 1f, RemoteUi.MaxFontBytes);
+        T.Check(!HostDashboard.FontsDue(io, 1f), "once");
+        HostDashboard.Start();   // the next connection, its atlas at the same address
+        T.Check(HostDashboard.FontsDue(io, 1f), "the next connection's are built too, wherever its atlas is");
+        float normal = ImGuiFonts.Get(UiFont.Ui11).FontSize;
+
+        foreach (float scale in new[] { 1f, 1.25f, 1.35f, 1.5f, 2f, 2.42f, 4f })
+        {
+            HostDashboard.BuildFonts(io, scale, RemoteUi.MaxFontBytes);
+            long bytes = (long)io.Fonts.TexWidth * io.Fonts.TexHeight * 4;
+            T.Check(bytes > 0 && bytes <= RemoteUi.MaxFontBytes, $"at scale {scale} the fonts fit in one frame ({io.Fonts.TexWidth}x{io.Fonts.TexHeight})");
+            ImGuiNET.ImFontPtr font = ImGuiFonts.Get(UiFont.Ui11);
+            T.Check(Math.Abs(font.FontSize - normal * scale) <= 1f, $"and text keeps its size ({font.FontSize})");
+            T.Check(font.FindGlyphNoFallback('A').NativePtr != null && !HostDashboard.FontsDue(io, scale), "with its letters in it, and nothing more to build");
+        }
+        ImGuiNET.ImGui.DestroyContext(context);
+        ImGuiNET.ImGui.SetCurrentContext(IntPtr.Zero);
+    }
 
     private static void Panels()
     {
@@ -1344,6 +1691,13 @@ internal static class Program
             int quiet = client.UiFrames.Count;
             For(400);
             T.Eq(client.UiFrames.Count, quiet, "a panel that has not changed is not sent again");
+
+            // A sharp display: the fonts are bigger than a frame at that scale, and the link must live.
+            client.Textures.Clear();
+            link.UiView(1600, 1200, 2.42f, true);
+            T.Check(Until(() => client.Textures.ContainsKey(RemoteUi.FontTexture), Tick) && link.Ready, "a view at scale 2.42 gets its fonts, and the link stays up");
+            link.UiView(800, 600, 1f, true);
+            For(300);
 
             // Hiding stops it; showing again brings the picture back.
             link.UiView(800, 600, 1f, false);

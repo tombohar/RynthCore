@@ -1121,7 +1121,7 @@ internal static class ChatModel
         {
             name = selected.Trim();
             // The client's own test for a player's id (HearDirectSpeech).
-            player = SelectedTargetHooks.ReadCurrentSelectedId() is >= 0x50000001 and <= 0x6FFFFFFF;
+            player = TellTarget.IsPlayer(SelectedTargetHooks.ReadCurrentSelectedId());
         }
         if (old.Known == known && old.Mask == mask && old.ClientFocus == focus
             && old.SelectedIsPlayer == player && old.SelectedName == name) return old;

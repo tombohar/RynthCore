@@ -836,6 +836,19 @@ internal sealed class RynthNavFace : IImGuiPanel
             RynthNavCommands.Command(st.MarkerGuide ? "markers guide off" : "markers guide on");
         ImGuiNET.ImGui.SetItemTooltip("A line from your feet to the next waypoint (to the nearest marker for a plan you're not walking).");
         NextLine(p, 26);
+        if (st.HasMarkerStyle)
+        {
+            p = ImGuiNET.ImGui.GetCursorScreenPos();
+            float half = (w - 4) * 0.5f;
+            if (Toggle("##mk_beacon", "Beacon markers", st.MarkerBeacon, p, half))
+                RynthNavCommands.Command(st.MarkerBeacon ? "markers style classic" : "markers style beacon");
+            SafeImGui.SetItemTooltip("Arrows along the way you walk it, a beam of light at the next waypoint, icons at the portals,\n"
+                + "recalls and the goal. Off: plain rings and lines.");
+            if (Toggle("##mk_motion", "Marker motion", st.MarkerMotion, new Vector2(p.X + half + 4, p.Y), half))
+                RynthNavCommands.Command(st.MarkerMotion ? "markers motion off" : "markers motion on");
+            SafeImGui.SetItemTooltip("The Beacon markers' moving parts. Off: the same markers, standing still.");
+            NextLine(p, 26);
+        }
         // A trip on the ground now (a plan stays until you get there): take it off without the switch.
         if (st.MarkersShown)
         {

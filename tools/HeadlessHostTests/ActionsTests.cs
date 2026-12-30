@@ -394,6 +394,22 @@ internal static unsafe class ActionsTests
         T.Eq(((delegate* unmanaged[Cdecl]<uint, int>)Api->CloseContainerFn)(0x7FFF0040), 1, "CloseContainer");
         T.Eq(U32(One(m, 0x0195, "CloseContainer"), 0), 0x7FFF0040u, "close payload");
 
+        m = F.Mark;
+        T.Eq(((delegate* unmanaged[Cdecl]<int>)Api->RequestFellowshipUpdatesFn)(), 1, "RequestFellowshipUpdates");
+        T.Eq(U32(One(m, 0x00A6, "RequestFellowshipUpdates"), 0), 1u, "fellowship updates: on");
+
+        m = F.Mark;
+        fixed (char* word = "ice")
+        {
+            var tell = (delegate* unmanaged[Cdecl]<uint, char*, int>)Api->SendTellByIdFn;
+            T.Eq(tell(npc, word), 1, "SendTellById");
+            p = One(m, 0x0032, "SendTellById");
+            T.Check(p.Length == 12 && p[0] == 3 && p[1] == 0 && p[2] == 'i' && p[3] == 'c' && p[4] == 'e' && U32(p, 8) == npc, "tell payload (message, target)");
+            T.Eq(tell(0, word), 0, "SendTellById to nothing refused");
+            T.Eq(tell(npc, null), 0, "SendTellById without a message refused");
+        }
+        T.Eq(Api->HoldContainerOpenFn, IntPtr.Zero, "HoldContainerOpen: empty here (no loot window)");
+
         T.Eq(((delegate* unmanaged[Cdecl]<int>)Api->GetBusyStateFn)(), 0, "inventory sends don't count busy");
         T.Eq(((delegate* unmanaged[Cdecl]<uint>)Api->GetGroundContainerIdFn)(), F.Context.GroundContainer, "GetGroundContainerId");
     }

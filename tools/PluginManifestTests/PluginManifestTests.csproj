@@ -37,6 +37,7 @@
 
   <ItemGroup>
     <!-- The engine's side: its table, its version and its manifest gate. -->
+    <Compile Include="..\..\src\RynthCore.Engine\D3D9\NavMesh.cs" Link="Engine\NavMesh.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Plugins\PluginContract.cs" Link="Engine\PluginContract.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Plugins\PluginContractVersion.cs" Link="Engine\PluginContractVersion.cs" />
     <Compile Include="..\..\src\RynthCore.Engine\Plugins\PluginManifestGate.cs" Link="Engine\PluginManifestGate.cs" />

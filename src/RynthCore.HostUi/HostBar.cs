@@ -8,8 +8,8 @@
 //  Its buttons, in the game's order: the engine panels rynth-host has a face for and the game's bar
 //  gives a button (EnginePanels), then the plugins' windows with "bar", then the plugins' script
 //  windows. Left out next to the game's: RL and pop out (no hot reload or pop-outs here), the grip's
-//  menu (bar size), the bar icon dropdowns ("barMenu") and saved places: the bar starts at the top
-//  left each run. Runs on RemoteUi's render path, with its ImGui context current.
+//  menu (bar size) and the bar icon dropdowns ("barMenu"). It starts at the left edge (Start)
+//  until the player drags it; RemoteWindows remembers where (BarPlace). Runs on RemoteUi's render path, with its ImGui context current.
 // ============================================================================
 
 using System;
@@ -31,6 +31,12 @@ public static class HostBar
         | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoMove
         | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoFocusOnAppearing
         | ImGuiWindowFlags.NoBringToFrontOnFocus | ImGuiWindowFlags.NoNav;
+
+    /// <summary>
+    /// Where the bar sits until it is dragged, at 100%: the left edge, under the corner where DreamWeave Web has its own icons
+    /// (they covered the grip at 12, 12) and under RynthAi's dashboard as it first opens.
+    /// </summary>
+    public static readonly Vector2 Start = new(12f, 320f);
 
     private const string Tooltip = "Rynth (RynthHost)\nDrag here to move the bar.";
 
@@ -64,13 +70,16 @@ public static class HostBar
 
     /// <summary>
     /// Draws the bar; the <see cref="Button.Id"/> clicked this frame, or null. <paramref name="collapsed"/> is
-    /// the fold caret's state (the caller keeps it). Nothing is drawn without buttons.
+    /// the fold caret's state (the caller keeps it). <paramref name="at"/>: where it has to go this frame, or null to
+    /// stay. <paramref name="drawn"/> hears where it was drawn and how big. Nothing is drawn without buttons.
     /// </summary>
-    public static string? Draw(IReadOnlyList<Button> buttons, float s, ref bool collapsed)
+    public static string? Draw(IReadOnlyList<Button> buttons, float s, ref bool collapsed, Vector2? at = null,
+        Action<Vector2, Vector2>? drawn = null)
     {
         if (buttons.Count == 0) return null;
         s = Math.Max(0.5f, s);
-        ImGui.SetNextWindowPos(new Vector2(12f, 12f), ImGuiCond.FirstUseEver);
+        if (at is { } p) ImGui.SetNextWindowPos(p, ImGuiCond.Always);
+        else ImGui.SetNextWindowPos(Start * s, ImGuiCond.FirstUseEver);
         HostSnap? snap = HostSnap.Current;
         PushBarWindowStyle(s);
         string? clicked = null;
@@ -79,6 +88,7 @@ public static class HostBar
         {
             if (begun) clicked = DrawContent(buttons, s, ref collapsed);
             // Windows snap to the bar, and the ones dropped against it move with it (HostSnap).
+            if (begun) drawn?.Invoke(ImGui.GetWindowPos(), ImGui.GetWindowSize());
             if (begun) snap?.Report(HostSnap.BarKey, ImGui.GetWindowPos(), ImGui.GetWindowSize());
         }
         finally

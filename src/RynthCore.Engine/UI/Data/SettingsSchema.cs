@@ -145,6 +145,7 @@ internal static class SettingsSchema
         return tab;
     }
     public static readonly string[] LootOwnershipModes = { "My Kills Only", "Fellowship Kills", "All Corpses" };
+    public static readonly string[] NavMarkerStyles = { "Beacon", "Classic" };
     public static readonly string[] NavLabelModes = { "Off", "Numbers", "Numbers and names" };
     public static readonly string[] DunPatrolCoverages = { "Whole dungeon", "Loops only", "Everything", "Sweep (by sight)" };
     // RynthAi OutdoorHuntPick: 0 = nearest monster, 1 = biggest pack, 2 = most XP.
@@ -1156,9 +1157,10 @@ internal static class SettingsSchema
             Section("Casting"),
             Int("Attack Spell Delay (ms)", s => s.AttackSpellIntervalMs, (s, v) => s.AttackSpellIntervalMs = v, 0, 5000, 50,
                 "Least time between offensive (war/void) COMBAT casts at one target.\nThe next cast also waits until the last one is finished (the server's\nanswer and the casting animation), so 0 = cast again as soon as it is.\nDoes NOT affect buffing speed."),
-            Bool("Cast Dispel Self", s => s.CastDispelSelf, (s, v) => s.CastDispelSelf = v),
+            Bool("Cast Dispel Self", s => s.CastDispelSelf, (s, v) => s.CastDispelSelf = v,
+                "A debuff on you: casts the best dispel you know that takes only harmful spells off.\nIn a fight only with a caster in hand; otherwise after it."),
             Bool("Use Dispel Items", s => s.UseDispelItems ?? false, (s, v) => s.UseDispelItems = v,
-                "VTank's Use Dispel Items, saved with the profile. Metas read it (UseDispelItems).",
+                "A debuff on you: uses any dispel item in your pack that takes only harmful spells off.\nOne listed in Items with Type Dispel is used with this off too.",
                 when: s => s.UseDispelItems.HasValue),
             Bool("M. Charges When Off", s => s.MChargesWhenOff ?? false, (s, v) => s.MChargesWhenOff = v,
                 "VTank's option of this name, saved with the profile for VTank users. RynthAi doesn't act on it yet.",
@@ -1223,6 +1225,13 @@ internal static class SettingsSchema
                 "A small movable window with the waypoint nav is heading for: distance, direction and the next step.\n" +
                 "It shows while a route is loaded or being recorded. Its own close button turns this off too. On by default. /ra navhud [on|off]",
                 when: s => s.ShowNavHud.HasValue),
+            Combo("Marker Style", NavMarkerStyles, s => Math.Clamp(s.NavMarkerStyle ?? 0, 0, NavMarkerStyles.Length - 1), (s, v) => s.NavMarkerStyle = v,
+                "Beacon: arrows along the path the way it is walked, a beam of light at the waypoint nav is heading for,\n" +
+                "and icons for what happens at a point (portal, recall, NPC, vendor, chat, pause).\nClassic: plain rings and lines.",
+                when: s => s.NavMarkerStyle.HasValue),
+            Bool("Marker Motion", s => s.NavMarkerMotion ?? true, (s, v) => s.NavMarkerMotion = v,
+                "The Beacon markers' moving parts. Off: the same markers, standing still.",
+                when: s => s.NavMarkerMotion.HasValue && s.NavMarkerStyle != 1),
             Float("Ring Thickness", s => s.NavRingThickness, (s, v) => s.NavRingThickness = v, 1f, 16f, 1f),
             Float("Line Thickness", s => s.NavLineThickness, (s, v) => s.NavLineThickness = v, 1f, 16f, 1f),
             Float("Height Offset", s => s.NavHeightOffset, (s, v) => s.NavHeightOffset = v, -5f, 5f, 0.05f,
@@ -1403,7 +1412,10 @@ internal static class SettingsSchema
                 "On by default. Off: every buff waits for the animation.",
                 when: s => s.FastBuffChain.HasValue),
             Bool("Use Buff Items", s => s.UseBuffItems, (s, v) => s.UseBuffItems = v,
-                "Use Asheron's Benediction, Asheron's Lesser Benediction and Blackmoor's Favor\nfrom your pack whenever their buff isn't on you (they're never used up)."),
+                "Use the Benedictions (Asheron's, Thorsten's, Nuhmudira's), Blackmoor's Favor and items you add\n" +
+                "from your pack whenever their buff isn't on you. Buff Items List picks which."),
+            ChatButton("Buff Items List", "Open", "/ra buffitems open",
+                "The items Use Buff Items may use: untick one, or add your own (/ra buffitems open)."),
             Bool("Buff with the best melee-defense wand", s => s.BuffWandPrefersDefense ?? false, (s, v) => s.BuffWandPrefersDefense = v,
                 "When buffing has to take a wand out, use the listed caster with the highest melee defense bonus\n" +
                 "(the defense you keep while buffing or debuffing with it), then the usual order. A caster already\n" +

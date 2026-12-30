@@ -374,3 +374,31 @@ internal static class MetaRuleEdit
         return best >= 0 ? best : hint;
     }
 }
+
+/// <summary>
+/// Clicking a rule's up or down arrow again without moving the mouse: the rule has moved on and another is
+/// under the mouse now, so the second click used to put the first one back (R-20261229-210541-19eb). While the
+/// mouse stays, the click goes to the rule that was moved.
+/// </summary>
+internal sealed class MetaMoveAgain
+{
+    private const float StillPx = 3f;
+    private MetaRuleDto? _rule;
+    private int _at = -1;
+    private System.Numerics.Vector2 _mouse;
+
+    /// <summary><paramref name="rule"/> was moved to <paramref name="to"/> by a click at <paramref name="mouse"/>.</summary>
+    public void Moved(MetaRuleDto rule, int to, System.Numerics.Vector2 mouse)
+    {
+        _rule = rule.Clone();
+        _at = to;
+        _mouse = mouse;
+    }
+
+    /// <summary>The rule a click on row <paramref name="row"/> is for: the one just moved while the mouse is still there, else the row's.</summary>
+    public int Target(IReadOnlyList<MetaRuleDto> rules, int row, System.Numerics.Vector2 mouse) =>
+        _rule != null && _at >= 0 && _at < rules.Count
+        && System.Numerics.Vector2.Distance(mouse, _mouse) <= StillPx
+        && MetaRuleEdit.SameContent(rules[_at], _rule)
+            ? _at : row;
+}

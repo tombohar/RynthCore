@@ -328,6 +328,39 @@ internal static unsafe class ImGuiPopOuts
         if (TryGetGameClientOnScreen(out ScreenRect client)) SaveAnchor(pop.Title, client);
     }
 
+    /// <summary>
+    /// The engine moved the game window (AcWindowChrome: the placement after the login, a borderless switch) from
+    /// <paramref name="from"/> to <paramref name="to"/> (its client area on the screen). Every pop-out whose home was
+    /// over it moves as far (UI/PopOutPlacement.FollowGameWindow, the open's rule), and that home is saved with the
+    /// game window it goes with; one off the screen is drawn pulled onto it, its home kept. One being dragged is left
+    /// to the drag. 2026-12-02: a client opens at the launch spot and the engine puts it back at its saved spot a few
+    /// seconds after the login; the pop-outs followed the launch spot at their open and stayed there (the chat 317 px
+    /// right of its place), and that spot was saved. AC thread (the game WndProc).
+    /// </summary>
+    public static void FollowGameWindowMove(ScreenRect from, ScreenRect to, string why)
+    {
+        if (Order.Count == 0) return;
+        foreach (PopOut pop in Order.ToArray())
+        {
+            LayeredWindow? window = pop.Window;
+            if (window == null || window.Hwnd == IntPtr.Zero || window.IsDragging) continue;
+            // From its home, never from where it is drawn (a pull onto the screen is not its spot).
+            int homeLeft = pop.Home.IsSet ? pop.Home.Left : window.ScreenLeft;
+            int homeTop = pop.Home.IsSet ? pop.Home.Top : window.ScreenTop;
+            if (!PopOutPlacement.FollowGameWindow(ref homeLeft, ref homeTop, window.Width, window.Height, from, to)) continue;
+            int left = homeLeft, top = homeTop;
+            LayeredWindow.ClampToWorkArea(ref left, ref top, window.Width, window.Height);
+            int fromX = window.ScreenLeft, fromY = window.ScreenTop;
+            if (left != fromX || top != fromY) window.Move(left, top);   // no OnMoved: saved below, from the home
+            pop.LastHash = 0;             // redrawn where it is now (its tooltips' display moves with it)
+            pop.HotFrames = Math.Max(pop.HotFrames, 2);
+            NotifyMoved(pop, window, homeLeft, homeTop);   // the home, with the game window it goes with
+            pop.Home.DrawnAt(left, top);
+            RynthLog.UI($"ImGuiPopOuts: {pop.Title}: {why}, ({from.Left},{from.Top}) to ({to.Left},{to.Top}); moved with it from ({fromX},{fromY}) to ({left},{top})"
+                + (pop.Home.Pulled ? $", its home {pop.Home.HomeXy} pulled onto the screen." : "."));
+        }
+    }
+
     /// <summary>A pop-out's resize ended: its spot and size are saved (ImGuiPanelHost), with the game window. AC thread.</summary>
     private static void NotifyResized(PopOut pop, LayeredWindow window, int width, int height)
     {

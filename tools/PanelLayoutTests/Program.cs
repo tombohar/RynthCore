@@ -1138,6 +1138,32 @@ namespace PanelLayoutTests
             Check(!PopOutPlacement.FollowGameWindow(ref l, ref t, 300, 200, default(ScreenRect), now), "an empty anchor");
             Eq((l, t), (1200, 600), "...and the spot is as saved");
 
+            // 2026-12-02 (engine log, a client of the 150% PC): the chat saved at (3,1076) over a game window whose
+            // client was at (3,34); the client opened at the launch spot (320,192), and the engine put it back at
+            // (3,34) about five seconds after the login (AcWindowChrome -> ImGuiPopOuts.FollowGameWindowMove).
+            Case("pop-outs: the launch spot, then the engine puts the game window back");
+            var saved = ScreenRect.FromSize(3, 34, 1920, 1080);
+            var launch = ScreenRect.FromSize(320, 192, 1920, 1080);
+            var desk = new ScreenRect(0, 0, 2560, 1392);   // 2560x1440 as AC sees it, a 48 px taskbar
+            int hl = 3, ht = 1076;
+            Check(PopOutPlacement.FollowGameWindow(ref hl, ref ht, 1044, 312, saved, launch) && (hl, ht) == (320, 1234),
+                "it opens over the launch spot: home (320,1234)");
+            int dl = hl, dt = ht;
+            Check(PopOutPlacement.ClampInside(ref dl, ref dt, 1044, 312, desk) && (dl, dt) == (320, 1080),
+                "drawn pulled onto the screen at (320,1080), the home kept");
+            Check(PopOutPlacement.FollowGameWindow(ref hl, ref ht, 1044, 312, launch, saved), "the engine's move: it follows from its home");
+            Eq((hl, ht), (3, 1076), "back on its saved spot, to the pixel");
+            dl = hl; dt = ht;
+            Check(!PopOutPlacement.ClampInside(ref dl, ref dt, 1044, 312, desk), "...which fits the screen: drawn there");
+            int fl = 320, ft = 1080;   // following from where it was drawn instead would lose the pull's 154 px
+            PopOutPlacement.FollowGameWindow(ref fl, ref ft, 1044, 312, launch, saved);
+            Check((fl, ft) != (3, 1076), "from the drawn spot it would land at (3,922): the home is what follows");
+            // A pop-out beside the game window (another monitor) stays put through both moves.
+            int sl = 2000, st = 100;
+            var beside = ScreenRect.FromSize(0, 0, 1600, 900);
+            Check(!PopOutPlacement.FollowGameWindow(ref sl, ref st, 300, 200, beside, ScreenRect.FromSize(10, 10, 1600, 900))
+                && (sl, st) == (2000, 100), "a pop-out off the game window doesn't follow the engine's move");
+
             Case("pop-outs: onto the monitor's work area");
             var work = new ScreenRect(0, 0, 1920, 1040);   // a 1080p monitor above a 40 px taskbar
             l = 100; t = 100;

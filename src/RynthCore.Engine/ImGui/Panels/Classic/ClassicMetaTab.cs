@@ -136,11 +136,11 @@ internal sealed class ClassicMetaTab : IClassicTab
             bool idle = !ClassicMetaEdits.Busy(d);   // the last move is in before the next
             bool up = idle && i > 0, down = idle && i < d.Rules.Count - 1;
             if (Cell("##up", PhosphorIcons.ArrowUp, p + new Vector2(cell, 0), cell, rh, Dim, up))
-                ClassicMetaEdits.Send(d, new MetaCmd { Op = "move_rule", Index = i, Value = "up" }, "Moved a " + rule.State + " rule up.");
-            SafeImGui.SetItemTooltip(i > 0 ? "Move up one place (rules run top to bottom within their state)" : "First rule");
+                MoveRule(d, i, -1);
+            SafeImGui.SetItemTooltip(i == 0 ? "First rule" : MoveTip(d, i, -1));
             if (Cell("##down", PhosphorIcons.ArrowDown, p + new Vector2(2 * cell, 0), cell, rh, Dim, down))
-                ClassicMetaEdits.Send(d, new MetaCmd { Op = "move_rule", Index = i, Value = "down" }, "Moved a " + rule.State + " rule down.");
-            SafeImGui.SetItemTooltip(i < d.Rules.Count - 1 ? "Move down one place" : "Last rule");
+                MoveRule(d, i, +1);
+            SafeImGui.SetItemTooltip(i == d.Rules.Count - 1 ? "Last rule" : MoveTip(d, i, +1));
 
             // On / off.
             var gp = p + new Vector2(3 * cell, 0);
@@ -274,6 +274,28 @@ internal sealed class ClassicMetaTab : IClassicTab
         var sb = new StringBuilder("All:");
         foreach (MetaRuleDto a in rule.ActionChildren) sb.Append("\n  ").Append(MetaVocabulary.ActText(a));
         return sb.ToString();
+    }
+
+    /// <summary>A second click without moving the mouse moves the same rule on (<see cref="MetaMoveAgain"/>).</summary>
+    private readonly MetaMoveAgain _moveAgain = new();
+
+    private void MoveRule(MetaPayload d, int row, int direction)
+    {
+        Vector2 mouse = ImGuiNET.ImGui.GetMousePos();
+        int i = _moveAgain.Target(d.Rules, row, mouse), to = i + direction;
+        if (to < 0 || to >= d.Rules.Count) return;
+        ClassicMetaEdits.Send(d, new MetaCmd { Op = "move_rule", Index = i, Value = direction < 0 ? "up" : "down" },
+            "Moved a " + d.Rules[i].State + " rule " + (direction < 0 ? "up." : "down."));
+        _moveAgain.Moved(d.Rules[i], to, mouse);
+    }
+
+    private static string MoveTip(MetaPayload d, int i, int direction)
+    {
+        string way = direction < 0 ? "Move up one place" : "Move down one place";
+        return MetaVocabulary.SwapPartner(d.Rules, i, direction) >= 0
+            ? way + " (rules run top to bottom within their state)"
+            : way + ". It is already the " + (direction < 0 ? "first" : "last") + " rule of state " + d.Rules[i].State + ", so this changes only the list,\n"
+              + "not what runs. To put it in another state, click the rule and pick that state.";
     }
 
     private void Build(MetaPayload d)

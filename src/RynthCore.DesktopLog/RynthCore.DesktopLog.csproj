@@ -7,4 +7,8 @@
     <AssemblyName>RynthCore.DesktopLog</AssemblyName>
     <Version>1.0.1</Version>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- The launcher log goes in RynthCore's Logs folder (CoreLogsDir), not on the desktop. -->
+    <Compile Include="..\Shared\RynthInstallPaths.cs" Link="Shared\RynthInstallPaths.cs" />
+  </ItemGroup>
 </Project>
