@@ -544,6 +544,75 @@ internal sealed class ChatFace : IImGuiPanel
         if (fit != pos) ImGuiNET.ImGui.SetWindowPos(fit);
     }
 
+    // The fonts the chat can use (ChatFontList), listed once per session by a worker the first
+    // time the settings popup is drawn: listing reads every font file's tables.
+    private static volatile List<ChatFontList.Entry>? _fontList;
+    private static int _fontListStarted;
+
+    private static void StartFontList()
+    {
+        if (System.Threading.Interlocked.Exchange(ref _fontListStarted, 1) != 0) return;
+        try
+        {
+            EngineThreads.Start("ChatFontList.Scan", () =>
+            {
+                try { _fontList = ChatFontList.Scan(ChatFontList.Folders()); }
+                catch (Exception ex)
+                {
+                    RynthLog.UI($"ChatFace: listing fonts failed - {ex.GetType().Name}: {ex.Message}");
+                    _fontList = new List<ChatFontList.Entry>();
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            RynthLog.UI($"ChatFace: no thread to list fonts - {ex.GetType().Name}: {ex.Message}");
+            _fontList = new List<ChatFontList.Entry>();
+        }
+    }
+
+    /// <summary>The chat's font: Consolas, or any usable font installed on this PC. Changes at once (a re-bake), saved for every client.</summary>
+    private static void DrawFontCombo()
+    {
+        StartFontList();
+        List<ChatFontList.Entry>? list = _fontList;
+        string current = ChatModel.FontFile;
+        string shown = ChatFontList.DefaultLabel;
+        if (current.Length > 0)
+        {
+            shown = current;
+            if (list != null)
+                foreach (ChatFontList.Entry e in list)
+                    if (string.Equals(e.File, current, StringComparison.OrdinalIgnoreCase)) { shown = e.Label; break; }
+        }
+        if (ImGuiNET.ImGui.BeginCombo("Font", shown, ImGuiComboFlags.HeightLarge))
+        {
+            if (ImGuiNET.ImGui.Selectable(ChatFontList.DefaultLabel, current.Length == 0) && current.Length != 0)
+            {
+                ChatModel.SetFontFile("");
+                ChatModel.SaveSettings();
+            }
+            if (list == null) ImGuiNET.ImGui.TextDisabled("Listing fonts...");
+            else
+                for (int i = 0; i < list.Count; i++)
+                {
+                    ChatFontList.Entry e = list[i];
+                    bool selected = string.Equals(e.File, current, StringComparison.OrdinalIgnoreCase);
+                    ImGuiNET.ImGui.PushID(i);
+                    if (ImGuiNET.ImGui.Selectable(e.Label, selected) && !selected)
+                    {
+                        ChatModel.SetFontFile(e.File);
+                        ChatModel.SaveSettings();
+                    }
+                    ImGuiNET.ImGui.PopID();
+                }
+            ImGuiNET.ImGui.EndCombo();
+        }
+        ImGuiNET.ImGui.SetItemTooltip("The font the chat's lines are drawn in: any font installed on this PC.\n" +
+            "It changes a moment after you pick it, on all your clients. A font that is not\n" +
+            "on a PC draws as Consolas there.");
+    }
+
     private void DrawSettingsPopup()
     {
         LimitPopupHeight();
@@ -552,6 +621,7 @@ internal sealed class ChatFace : IImGuiPanel
         int font = (int)MathF.Round(ChatModel.FontSize);
         if (ImGuiNET.ImGui.SliderInt("Font size", ref font, 8, 18)) ChatModel.FontSize = font;
         if (ImGuiNET.ImGui.IsItemDeactivatedAfterEdit()) ChatModel.SaveSettings();
+        DrawFontCombo();
         int pct = (int)MathF.Round(ChatModel.BackgroundAlpha / 2.55f);
         if (ImGuiNET.ImGui.SliderInt("Background", ref pct, 0, 100, "%d%%"))
             ChatModel.BackgroundAlpha = (int)MathF.Round(pct * 2.55f);

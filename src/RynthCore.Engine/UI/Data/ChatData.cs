@@ -454,6 +454,15 @@ internal static class ChatModel
     // ── Settings (any thread; saved with SaveSettings) ───────────────────
 
     public static volatile float FontSize = 10f;
+    /// <summary>The chat's font: a .ttf file name in a fonts folder (ChatFontList), "" = Consolas.</summary>
+    public static volatile string FontFile = "";
+
+    /// <summary>Draws the chat in this font from now on ("" = Consolas). Not saved: SaveSettings does that.</summary>
+    public static void SetFontFile(string? file)
+    {
+        FontFile = ChatFontList.Normalize(file);
+        RynthCore.Engine.ImGuiBackend.ImGuiFonts.SetChatFont(FontFile);
+    }
     public static volatile int BackgroundAlpha = 0xF2;
     public static volatile bool AutoScroll = true;
     public static volatile bool LogEnabled;
@@ -1669,6 +1678,7 @@ internal static class ChatModel
             }
 
             FontSize = (float)Math.Clamp(dto.FontSize <= 0 ? 10 : dto.FontSize, 8, 18);
+            SetFontFile(dto.FontFile);
             BackgroundAlpha = Math.Clamp(dto.BackgroundAlpha, 0, 255);
             AutoScroll = dto.AutoScroll;
             ChatHooks.SuppressOriginalChat = dto.SuppressChat;
@@ -1765,6 +1775,7 @@ internal static class ChatModel
         {
             Version = SettingsVersion,
             FontSize = FontSize,
+            FontFile = FontFile.Length > 0 ? FontFile : null,
             BackgroundAlpha = BackgroundAlpha,
             AutoScroll = AutoScroll,
             SuppressChat = ChatHooks.SuppressOriginalChat,

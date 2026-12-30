@@ -6,8 +6,10 @@
 //  baked once, at the DPI scale the context is created with:
 //    Segoe UI 9/10/11/14 and Bold 11/14 (panel text, headers, radar compass),
 //    Consolas 9/10/12 (Tracker, Log, Meta rows), Cascadia Mono 12 (Meta
-//    source; Consolas if missing), and the chat monospace at 8-18 in steps
-//    of 2 (the chat font slider snaps to the nearest).
+//    source; Consolas if missing), and the chat font at 8-18 in steps
+//    of 2 (the chat font slider snaps to the nearest). The chat font is Consolas
+//    unless the player picked another installed font (chat settings > Font,
+//    UI.Data.ChatFontList; SetChatFont): that file is baked in its place.
 //  The few symbol glyphs still drawn as text (SymbolCodepoints) come from the
 //  main font itself (Segoe UI, Consolas and Cascadia Mono all have them); Segoe UI
 //  Symbol is merged only into a font whose file lacks one (HasGlyphs). ImGui copies
@@ -103,6 +105,64 @@ internal static unsafe class ImGuiFonts
     // Phosphor's regular strokes are 1/16 em: at 9-13 px they rasterize thin and grey.
     private const float IconRasterizerMultiply = 1.2f;
     private static volatile bool _preloaded;
+
+    // The chat's own font (chat settings > Font): a file name in a fonts folder, "" = Consolas.
+    private static volatile string _chatFile = "";
+    // What the native data holds now: the file it was made for (null = not made yet), its bytes
+    // and native copy (null / 0 = Consolas, also when the file is missing or unusable).
+    private static string? _chatLoaded;
+    private static byte[]? _chatBytes;
+    private static IntPtr _nChat;
+    // Each font picked this session, read once (its native copy lives in NativeBuffers until Free).
+    private static readonly Dictionary<string, (byte[]? Bytes, IntPtr Native)> ChatFontCache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The chat is drawn in this font file from the next re-bake on ("" = Consolas). Any thread.
+    /// The atlas is rebuilt off AC's thread, as for a text size change.
+    /// </summary>
+    public static void SetChatFont(string? file)
+    {
+        string want = RynthCore.Engine.UI.Data.ChatFontList.Normalize(file);
+        if (string.Equals(_chatFile, want, StringComparison.OrdinalIgnoreCase)) return;
+        _chatFile = want;
+        RequestRebuild();
+    }
+
+    /// <summary>Makes the native copy of the chosen chat font, when it changed. With PrepareNativeData only.</summary>
+    private static void PrepareChatFont()
+    {
+        string want = _chatFile;
+        if (_chatLoaded != null && string.Equals(_chatLoaded, want, StringComparison.OrdinalIgnoreCase)) return;
+        byte[]? bytes = null;
+        IntPtr native = IntPtr.Zero;
+        if (want.Length > 0 && ChatFontCache.TryGetValue(want, out (byte[]? Bytes, IntPtr Native) cached))
+        {
+            bytes = cached.Bytes; native = cached.Native;
+        }
+        else if (want.Length > 0)
+        {
+            try
+            {
+                bytes = RynthCore.Engine.UI.Data.ChatFontList.Read(want, RynthCore.Engine.UI.Data.ChatFontList.Folders());
+                native = ToNative(bytes);
+            }
+            catch (Exception ex)
+            {
+                bytes = null; native = IntPtr.Zero;
+                RynthLog.UI($"ImGuiFonts: chat font {want} could not be read - {ex.GetType().Name}: {ex.Message}");
+            }
+            if (bytes == null || native == IntPtr.Zero)
+            {
+                bytes = null; native = IntPtr.Zero;
+                RynthLog.UI($"ImGuiFonts: chat font {want} is missing or not usable here; the chat uses Consolas.");
+            }
+            else RynthLog.UI($"ImGuiFonts: chat font {want} ({bytes.Length / 1024} KB).");
+            ChatFontCache[want] = (bytes, native);
+        }
+        _chatBytes = bytes;
+        _nChat = native;
+        _chatLoaded = want;
+    }
     // Fonts the last AddAll merged Segoe UI Symbol into (their file lacked a symbol glyph).
     private static int _symbolMerges;
     private static readonly List<IntPtr> NativeBuffers = new();
@@ -283,6 +343,7 @@ internal static unsafe class ImGuiFonts
     private static void PrepareNativeData()
     {
         if (!_preloaded) Preload();
+        PrepareChatFont();
         if (_mainRanges != null) return;
         byte[]? mono = _consolas;
         byte[]? code = _cascadia ?? _consolas;
@@ -385,8 +446,12 @@ internal static unsafe class ImGuiFonts
         Add(UiFont.NumBold24, segoeBold, _segoeBold, mSegoeBold, 24);
         Add(UiFont.Ui18, segoe, _segoe, mSegoe, 18);
         Add(UiFont.NumBold48, segoeBold, _segoeBold, mSegoeBold, 48);
+        // The chat: the player's font (chat settings > Font), else Consolas.
+        byte[]? chat = _chatBytes != null && _nChat != IntPtr.Zero ? _chatBytes : mono;
+        IntPtr chatFont = ReferenceEquals(chat, mono) ? consolas : _nChat;
+        FaceMetrics mChat = ReferenceEquals(chat, mono) ? mMono : FaceMetrics.Read(chat);
         for (int i = 0; i < 6; i++)
-            Add(UiFont.Chat8 + i, consolas, mono, mMono, 8 + i * 2);
+            Add(UiFont.Chat8 + i, chatFont, chat, mChat, 8 + i * 2);
         AddNarrow();
 
         // The narrow label faces (plugin windows), in the base set and in each scaled one.
@@ -705,6 +770,10 @@ internal static unsafe class ImGuiFonts
         ScaledFonts.Clear();
         _mainRanges = _symbolRanges = _iconRanges = null;
         _nSegoe = _nSegoeBold = _nMono = _nCode = _nSymbol = _nPhosphor = _nNarrow = _nNarrowBold = IntPtr.Zero;
+        ChatFontCache.Clear();   // their native copies were in NativeBuffers
+        _chatLoaded = null;
+        _chatBytes = null;
+        _nChat = IntPtr.Zero;
     }
 
     private static int CountBaked()

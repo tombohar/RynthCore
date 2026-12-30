@@ -48,6 +48,8 @@ internal sealed class RynthChatSettingsDto
     /// <summary>Absent (0) in version-1 files.</summary>
     [JsonPropertyName("version")]         public int    Version         { get; set; }
     [JsonPropertyName("fontSize")]        public double FontSize        { get; set; } = 10;
+    // The chat's font: a .ttf file name in a fonts folder (ChatFontList); absent while Consolas.
+    [JsonPropertyName("fontFile")]        public string? FontFile       { get; set; }
     [JsonPropertyName("backgroundAlpha")] public int    BackgroundAlpha { get; set; } = 0xF2;
     [JsonPropertyName("autoScroll")]      public bool   AutoScroll      { get; set; } = true;
     [JsonPropertyName("suppressChat")]    public bool   SuppressChat    { get; set; }

@@ -87,6 +87,8 @@
     <Compile Include="..\RynthCore.Engine\ImGui\SafeImGui.cs" Link="Engine\SafeImGui.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\ImGuiAssertLog.cs" Link="Engine\ImGuiAssertLog.cs" />
     <Compile Include="..\RynthCore.Engine\ImGui\ImGuiFonts.cs" Link="Engine\ImGuiFonts.cs" />
+    <!-- ImGuiFonts reads the chat font the player picked through this (chat settings > Font). -->
+    <Compile Include="..\RynthCore.Engine\UI\Data\ChatFontList.cs" Link="Engine\ChatFontList.cs" />
     <!-- Its data: the plugin's exports, polled through the engine's hub. -->
     <Compile Include="..\RynthCore.Engine\UI\PanelColumnStore.cs" Link="Engine\PanelColumnStore.cs" />
     <Compile Include="..\RynthCore.Engine\UI\PanelTextScale.cs" Link="Engine\PanelTextScale.cs" />

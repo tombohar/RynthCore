@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The chat's font list (chat settings > Font): ChatFontList, which decides which font files
+    are safe to bake into the ImGui atlas and what they are called.
+    Run: dotnet run -c Release                      (exit 0 = pass, 1 = fail; built-in fonts made in memory)
+         dotnet run -c Release list FOLDER...   (prints "file<TAB>name" for every font it would offer)
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RootNamespace>ChatFontTests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\RynthCore.Engine\UI\Data\ChatFontList.cs" Link="Engine\ChatFontList.cs" />
+  </ItemGroup>
+</Project>
